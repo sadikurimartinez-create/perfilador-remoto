@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import type { InfluenceCategoryCode, PendingNominalAssociation } from '@/types/pandillasInfluenceZones';
+import type { NominalTerritoryRequest } from '@/services/institutionalGangBoundary';
 import { PandillasGisViewport } from "./components/PandillasGisViewport";
 import { useAuth } from "@/context/AuthContext";
 import { useProject } from "@/context/ProjectContext";
@@ -12,7 +14,8 @@ import {
   TimelineEvent,
   GraffitiImage,
   calculateMemberDanger,
-  calculateSimilarity
+  calculateSimilarity,
+  mapGangNominalTerritory
 } from "./pandillas.mapper";
 import { PandillasService } from "./pandillas.service";
 import { canWriteInstitutionalProject } from "@/lib/institutionalCollectionActions";
@@ -39,6 +42,199 @@ import { GangIntelligenceProfile } from "./components/GangIntelligenceProfile";
 import { GangProfile, GangMemberCandidate, ILEMemory, Evidence } from "./types";
 
 const MAP_LIBRARIES: ("places" | "visualization" | "drawing")[] = ["places", "visualization", "drawing"];
+
+type DcahNominalChoice = { cvegeo: string; municipalityCode: string; name: string; originalSettlementType: string | null };
+type DcahProvisionalChoice = DcahNominalChoice & { category: InfluenceCategoryCode; basis: string;
+  saved?: PendingNominalAssociation; state: 'SAVED' | 'NEW' | 'MODIFIED' };
+/** Client intent only. Never sends stored snapshots, actors, dates or source claims. */
+export function buildNominalTerritoryRequest(drafts: DcahProvisionalChoice[], retiring: DcahProvisionalChoice[],
+  expectedUpdatedAt: number | null, expectedContentRevision: number): NominalTerritoryRequest | null {
+  const changes: NominalTerritoryRequest['changes'] = drafts.filter(item=>item.state!=='SAVED').map(item=>({
+    action:item.saved?'MODIFY':'ADD',...(item.saved?{associationId:item.saved.associationId}:{}),
+    cvegeo:item.cvegeo,municipalityCode:item.municipalityCode,categoryCode:item.category,operatorDocumentaryBasis:item.basis,
+    ...(item.saved?.documentaryReference?{documentaryReference:{...item.saved.documentaryReference}}:{}),
+  }));
+  changes.push(...retiring.filter(item=>item.saved).map(item=>({action:'RETIRE' as const,associationId:item.saved!.associationId})));
+  return changes.length ? {expectedUpdatedAt,expectedContentRevision,changes} : null;
+}
+/** Structural hydration only. No catalog lookup, write or institutional promotion. */
+export function hydrateNominalTerritoryEditor(gang: GangEntity | null) {
+  try {
+    const collection = gang ? mapGangNominalTerritory(gang).asociacionesTerritorialesNominalesPendientes : undefined;
+    return { active: (collection?.items.filter(item => item.lifecycleStatus === 'ACTIVE') ?? []).map(item => ({
+      cvegeo:item.cvegeo,municipalityCode:item.municipalityCode,name:item.settlementName,originalSettlementType:item.originalSettlementType,
+      category:item.categoryCode,basis:item.operatorDocumentaryBasis,saved:structuredClone(item),state:'SAVED' as const,
+    })), retired: structuredClone(collection?.items.filter(item => item.lifecycleStatus === 'RETIRED') ?? []),
+    contentRevision:collection?.contentRevision ?? null,error:'' };
+  } catch {
+    return {active:[] as DcahProvisionalChoice[],retired:[] as PendingNominalAssociation[],contentRevision:null,
+      error:'Error de recuperación de asociaciones nominales. No se modificaron los datos guardados.'};
+  }
+}
+const dcahCategories: { code: InfluenceCategoryCode; label: string }[] = [
+  { code: 'ORIGEN', label: 'Origen' }, { code: 'RINA_CONFLICTO_DOCUMENTADO', label: 'Riña/conflicto documentado' },
+  { code: 'DIVERSION_CONVIVENCIA', label: 'Diversión/convivencia' }, { code: 'REUNION', label: 'Reunión' },
+  { code: 'OTRA_APROBADA', label: 'Otra categoría aprobada (requiere referencia de aprobación)' },
+];
+const dcahObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+function dcahHttpError(status: number) {
+  return status === 401 ? 'Sesión expirada o no válida. Inicie sesión nuevamente.'
+    : status === 403 ? 'Acceso denegado al catálogo nominal.'
+    : status === 404 ? 'Sin cobertura nominal disponible para este municipio.'
+    : status === 409 ? 'Conflicto de identidad territorial. Intente nuevamente más tarde.'
+    : 'Catálogo temporalmente no disponible. Intente nuevamente.';
+}
+/** Isolated in-memory draft. Never passed to save, analysis or report handlers. */
+export function DcahProvisionalSelector({ gang = null, onRequestChange }: { gang?: GangEntity | null; onRequestChange?: (request:NominalTerritoryRequest|null)=>void }) {
+  const [hydrated] = useState(() => hydrateNominalTerritoryEditor(gang));
+  const [municipalities, setMunicipalities] = useState<{ code: string; name: string }[]>([]);
+  const [municipality, setMunicipality] = useState('');
+  const [rows, setRows] = useState<DcahNominalChoice[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [checked, setChecked] = useState<string[]>([]);
+  const [category, setCategory] = useState<InfluenceCategoryCode>('ORIGEN');
+  const [basis, setBasis] = useState('');
+  const [drafts, setDrafts] = useState<DcahProvisionalChoice[]>(hydrated.active);
+  const [retiring, setRetiring] = useState<DcahProvisionalChoice[]>([]);
+  useEffect(()=>{
+    onRequestChange?.(hydrated.error ? null : buildNominalTerritoryRequest(drafts,retiring,gang?.updatedAt ?? null,hydrated.contentRevision ?? 0));
+  },[drafts,retiring,gang,hydrated,onRequestChange]);
+  useEffect(()=>()=>onRequestChange?.(null),[onRequestChange]);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [municipalBusy, setMunicipalBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [retry, setRetry] = useState(0);
+  const requestRef = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const selectedMunicipality = useRef('');
+  const fieldClass = 'w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-slate-100';
+  useEffect(() => {
+    const controller = new AbortController();
+    setMunicipalBusy(true); setError('');
+    void (async () => {
+      try {
+        const response = await fetch('/api/pandillas/territorio/municipios', { credentials: 'include', cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(dcahHttpError(response.status));
+        const body: unknown = await response.json();
+        if (!dcahObject(body) || !Array.isArray(body.items) || body.items.length !== 11) throw new Error('Respuesta municipal no válida.');
+        const items = body.items.map((item: unknown) => {
+          if (!dcahObject(item) || typeof item.code !== 'string' || !/^(00[1-9]|01[01])$/.test(item.code)
+            || typeof item.name !== 'string' || !item.name.trim()) throw new Error('Respuesta municipal no válida.');
+          return { code: item.code, name: item.name };
+        });
+        if (new Set(items.map(item => item.code)).size !== 11) throw new Error('Respuesta municipal ambigua.');
+        if (!controller.signal.aborted) setMunicipalities(items);
+      } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Error temporal del catálogo.'); }
+      finally { if (!controller.signal.aborted) setMunicipalBusy(false); }
+    })();
+    return () => { controller.abort(); requestRef.current?.abort(); generation.current++; };
+  }, [retry]);
+  async function loadPage(code: string, after: string | null) {
+    requestRef.current?.abort();
+    const controller = new AbortController(); requestRef.current = controller;
+    const ticket = ++generation.current;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const params = new URLSearchParams({ municipalityCode: code, limit: '50' });
+      if (after) params.set('afterCvegeo', after);
+      const response = await fetch('/api/pandillas/territorio/asentamientos?' + params, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error(dcahHttpError(response.status));
+      const body: unknown = await response.json();
+      if (!dcahObject(body) || !Array.isArray(body.items) || body.items.length > 50) throw new Error('Respuesta territorial no válida.');
+      let previous = after ?? '';
+      const items = body.items.map((item: unknown) => {
+        if (!dcahObject(item) || typeof item.cvegeo !== 'string' || !/^01[0-9]{11}$/.test(item.cvegeo)
+          || item.cvegeo.slice(2,5) !== code || item.municipalityCode !== code || item.cvegeo <= previous
+          || typeof item.name !== 'string' || !item.name.trim()
+          || !(item.originalSettlementType === null || typeof item.originalSettlementType === 'string')
+          || !dcahObject(item.provenance) || item.provenance.status !== 'UNACCREDITED'
+          || item.analysisEligibility !== 'BLOCKED' || item.visualizationEligibility !== 'BLOCKED') throw new Error('Respuesta territorial no válida.');
+        previous = item.cvegeo;
+        return { cvegeo: item.cvegeo, municipalityCode: code, name: item.name, originalSettlementType: item.originalSettlementType };
+      });
+      const next = body.nextAfterCvegeo;
+      if (next !== null && (typeof next !== 'string' || !items.length || next !== items[items.length-1].cvegeo)) throw new Error('Cursor territorial no válido.');
+      if (ticket !== generation.current || controller.signal.aborted || selectedMunicipality.current !== code) return;
+      setRows(old => after ? [...old, ...items] : items); setCursor(next as string | null);
+    } catch (e) {
+      if (ticket === generation.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : 'Error temporal del catálogo.');
+    } finally { if (ticket === generation.current && !controller.signal.aborted) setBusy(false); }
+  }
+  function changeMunicipality(code: string) {
+    selectedMunicipality.current = code; requestRef.current?.abort(); generation.current++;
+    setMunicipality(code); setRows([]); setCursor(null); setSearch(''); setChecked([]); setEditing(null); setError(''); setNotice(''); setBusy(false);
+    if (code) void loadPage(code, null);
+  }
+  function addSelections() {
+    const foundation = editing === null ? basis.trim() : basis;
+    if (hydrated.error) return;
+    if (!foundation.trim() || (editing === null && !checked.length)) { setNotice('Seleccione asentamientos y añada un fundamento documental.'); return; }
+    const selected: DcahProvisionalChoice[] = editing === null ? rows.filter(row => checked.includes(row.cvegeo)).map(row=>({...row,category,basis:foundation,state:'NEW' as const})) : [drafts[editing]];
+    const additions: DcahProvisionalChoice[] = selected.map(row => ({ ...row, category, basis: foundation,
+      state:row.saved ? (row.saved.categoryCode === category && row.saved.operatorDocumentaryBasis === foundation ? 'SAVED' : 'MODIFIED') : 'NEW' }));
+    if (additions.some(item => drafts.some((d,i) => i !== editing && d.cvegeo === item.cvegeo && d.category === item.category && d.basis === item.basis))) {
+      setNotice('Ya existe una selección con la misma identidad, categoría y fundamento.'); return;
+    }
+    setDrafts(old => editing === null ? [...old,...additions] : old.map((item,index)=>index===editing ? additions[0] : item)); setEditing(null); setChecked([]); setBasis(''); setNotice('Cambios provisionales sólo en memoria; todavía no guardados.');
+  }
+  function editSelection(index: number) {
+    const item = drafts[index];
+    setCategory(item.category); setBasis(item.basis);
+    changeMunicipality(item.municipalityCode);
+    setEditing(index);
+    setChecked([item.cvegeo]);
+    setNotice('Edite categoría o fundamento. La identidad guardada se conserva sin exigir recaptura del catálogo.');
+  }
+  const needle = search.trim().toLocaleLowerCase('es');
+  const visible = rows.filter(row => row.name.toLocaleLowerCase('es').includes(needle) || row.cvegeo.includes(needle));
+  return <section aria-labelledby="dcah-title" className="mb-6 rounded-2xl border border-sky-900 bg-slate-900/50 p-6 space-y-4">
+    <h3 id="dcah-title" className="font-bold text-slate-100">ZONA DE INFLUENCIA — ASENTAMIENTOS</h3>
+    <p className="font-semibold text-amber-300">REFERENCIAS NOMINALES PENDING — SIN ACREDITACIÓN CARTOGRÁFICA</p>
+    <p className="text-sm text-slate-400">Las asociaciones guardadas se recuperan del MASTER. Los cambios provisionales todavía no se guardan y se descartan al salir o cambiar de pandilla. No validan influencia ni control territorial ni se incorporan a informes.</p>
+    <p className="text-xs text-slate-400">Revisión territorial guardada: {hydrated.contentRevision ?? 'sin colección guardada'}</p>
+    {hydrated.error && <p role="alert" className="text-rose-300">{hydrated.error}</p>}
+    <label className="block text-sm text-slate-200">Municipio
+      <select className={fieldClass} value={municipality} disabled={municipalBusy || !municipalities.length} onChange={e => changeMunicipality(e.target.value)}>
+        <option value="">Seleccione municipio</option>{municipalities.map(m => <option key={m.code} value={m.code}>{m.code} — {m.name}</option>)}
+      </select>
+    </label>
+    <label className="block text-sm text-slate-200">Buscar por nombre o clave en resultados cargados
+      <input className={fieldClass} value={search} onChange={e => setSearch(e.target.value)} />
+    </label>
+    <p className="text-xs text-slate-400">La búsqueda filtra sólo las páginas cargadas. Use “Cargar más” para ampliar los resultados; no se descarga todo el catálogo automáticamente.</p>
+    {(busy || municipalBusy) && <p role="status">Cargando catálogo nominal…</p>}
+    {error && <div role="alert" className="text-amber-300">{error} <button type="button" onClick={() => municipalities.length && municipality ? void loadPage(municipality, cursor) : setRetry(v => v+1)}>Reintentar</button></div>}
+    {municipality && !busy && !error && !visible.length && <p role="status">Sin resultados en las páginas cargadas.</p>}
+    <div className="max-h-64 overflow-y-auto space-y-2" aria-label="Asentamientos disponibles">
+      {visible.map(row => <label key={row.cvegeo} className="flex gap-3 rounded-lg border border-slate-800 p-3 text-sm text-slate-200">
+        <input type="checkbox" checked={checked.includes(row.cvegeo)} onChange={e => setChecked(old => e.target.checked ? [...old, row.cvegeo] : old.filter(id => id !== row.cvegeo))} />
+        <span>{row.name} — {row.originalSettlementType ?? 'Tipo no disponible'}<br /><span className="text-xs text-slate-400">{row.cvegeo} · Municipio {row.municipalityCode}</span></span>
+      </label>)}
+    </div>
+    {cursor && <button type="button" disabled={busy} onClick={() => void loadPage(municipality,cursor)} className="text-sky-300">Cargar más asentamientos</button>}
+    <label className="block text-sm text-slate-200">Categoría documental
+      <select className={fieldClass} value={category} onChange={e => setCategory(e.target.value as InfluenceCategoryCode)}>{dcahCategories.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select>
+    </label>
+    <label className="block text-sm text-slate-200">Referencia y fundamento documental (incluya aprobación si corresponde)
+      <textarea className={fieldClass} value={basis} onChange={e => setBasis(e.target.value)} rows={2} />
+    </label>
+    <button type="button" disabled={!!hydrated.error || !basis.trim() || (editing === null && (busy || !checked.length || !checked.every(id => rows.some(row => row.cvegeo === id))))} onClick={addSelections} className="rounded-lg bg-sky-900 px-4 py-2 text-sm text-white disabled:opacity-40">{editing === null ? 'Añadir selecciones provisionales' : 'Aplicar modificación provisional'}</button>
+    {notice && <p role="status" className="text-sm text-amber-200">{notice}</p>}
+    <h4 className="font-semibold text-slate-200">Asociaciones activas y selecciones provisionales ({drafts.length}) — varios municipios permitidos</h4>
+    <ul className="space-y-2">{drafts.map((d,i) => <li key={JSON.stringify([d.cvegeo,d.category,d.basis])} className="rounded-lg border border-slate-700 p-3 text-sm text-slate-200">
+      <p>{d.name} — {d.originalSettlementType ?? 'Tipo no disponible'} · {d.cvegeo} · Municipio {d.municipalityCode}</p>
+      <p>{dcahCategories.find(c => c.code === d.category)?.label}: {d.basis}</p>
+      <p className="text-amber-200">{d.state === 'SAVED' ? 'Guardada — pendiente de validación' : d.state === 'MODIFIED' ? 'Modificación provisional — no guardada' : 'Selección nueva — no guardada'}</p>
+      <button type="button" onClick={() => editSelection(i)} className="mr-4 text-sky-300">Editar selección {i+1}</button>
+      <button type="button" onClick={() => { setEditing(null); if(d.saved) setRetiring(old=>[...old,d]); setDrafts(old => old.filter((_,index) => index !== i)); }} className="text-rose-300">Retirar selección {i+1}</button>
+    </li>)}</ul>
+    {retiring.length > 0 && <div aria-label="Retiradas provisionales">{retiring.map(d=><p key={d.saved!.associationId} className="text-amber-200">{d.name} · {d.cvegeo} — Retirada provisional, no guardada</p>)}</div>}
+    {hydrated.retired.length > 0 && <details><summary>Historial de asociaciones retiradas ({hydrated.retired.length})</summary>{hydrated.retired.map(item=><p key={item.associationId}>{item.settlementName} · {item.cvegeo} · Municipio {item.municipalityCode} — RETIRED · {item.retirement?.reason}</p>)}</details>}
+  </section>;
+}
 
 const CRIME_TYPES_MAP = [
   { id: "Homicidios_2025.csv", label: "💀 Homicidios", color: "#f43f5e" },
@@ -252,7 +448,15 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
   // --- REGISTRY LIST STATES ---
   const [storedGangs, setStoredGangs] = useState<GangEntity[]>([]);
+  const [gangCatalogStatus, setGangCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [selectedGangId, setSelectedGangId] = useState<string>("");
+  const gangReloadSequence = useRef(0);
+  const gangSaveSequence = useRef(0);
+  const gangSaveContext = useRef('');
+  const [territoryGang, setTerritoryGang] = useState<GangEntity | null>(null);
+  const [territoryGeneration, setTerritoryGeneration] = useState(0);
+  const [territoryRequest,setTerritoryRequest] = useState<NominalTerritoryRequest|null>(null);
+  gangSaveContext.current = `${selectedGangId}\u0000${projectId || activeProject?.id || ''}\u0000${username}\u0000${territoryGeneration}\u0000${JSON.stringify(territoryRequest)}`;
   const [dossierPayload, setDossierPayload] = useState<DossierImportPayload | null>(null);
   const [dossierReview, setDossierReview] = useState<DossierImportReview | null>(null);
   const [r3Payload, setR3Payload] = useState<R3DossierPayload | null>(null);
@@ -853,14 +1057,15 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   // Load registered gangs on mount
   useEffect(() => {
     void loadSavedGangs();
-    if (caseEnabled && projectId) {
-      void loadGangForProject();
-    }
+    return () => { gangReloadSequence.current++; gangSaveSequence.current++; };
   }, [projectId, caseEnabled]);
 
   const loadSavedGangs = async () => {
+    const sequence = ++gangReloadSequence.current;
+    const context = gangSaveContext.current;
     try {
       const list = await PandillasService.getAllGangs();
+      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
       
       const getHaversineDistance = (
         pt1: { lat: number; lng: number },
@@ -906,7 +1111,16 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       }
       
       setStoredGangs(processedList);
+      setGangCatalogStatus('ready');
       if (!caseEnabled) return;
+
+      // Resolve the contextual selection from this same authorized catalog snapshot.
+      // A second initial request would invalidate this request's sequence.
+      const contextualGangs = processedList.filter(gang => gang.projectId === projectId);
+      if (contextualGangs.length === 1 && contextualGangs[0].id) {
+        loadGangIntoState(contextualGangs[0]);
+        return;
+      }
       
       // Si hay pandillas y el proyecto ya tiene un reporte, lo cargará loadGangForProject.
       // De lo contrario, si hay pandillas y la más cercana está a <= 1 km, autoseleccionamos.
@@ -928,6 +1142,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         } else {
           // Limpiar o no preseleccionar para no mostrar duplicados estáticos ajenos a la zona
           setSelectedGangId("");
+          setTerritoryGang(null); setTerritoryGeneration(value => value + 1);
+          setTerritoryRequest(null);
           setNombre("");
           setAliasConocidos("");
           setZonaInfluencia("");
@@ -937,14 +1153,19 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         }
       }
     } catch (e) {
+      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
+      setGangCatalogStatus('error');
       console.error("[Gangs UI] Error al cargar pandillas:", e);
     }
   };
 
   const loadGangForProject = async () => {
     if (!caseEnabled || !projectId) return;
+    const sequence = ++gangReloadSequence.current;
+    const context = gangSaveContext.current;
     try {
       const existing = await PandillasService.getGangByProjectId(projectId);
+      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
       if (existing) {
         loadGangIntoState(existing);
       }
@@ -954,6 +1175,9 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   };
 
   const loadGangIntoState = (gang: GangEntity) => {
+    setTerritoryRequest(null);
+    setTerritoryGang(gang);
+    setTerritoryGeneration(value => value + 1);
     setStoredGangs(previous => [...previous.filter(item => item.id !== gang.id), gang]);
     setSelectedGangId(gang.id || "");
     setNombre(gang.nombre || "");
@@ -1112,6 +1336,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       return;
     }
 
+    const saveSequence = ++gangSaveSequence.current;
+    const reloadSequence = ++gangReloadSequence.current;
+    const saveContext = gangSaveContext.current;
+    const isCurrentSave = () => saveSequence === gangSaveSequence.current
+      && reloadSequence === gangReloadSequence.current && saveContext === gangSaveContext.current;
+    let committedId: string | null = null;
     try {
       const colArray = coloniasAsociadas.split(",").map(c => c.trim()).filter(Boolean);
       const munArray = municipiosAsociados.split(",").map(m => m.trim()).filter(Boolean);
@@ -1157,16 +1387,50 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         resumenInteligencia: `${nombre}${peligrosidad ? ` presenta un nivel de peligrosidad registrado como ${peligrosidad}` : " no cuenta con una clasificacion de peligrosidad registrada"}. Cuenta con ${integrantes.length} integrantes documentados en el Dossier de Inteligencia Criminal${zonaInfluencia ? `, con zona de influencia registrada en ${zonaInfluencia}` : ""}.`
       };
 
-      const savedId = await PandillasService.saveGang(data, username);
-      setSelectedGangId(savedId);
+      const savedId = territoryRequest ? await PandillasService.saveGang(data,username,territoryRequest) : await PandillasService.saveGang(data,username);
+      if(!isCurrentSave()) return;
+      if(typeof savedId!=='string') {
+        alert('Solicitud territorial preparada sin guardar. La escritura institucional continúa bloqueada.');
+        return;
+      }
+      if(!savedId || selectedGangId && savedId !== selectedGangId) {
+        alert('La respuesta de guardado no corresponde a la identidad MASTER esperada. Se conserva la selección y los cambios provisionales.');
+        return;
+      }
+      committedId = savedId;
+      const list = await PandillasService.getAllGangs();
+      if(!isCurrentSave()) return;
+      const matches = list.filter(gang => gang.id === savedId);
+      if(matches.length !== 1) {
+        setSelectedGangId(savedId);
+        alert('Guardado confirmado por el servidor. Sincronización pendiente: no se pudo recuperar un registro único por su ID. Se conservan los cambios provisionales.');
+        return;
+      }
+      setStoredGangs(list);
+      loadGangIntoState(matches[0]);
       if (legacyGeoReportId) {
         setGeoReportId(legacyGeoReportId);
       }
 
       alert(`Registro de Inteligencia Criminal guardado correctamente.\nID t\u00e9cnico del registro: ${savedId}${legacyGeoReportId ? `\nAlias GEOINT heredado: ${legacyGeoReportId}` : ""}`);
-      await loadSavedGangs();
     } catch (e: any) {
-      alert("❌ Error al persistir el registro en Firestore: " + e.message);
+      if(!isCurrentSave()) return;
+      if(committedId) {
+        setSelectedGangId(committedId);
+        alert('Guardado confirmado por el servidor. Sincronización pendiente: no se pudo recuperar el snapshot actualizado. Se conservan los cambios provisionales.');
+        return;
+      }
+      if(e?.message==='NOMINAL_TERRITORY_WRITE_NOT_ACTIVATED') {
+        alert('El guardado territorial institucional todavía no está activado. No se guardó ningún cambio de esta solicitud.');
+        return;
+      }
+      const code = typeof e?.message === 'string' ? e.message : '';
+      const message = /VERSION_CONFLICT/.test(code) ? 'Conflicto de concurrencia. Recargue el registro antes de reintentar; se conservan sus cambios provisionales.'
+        : /ACCESS_DENIED/.test(code) ? 'No tiene autorización WRITE para guardar esta pandilla.'
+        : /SESSION|AUTHENTICAT|IDENTITY/.test(code) ? 'La sesión institucional no es válida. Inicie sesión antes de reintentar.'
+        : /DCAH|NOMINAL_/.test(code) ? 'No se pudo validar la solicitud territorial. Revise las referencias y conserve sus cambios para reintentar.'
+        : 'No se pudo guardar la pandilla. Se conservan sus cambios provisionales.';
+      alert(message);
     }
   };
 
@@ -1725,6 +1989,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const handleResetForm = () => {
     if (confirm("🚨 ¿Seguro de reiniciar la mesa de inteligencia? Esto borrará la captura local no guardada.")) {
       setSelectedGangId("");
+      setTerritoryGang(null); setTerritoryGeneration(value => value + 1);
+      setTerritoryRequest(null);
       setNombre("");
       setAliasConocidos("");
       setEstatus(undefined);
@@ -1865,7 +2131,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-xl shadow-lg relative overflow-hidden">
                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Gangs Registradas</p>
-                <p className="text-3xl font-black text-sky-400 mt-2">{storedGangs.length}</p>
+                <p className="text-3xl font-black text-sky-400 mt-2">{gangCatalogStatus === 'ready' ? storedGangs.length : '—'}</p>
                 <div className="text-[10px] text-slate-400 mt-2">Expedientes en base Firestore</div>
               </div>
 
@@ -2031,10 +2297,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
               <h3 className="text-sm font-black text-slate-200 uppercase tracking-wide border-b border-slate-800 pb-2">
                 📂 Catálogo institucional de Pandillas
               </h3>
+              {gangCatalogStatus === 'loading' && <p role="status">Cargando catálogo de pandillas…</p>}
+              {gangCatalogStatus === 'error' && <p role="alert">No se pudo cargar el catálogo de pandillas. No se confirma ausencia de registros.</p>}
+              {gangCatalogStatus === 'ready' && storedGangs.length === 0 && <p>No hay pandillas disponibles en el catálogo autorizado.</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {storedGangs.map(g => (
                   <div
                     key={g.id}
+                    data-gang-id={g.id}
                     onClick={() => loadGangIntoState(g)}
                     className={`p-4 rounded-xl border cursor-pointer transition-all space-y-2 relative group ${
                       selectedGangId === g.id
@@ -2117,6 +2387,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
         {/* TAB 2: PANDILLA REGISTRY FORM */}
         {activeTab === "registro" && (
+          <>
+          <DcahProvisionalSelector key={`${selectedGangId || 'new-gang'}:${territoryGeneration}`} gang={territoryGang} onRequestChange={setTerritoryRequest} />
           <fieldset disabled={!legacyWriteEnabled} className="contents">
           <div className="bg-slate-900/30 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
             <div className="border-b border-slate-800 pb-3">
@@ -2388,6 +2660,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
             </div>
           </div>
           </fieldset>
+          </>
         )}
 
         {/* TAB 3: MEMBER DOSSIER */}

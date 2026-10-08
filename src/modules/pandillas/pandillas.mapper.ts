@@ -2,6 +2,10 @@
  * Types and Mappers for the PANDILLAS (Gangs) Module.
  * Designed for CEIPOL - SSP Aguascalientes.
  */
+import {
+  assertPendingNominalAssociations,
+  type PandillasPendingNominalAssociationsProjection,
+} from '@/types/pandillasInfluenceZones';
 
 export interface GangMember {
   nombre: string;
@@ -100,7 +104,7 @@ export interface GraffitiImage {
   fechaRegistro?: string;
 }
 
-export interface GangEntity {
+export interface GangEntity extends PandillasPendingNominalAssociationsProjection {
   id?: string;
   projectId?: string;
   nombre: string;
@@ -161,6 +165,34 @@ export interface GangEntity {
   geoReportId?: string;
   nivelRiesgo?: string; // Kept for backward compatibility
   resumenInteligencia?: string;
+}
+
+/** Pure structural reconstruction, not canonical validation or write authorization.
+ * Existing repository projections already retain this optional field via spreads.
+ * Passing previous supports legacy omissions without manufacturing an empty list.
+ * Server metadata is copied, never generated or promoted by this mapper.
+ */
+export function mapGangNominalTerritory(gang: GangEntity, previous?: GangEntity): GangEntity {
+  const field = 'asociacionesTerritorialesNominalesPendientes' as const;
+  if (previous && previous.id !== gang.id) throw new Error('PANDILLAS_NOMINAL_MASTER_MISMATCH');
+  const territory = gang[field] === undefined ? previous?.[field] : gang[field];
+  const mapped = structuredClone(gang);
+  if (territory === undefined) {
+    delete mapped[field];
+    return mapped;
+  }
+  if (!gang.id?.trim() || gang.id.startsWith('static-gang-')) throw new Error('PANDILLAS_NOMINAL_MASTER_REQUIRED');
+  assertPendingNominalAssociations(territory, gang.id);
+  if (territory.items.some(item => item.provenance.datasetAccreditationStatus !== 'UNACCREDITED'
+    || item.provenance.transformationProvenanceStatus !== 'UNKNOWN')) throw new Error('PANDILLAS_NOMINAL_PROVENANCE_UNSUPPORTED');
+  if (previous?.[field]) {
+    assertPendingNominalAssociations(previous[field], gang.id);
+    if (previous[field].items.some(old => !territory.items.some(item => item.associationId === old.associationId))) {
+      throw new Error('PANDILLAS_NOMINAL_HISTORY_REMOVAL_FORBIDDEN');
+    }
+  }
+  mapped[field] = structuredClone(territory);
+  return mapped;
 }
 
 export interface FusionResult {
