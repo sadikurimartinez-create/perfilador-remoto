@@ -7,7 +7,86 @@ import { analyzeStreetViewWithGemini } from "@/utils/socialProviders";
 import { VertexAI } from "@google-cloud/vertexai";
 import { GCP_PROJECT_ID, GCP_LOCATION, GEMINI_MODEL, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from "@/lib/geminiEnv";
 
+export interface GoogleAddressInput {
+  municipality: string; neighborhood: string; street: string; exteriorNumber: string;
+}
+export interface GoogleAddressCandidate {
+  placeId: string; formattedAddress: string; latitude: number; longitude: number;
+  precision: 'ROOFTOP' | 'RANGE_INTERPOLATED' | 'GEOMETRIC_CENTER' | 'APPROXIMATE' | 'UNKNOWN';
+  partialMatch: boolean; matchType: 'EXACT' | 'APPROXIMATE'; types: string[];
+  addressComponents: { longName: string; shortName: string; types: string[] }[];
+}
+export type GoogleAddressResult = {
+  status: 'EXACT' | 'APPROXIMATE' | 'AMBIGUOUS' | 'NOT_FOUND'; candidates: GoogleAddressCandidate[];
+  requiresHumanReview: true;
+} | { status: 'ERROR'; code: 'INVALID_ADDRESS' | 'EXTERNAL_REQUEST_NOT_AUTHORIZED' | 'SERVER_ONLY'
+  | 'NOT_CONFIGURED' | 'PROVIDER_UNAVAILABLE' | 'INVALID_PROVIDER_RESPONSE'; candidates: [] };
+
 export class GoogleProvider implements IProvider {
+  /** Independent forward operation. Authorization must be established by its server caller;
+   * this acknowledgement grants no institutional permission. No endpoint or bulk path.
+   * EXACT is component/precision agreement, never proof of domicile or human approval.
+   */
+  async geocodeAddress(input: GoogleAddressInput, options: { externalRequestAuthorized: boolean }): Promise<GoogleAddressResult> {
+    const fail = (code: Extract<GoogleAddressResult, { status: 'ERROR' }>['code']): GoogleAddressResult =>
+      ({ status: 'ERROR', code, candidates: [] });
+    if (typeof window !== 'undefined') return fail('SERVER_ONLY');
+    if (options?.externalRequestAuthorized !== true) return fail('EXTERNAL_REQUEST_NOT_AUTHORIZED');
+    const fields = ['municipality', 'neighborhood', 'street', 'exteriorNumber'] as const;
+    if (!input || typeof input !== 'object' || Object.keys(input).length !== fields.length
+      || Object.keys(input).some(key => !fields.includes(key as typeof fields[number]))
+      || fields.some(key => typeof input[key] !== 'string' || !input[key].trim() || input[key].length > 200
+        || /[\u0000-\u001f\u007f]/.test(input[key]))) return fail('INVALID_ADDRESS');
+    const normalize = (value: string) => value.normalize('NFC').trim().replace(/\s+/g, ' ');
+    const address = Object.fromEntries(fields.map(key => [key, normalize(input[key])])) as unknown as GoogleAddressInput;
+    // Server credential only. Do not reuse the legacy public-key fallback.
+    const key = process.env.GOOGLE_MAPS_API_KEY;
+    if (process.env.ENABLE_GOOGLE === 'false' || !key) return fail('NOT_CONFIGURED');
+    const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+    url.searchParams.set('address', `${address.street} ${address.exteriorNumber}, ${address.neighborhood}, ${address.municipality}, México`);
+    url.searchParams.set('components', 'country:MX');
+    url.searchParams.set('language', 'es'); url.searchParams.set('region', 'mx'); url.searchParams.set('key', key);
+    try {
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(10000), cache: 'no-store', redirect: 'error' });
+      if (!response.ok) return fail('PROVIDER_UNAVAILABLE');
+      const data = await response.json();
+      if (data?.status === 'ZERO_RESULTS' && Array.isArray(data.results) && !data.results.length)
+        return { status: 'NOT_FOUND', candidates: [], requiresHumanReview: true };
+      if (data?.status !== 'OK') return fail('PROVIDER_UNAVAILABLE');
+      if (!Array.isArray(data.results) || !data.results.length) return fail('INVALID_PROVIDER_RESPONSE');
+      const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+      const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
+      const candidates: GoogleAddressCandidate[] = [];
+      for (const result of data.results) {
+        const location = result?.geometry?.location;
+        if (!text(result?.place_id) || !text(result?.formatted_address) || !strings(result?.types)
+          || typeof location?.lat !== 'number' || !Number.isFinite(location.lat) || Math.abs(location.lat) > 90
+          || typeof location?.lng !== 'number' || !Number.isFinite(location.lng) || Math.abs(location.lng) > 180
+          || !Array.isArray(result.address_components) || result.address_components.some((c: any) =>
+            !text(c?.long_name) || !text(c?.short_name) || !strings(c?.types))
+          || (result.partial_match !== undefined && typeof result.partial_match !== 'boolean')) return fail('INVALID_PROVIDER_RESPONSE');
+        const components: GoogleAddressCandidate['addressComponents'] = result.address_components.map((c: any) =>
+          ({ longName: c.long_name, shortName: c.short_name, types: [...c.types] }));
+        if (!components.some(c => c.types.includes('country') && c.shortName === 'MX')) return fail('INVALID_PROVIDER_RESPONSE');
+        const precision = (['ROOFTOP','RANGE_INTERPOLATED','GEOMETRIC_CENTER','APPROXIMATE'] as const)
+          .find(value => value === result.geometry.location_type) || 'UNKNOWN';
+        const agrees = (value: string, types: string[]) => components.some(c => c.types.some(t => types.includes(t))
+          && normalize(c.longName).toLocaleLowerCase('es-MX') === value.toLocaleLowerCase('es-MX'));
+        const exact = precision === 'ROOFTOP' && result.partial_match !== true && result.types.includes('street_address')
+          && agrees(address.exteriorNumber, ['street_number']) && agrees(address.street, ['route'])
+          && agrees(address.neighborhood, ['neighborhood','sublocality','sublocality_level_1'])
+          && agrees(address.municipality, ['locality','administrative_area_level_2']);
+        candidates.push({ placeId: result.place_id, formattedAddress: result.formatted_address,
+          latitude: location.lat, longitude: location.lng, precision, partialMatch: result.partial_match === true,
+          matchType: exact ? 'EXACT' : 'APPROXIMATE', types: [...result.types], addressComponents: components });
+      }
+      return { status: candidates.length > 1 ? 'AMBIGUOUS' : candidates[0].matchType, candidates, requiresHumanReview: true };
+    } catch {
+      // Never propagate request URLs, addresses, keys or upstream error_message.
+      return fail('PROVIDER_UNAVAILABLE');
+    }
+  }
+
   getId(): string {
     return "google";
   }

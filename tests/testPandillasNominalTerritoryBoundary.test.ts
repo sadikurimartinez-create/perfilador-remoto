@@ -391,3 +391,19 @@ describe('H.19 institutional dependency composition remains preparation-only',()
   expect(resolveInstitutionalSessionIdentity).not.toHaveBeenCalled();expect(authorizeInstitutionalProjectAccess).not.toHaveBeenCalled();expect(factory).not.toHaveBeenCalled();expect(database).not.toHaveBeenCalled();expect(getInstitutionalAdminDb).not.toHaveBeenCalled();
  });
 });
+
+test('private Dossier payload is rejected before authorization, catalog or Firestore access',async()=>{
+ await expect(mutateInstitutionalGang('synthetic-session',{operation:'SAVE',projectId:'project-fixture',data:{projectId:'project-fixture',integrantes:[{domicilioPrivado:{memberIdentityId:'synthetic-member'}}]}})).rejects.toThrow('PRIVATE_DOSSIER_ADDRESS_STORAGE_NOT_ACTIVATED');
+ expect(getInstitutionalAdminDb).not.toHaveBeenCalled();
+ expect(authorizeInstitutionalProjectAccess).not.toHaveBeenCalled();
+ expect(getPool).not.toHaveBeenCalled();
+});
+
+test('legacy replacement cannot erase a private Dossier block hidden from general reads',async()=>{
+ const original={projectId:'project-fixture',integrantes:[{nombre:'Ficticio',domicilioPrivado:{memberIdentityId:'synthetic-member'}}]};
+ const fixture=adminFixture({'projects/project-fixture':{estado:'ABIERTO'},'pandillas/gang-fixture':original});
+ await expect(mutateInstitutionalGang('synthetic-session',{operation:'SAVE',id:'gang-fixture',projectId:'project-fixture',data:{projectId:'project-fixture',integrantes:[]}}, {database:()=>fixture.db})).rejects.toThrow('PRIVATE_DOSSIER_ADDRESS_STORAGE_NOT_ACTIVATED');
+ expect(fixture.get('pandillas/gang-fixture')).toEqual(original);
+ expect(fixture.entries()).toHaveLength(2);
+ expect(getInstitutionalAdminDb).not.toHaveBeenCalled();
+});

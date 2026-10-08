@@ -1,3 +1,4 @@
+import type { DossierPrivateAddress } from './dossierPrivateAddress';
 /**
  * Types and Mappers for the PANDILLAS (Gangs) Module.
  * Designed for CEIPOL - SSP Aguascalientes.
@@ -8,6 +9,8 @@ import {
 } from '@/types/pandillasInfluenceZones';
 
 export interface GangMember {
+  /** Private contract; institutional persistence/export not activated. */
+  domicilioPrivado?: DossierPrivateAddress;
   nombre: string;
   alias: string;
   rol: string; // Legacy field, kept for backward compatibility

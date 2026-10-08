@@ -1,3 +1,4 @@
+import { assertPrivateDossierWriteBlocked } from '@/modules/pandillas/dossierPrivateAddress';
 import 'server-only';
 import { randomUUID } from 'crypto';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -376,6 +377,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
  // Server test injection only. No action, request field or env variable supplies this dependency.
  nominalSimulation?:NonNullable<Parameters<typeof prepareAuthorizedNominalTerritory>[2]>;
  nominalTransactionSimulation?:NominalTransactionSimulation}={}) {
+ if(input.operation==='SAVE') assertPrivateDossierWriteBlocked(input.data);
  if(!validAuthorizationId(input.projectId) || input.id!==undefined && !validAuthorizationId(input.id) || !['SAVE','DELETE'].includes(input.operation) || input.id?.startsWith('static-gang-'))throw new Error('GANG_INPUT_INVALID');
  if(input.operation==='SAVE' && (!input.data || input.data.projectId!==input.projectId || JSON.stringify(input.data).length>1000000))throw new Error('GANG_SOURCE_PROJECT_REQUIRED');
  // No request flag/options can activate pending territorial persistence.
@@ -425,6 +427,8 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
   if(old.exists && old.data()?.projectId!==input.projectId)throw new Error('GANG_CROSS_PROJECT');
   if(input.operation==='DELETE' && !old.exists)throw new Error('GANG_NOT_FOUND');
   const oldData=old.exists?old.data()!:{};
+  // Until private storage is authorized, never erase a hidden block through a legacy replacement.
+  if(input.operation==='SAVE') assertPrivateDossierWriteBlocked(oldData);
   if(input.operation==='SAVE') {
    if(options?.requireExisting===true && !old.exists)throw new Error('PANDILLAS_TARGET_NOT_FOUND');
    if(options?.checkVersion===true) {

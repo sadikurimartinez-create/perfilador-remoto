@@ -1,3 +1,4 @@
+import { excludePrivateDossierData } from '@/modules/pandillas/dossierPrivateAddress';
 import 'server-only';
 import { cookies } from 'next/headers';
 import { resolvePandillasCustodyScope } from './pandillasCustodyResolver';
@@ -14,7 +15,7 @@ export class InstitutionalPandillasRepository {
     const gangs = await readInstitutionalCollection('pandillas') as GangEntity[];
     return gangs.map(gang => {
       const custody = resolveLegacyPandillasCustody(gang);
-      const { projectId: legacyCustody, id, ...data } = gang;
+      const { projectId: legacyCustody, id, ...data } = excludePrivateDossierData(gang);
       return { ...data, id: custody.masterGangId,
         scope: Object.freeze({ kind: 'MASTER' as const, gangId: custody.masterGangId,
           version: resolvePandillasMasterVersion(gang) }), custody };

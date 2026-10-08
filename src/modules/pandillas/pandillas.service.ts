@@ -1,3 +1,4 @@
+import { excludePrivateDossierData } from './dossierPrivateAddress';
 import { saveInstitutionalGang, deleteInstitutionalGang } from "@/lib/institutionalGangActions";
 import { listInstitutionalPandillasLegacyView } from "@/lib/institutionalPandillasReadActions";
 import { GangEntity, FusionResult } from "./pandillas.mapper";
@@ -39,7 +40,7 @@ export class PandillasService {
           nombre: gang.nombre,
           zonaInfluencia: gang.zonaInfluencia,
           antagonicas: gang.antagonicas,
-          integrantes: gang.integrantes,
+          integrantes: excludePrivateDossierData(gang.integrantes),
           grafitiInfo: gang.grafitiInfo,
           archivosAnexos: gang.archivosAnexos || [],
           contextoUsuario: userContext

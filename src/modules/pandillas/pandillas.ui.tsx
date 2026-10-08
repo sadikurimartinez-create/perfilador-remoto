@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import type { InfluenceCategoryCode, PendingNominalAssociation } from '@/types/pandillasInfluenceZones';
 import type { NominalTerritoryRequest } from '@/services/institutionalGangBoundary';
 import { PandillasGisViewport } from "./components/PandillasGisViewport";
+import { PandillasTerritoryLayer, PandillasTerritoryLegend } from './components/PandillasTerritoryLayer';
 import { useAuth } from "@/context/AuthContext";
 import { useProject } from "@/context/ProjectContext";
 import {
@@ -27,6 +28,8 @@ import { readInstitutionalMasterMember } from '@/lib/institutionalPandillasReadA
 import { resolvePandillasUiScope, canEditPandillasLegacy, selectPandillasMasterGang, PANDILLAS_LEGACY_EDIT_MESSAGE, PANDILLAS_CASE_MESSAGE } from './pandillasUiScope';
 import { legacyMemberFingerprint } from './photo-evidence/identity';
 import { MemberDossierPanel } from './components/MemberDossierConsultation';
+import { reviseSyntheticPrivateAddress } from './dossierPrivateAddress';
+import { DossierAddressEditor } from './components/DossierAddressEditor';
 import { buildMemberDossierView, initialDossierConsultation, dossierConsultationTransition, isDossierExportCurrent, resolveDossierWordTarget, prepareAuthorizedDossierWordView, logDossierWordStage, DossierWordError, type DossierConsultationState } from './memberDossierView';
 import { parseAndValidateDossierImportPayload, reviewDossierImport, canApplyDossierImport,
   buildDossierImportResult, verifyDossierImportWrite, type DossierImportPayload, type DossierImportReview, parseAndValidateR3Payload, reviewR3Update, canApplyR3Update, buildR3UpdateResult, type R3DossierPayload, type R3Review } from "./pandillasDossierImport";
@@ -1317,6 +1320,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
   // --- SAVE TO FIRESTORE ---
   const handleSaveGangToCloud = async () => {
+    if (integrantes.some(member => member.domicilioPrivado)) {
+      alert("PRIVATE_DOSSIER_ADDRESS_STORAGE_NOT_ACTIVATED: el domicilio privado requiere autorización independiente.");
+      return;
+    }
     if (!legacyWriteEnabled) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
     if (selectedGangId.startsWith("static-gang-")) {
       alert("No se permite promover un registro estático al catálogo productivo de pandillas.");
@@ -1701,6 +1708,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       ...(tempMember.estatusPandilla ? { estatusPandilla: tempMember.estatusPandilla } : {}),
       ...(danger != null ? { peligrosidadCalculada: danger } : {}),
       ...(tempMember.fotografiaUrl ? { fotografiaUrl: tempMember.fotografiaUrl } : {}),
+      ...(tempMember.domicilioPrivado ? { domicilioPrivado: structuredClone(tempMember.domicilioPrivado) } : {}),
       georreferencia: validatedMemberGeoreference
     };
 
@@ -2836,6 +2844,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   </div>
                 </div>
 
+                <DossierAddressEditor key={`${selectedGangId}:${editingMemberIndex ?? 'new'}`} scope={tempMember.domicilioPrivado?.memberIdentityId ?? ""} privateAddress={tempMember.domicilioPrivado} onSyntheticChange={(address,candidate)=>{
+                  if(process.env.NODE_ENV!=="test") return;
+                  setTempMember(previous=>{
+                    const block=previous.domicilioPrivado;
+                    if(!block) return previous;
+                    return {...previous,domicilioPrivado:reviseSyntheticPrivateAddress(block,block.memberIdentityId,block.revision,address,candidate,new Date().toISOString())};
+                  });
+                }} />
                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                   <div className="md:col-span-6 space-y-1">
                     <label className="text-[9px] font-bold text-slate-400 uppercase">Domicilio Conocido</label>
@@ -3421,6 +3437,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         }}
                       >
                         {/* 1. Domicilios de integrantes */}
+                        <PandillasTerritoryLayer key={selectedGangId} gangId={selectedMasterGang?.id || ''} />
                         {showGisNodes && filteredGisData.nodes.map((node) => {
                           const gangColor = getGangColor(node.gang);
                           return (
@@ -3630,6 +3647,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     </div>
                   )}
                 </PandillasGisViewport>
+                <PandillasTerritoryLegend gangId={selectedMasterGang?.id || ''}
+                  activeCount={selectedMasterGang?.asociacionesTerritorialesNominalesPendientes?.items.filter(item => item.lifecycleStatus === 'ACTIVE').length || 0} />
 
                 {/* 2. DETALLE EXPANDIDO DE INTELIGENCIA TERRITORIAL (Clic en marcador, abajo del mapa) */}
                 {selectedGisElement && (

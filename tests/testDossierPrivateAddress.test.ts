@@ -1,0 +1,66 @@
+import { buildMemberDossierView } from '../src/modules/pandillas/memberDossierView';
+import {reviseSyntheticPrivateAddress as revise} from '../src/modules/pandillas/dossierPrivateAddress';
+import {createSyntheticPrivateDossierRepository,excludePrivateDossierData,assertPrivateDossierWriteBlocked} from '../src/modules/pandillas/dossierPrivateAddress';
+import type {GangMember} from '../src/modules/pandillas/pandillas.mapper';
+import type {GoogleAddressCandidate} from '../src/lib/providers/googleProvider';
+const address={municipality:'Municipio ficticio',neighborhood:'Colonia ficticia',street:'Calle ficticia',exteriorNumber:'0'};
+const candidate:GoogleAddressCandidate={placeId:'synthetic-place',latitude:21.5,longitude:-102.1,precision:'ROOFTOP',partialMatch:false,matchType:'EXACT',formattedAddress:'',types:[],addressComponents:[]};
+const at='2026-10-08T00:00:00Z';
+test('synthetic whole-member save, close, reopen and invalidate preserves identity, legacy and history',()=>{
+  const repository=new Map<string,GangMember>();
+  const id='synthetic-server-member-1';
+  const original:GangMember={nombre:'Integrante ficticio',alias:'Prueba',rol:'Integrante',domicilioConocido:'Dato legacy ficticio',georreferencia:{lat:1,lng:2}};
+  const block=revise(undefined,id,0,address,candidate,at);
+  repository.set(id,structuredClone({...original,domicilioPrivado:block}));
+  const reopened=structuredClone(repository.get(id)!);
+  expect(reopened.domicilioPrivado).toEqual(block);
+  expect(reopened.georreferencia).toEqual(original.georreferencia);
+  expect(reopened.domicilioConocido).toBe(original.domicilioConocido);
+  reopened.domicilioPrivado=revise(block,id,1,{...address,exteriorNumber:'1'},null,at);
+  repository.set(id,structuredClone(reopened));
+  expect(repository.get(id)!.domicilioPrivado).toMatchObject({memberIdentityId:id,revision:2,location:{validity:'INVALIDATED'}});
+  expect(repository.get(id)!.domicilioPrivado!.history.map(h=>h.event)).toEqual(['CONFIRM','INVALIDATE']);
+  expect(block.address).toEqual(address);
+});
+test('legacy member needs no private block or fabricated identity',()=>{
+  const legacy:GangMember={nombre:'Ficticio',alias:'',rol:'Integrante'};
+  expect(structuredClone(legacy).domicilioPrivado).toBeUndefined();
+  expect(()=>revise(undefined,'',0,address,candidate,at)).toThrow('MEMBER_IDENTITY_REQUIRED');
+});
+test('stale revision, different member and invalid coordinates are rejected',()=>{
+  const block=revise(undefined,'synthetic-1',0,address,candidate,at);
+  expect(()=>revise(block,'synthetic-1',0,address,candidate,at)).toThrow('PRIVATE_ADDRESS_CONFLICT');
+  expect(()=>revise(block,'synthetic-2',1,address,candidate,at)).toThrow('MEMBER_IDENTITY_REQUIRED');
+  expect(()=>revise(undefined,'synthetic-1',0,address,{...candidate,latitude:NaN},at)).toThrow('INVALID_PRIVATE_LOCATION');
+});
+test('repository enforces access and persisted revision across close, reopen, edit and invalidation',()=>{
+  const repo=createSyntheticPrivateDossierRepository(),id='synthetic-stable-id';
+  const member:GangMember={nombre:'Ficticio',alias:'Prueba',rol:'Integrante',domicilioPrivado:revise(undefined,id,0,address,candidate,at)};
+  expect(()=>repo.save(id,0,member,false)).toThrow('PRIVATE_DOSSIER_ACCESS_DENIED');
+  expect(()=>repo.load(id,false)).toThrow('PRIVATE_DOSSIER_ACCESS_DENIED');
+  const saved=repo.save(id,0,member,true);
+  saved.nombre='Mutated detached copy';
+  const reopened=repo.load(id,true)!;
+  expect(reopened.nombre).toBe('Ficticio');
+  expect(reopened.domicilioPrivado!.location!.validity).toBe('CURRENT');
+  reopened.domicilioPrivado=revise(reopened.domicilioPrivado,id,1,{...address,street:'Otra calle ficticia'},null,at);
+  repo.save(id,1,reopened,true);
+  expect(()=>repo.save(id,0,member,true)).toThrow('PRIVATE_ADDRESS_CONFLICT');
+  expect(repo.load(id,true)!.domicilioPrivado).toMatchObject({revision:2,location:{validity:'INVALIDATED'}});
+  expect(repo.load(id,true)!.domicilioPrivado!.history).toHaveLength(2);
+  expect(()=>repo.save('another-id',2,reopened,true)).toThrow('MEMBER_IDENTITY_REQUIRED');
+});
+test('general/export/collective projections remove private residential data without mutating source or legacy GIS',()=>{
+  const member={nombre:'Ficticio',alias:'',rol:'Integrante',georreferencia:{lat:1,lng:2},domicilioPrivado:revise(undefined,'synthetic',0,address,candidate,at)};
+  expect(JSON.stringify(buildMemberDossierView(member,'Pandilla ficticia'))).not.toContain(address.street);
+  expect(JSON.stringify(buildMemberDossierView(member,'Pandilla ficticia'))).not.toContain(candidate.placeId);
+  const source={integrantes:[member],nested:{member}};
+  const projected=excludePrivateDossierData(structuredClone(source));
+  expect(JSON.stringify(projected)).not.toContain('domicilioPrivado');
+  expect(JSON.stringify(projected)).not.toContain(candidate.placeId);
+  expect(JSON.stringify(projected)).not.toContain(address.street);
+  expect(projected.integrantes[0].georreferencia).toEqual({lat:1,lng:2});
+  expect(source.integrantes[0].domicilioPrivado).toBeDefined();
+  expect(()=>assertPrivateDossierWriteBlocked(source)).toThrow('PRIVATE_DOSSIER_ADDRESS_STORAGE_NOT_ACTIVATED');
+  expect(()=>assertPrivateDossierWriteBlocked(projected)).not.toThrow();
+});
