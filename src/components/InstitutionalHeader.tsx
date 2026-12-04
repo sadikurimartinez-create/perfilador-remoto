@@ -1,127 +1,53 @@
-"use client";
+﻿"use client";
+import Image from 'next/image';
+import {PLATFORM_EMBLEMS,INSTITUTIONAL_EMBLEMS} from '@/lib/platformEmblems';
+import {AppearanceSelector} from '@/components/AppearanceSelector';
+import Link from 'next/link';
+import {usePathname} from 'next/navigation';
+import {useEffect,useRef} from 'react';
+import {useAuth} from '@/context/AuthContext';
+import {PLATFORM_NAME,INSTITUTION_NAME,SECRETARIAT_NAME} from '@/lib/platformIdentity';
 
-import Image from "next/image";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-
-export function InstitutionalHeader() {
-  const { user, logout } = useAuth();
-
-  return (
-    <header className="w-full border-b border-slate-800 bg-slate-950/95">
-      <div className="mx-auto flex w-full max-w-[98%] 2xl:max-w-none items-center justify-between gap-3 px-4 py-3">
-        <div className="flex flex-shrink-0 items-center gap-2">
-          <Image
-            src="/logos/logo-ceipol.png"
-            alt="Centro Estatal de Estudios y Política Criminal"
-            width={56}
-            height={56}
-            className="h-12 w-12 object-contain sm:h-14 sm:w-14"
-            unoptimized
-          />
-        </div>
-        <div className="flex flex-1 flex-col items-center justify-center text-center min-w-0 px-2">
-          <Link href="/">
-            <h1 className="text-sm font-bold tracking-tight text-slate-100 sm:text-lg hover:text-sky-400 transition-colors">
-            PERFILADOR REMOTO v2.4
-            </h1>
-          </Link>
-          <p className="hidden md:block text-[10px] font-medium text-slate-300 sm:text-xs mt-0.5">
-            CENTRO DE ESTUDIOS EN SEGURIDAD PÚBLICA Y POLÍTICA CRIMINAL
-          </p>
-          <p className="hidden sm:block text-[10px] text-slate-400 sm:text-xs">
-            SECRETARÍA DE SEGURIDAD PÚBLICA DEL ESTADO
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 sm:gap-x-4">
-          {user && (
-            <div className="flex items-center gap-1.5 sm:gap-2 mr-1 sm:mr-3 border-r border-slate-700/50 pr-2 sm:pr-4 min-w-0">
-              {((user as any).fotografia || (user as any).foto_url || (user as any).foto) ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img 
-                  src={(user as any).fotografia || (user as any).foto_url || (user as any).foto} 
-                  alt="Usuario" 
-                  className="h-7 w-7 sm:h-9 sm:w-9 rounded-full object-cover border border-slate-500 shadow-sm" 
-                />
-              ) : (
-                <div className="h-7 w-7 sm:h-9 sm:w-9 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs sm:text-sm shadow-sm">👤</div>
-              )}
-              <div className="flex flex-col min-w-0">
-                <span className="text-[9px] sm:text-[11px] font-bold text-slate-200 uppercase leading-tight truncate max-w-[70px] xs:max-w-[100px] sm:max-w-[150px]">
-                  {(user as any).name || (user as any).username}
-                </span>
-                <span className="text-[8px] sm:text-[9px] text-sky-400 font-semibold uppercase leading-tight">
-                  {(user as any).role === "SUPER_ADMIN" ? "S-ADMIN" : (user as any).role || "USER"}
-                </span>
-              </div>
-            </div>
-          )}
-          {user && (
-            <Link
-              href="/"
-              className="text-[11px] sm:text-xs font-semibold text-slate-400 hover:text-sky-300 transition-colors"
-            >
-              Lobby
-            </Link>
-          )}
-          {user && (
-            <Link
-              href="/perfil"
-              className={`text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-colors ${
-                (user as any).perfilCompleto
-                  ? "text-slate-500 hover:text-slate-400"
-                  : "text-slate-400 hover:text-sky-300"
-              }`}
-            >
-              Mi Perfil {(user as any).perfilCompleto && <span className="text-[10px]" title="Perfil guardado y bloqueado">🔒</span>}
-            </Link>
-          )}
-          {user && (
-            <Link
-              href="/pandillas"
-              className="text-[11px] sm:text-xs font-semibold text-slate-400 hover:text-sky-300 transition-colors"
-            >
-              Pandillas
-            </Link>
-          )}
-          {user && (
-            <Link
-              href="/drive-ingest"
-              className="text-[11px] sm:text-xs font-semibold text-sky-400 hover:text-sky-300 transition-colors flex items-center gap-1"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
-              Ingesta Drive
-            </Link>
-          )}
-          {user && (user.role === "ADMIN" || user.role === "SUPER_ADMIN") && (
-            <Link
-              href="/admin"
-              className="text-[11px] sm:text-xs font-semibold text-slate-400 hover:text-sky-300 transition-colors"
-            >
-              Administración
-            </Link>
-          )}
-          {user && (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="text-[11px] sm:text-xs font-semibold text-slate-400 hover:text-red-400 transition-colors"
-            >
-              Salir
-            </button>
-          )}
-          <div className="hidden xs:block flex-shrink-0">
-            <Image
-              src="/logos/logo-ssp.png"
-              alt="Secretaría de Seguridad Pública - Policía Estatal"
-              width={42}
-              height={42}
-              className="h-9 w-9 object-contain sm:h-14 sm:w-14"
-              unoptimized
-            />
-          </div>
-        </div>
-      </div>
-    </header>
-  );
+const modules=[
+ {href:'/command',label:'Centro de Mando EIGO'},
+ {href:'/mineria-analisis',label:'MinerÃ­a y AnÃ¡lisis de la InformaciÃ³n (MAI)'},
+ {href:'/inundaciones',label:'Inundaciones'},
+ {href:'/pandillas',label:'Pandillas'},
+ {href:'/perfilador',label:'Perfilador'},
+ {href:'/conexiones',label:'Centro de Conexiones'},
+ {href:'/whatsapp-grupos',label:'Whatsapp Grupos'},
+];
+export function InstitutionalHeader(){
+ const {user,logout}=useAuth(),pathname=usePathname(),header=useRef<HTMLElement|null>(null);
+ useEffect(()=>{
+  const element=header.current;if(!element)return;
+  const update=()=>document.documentElement.style.setProperty('--eigo-header-height',Math.ceil(element.getBoundingClientRect().height)+'px');
+  update();const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(update):null;observer?.observe(element);
+  window.addEventListener('resize',update);return()=>{observer?.disconnect();window.removeEventListener('resize',update);};
+ },[]);
+ const selected=(href:string)=>href==='/perfilador'?pathname==='/perfilador'||pathname.startsWith('/project/'):href==='/mineria-analisis'?pathname.startsWith('/mineria-analisis')||pathname.startsWith('/incidencia'):pathname===href||pathname.startsWith(href+'/');
+ return <header ref={header} className="eigo-header" aria-label="Encabezado institucional EIGO">
+  <div className="eigo-identity">
+   <Image src={INSTITUTIONAL_EMBLEMS.ceipol} alt="Centro de Estudios en Seguridad PÃºblica y PolÃ­tica Criminal" width={52} height={52} unoptimized className="eigo-emblem"/>
+   <div className="eigo-identity-text">
+    <Link href="/" className="eigo-brand"><Image src={PLATFORM_EMBLEMS.eigo.src} alt="Emblema de EIGO" width={76} height={76} sizes="76px" className="eigo-header-brand-emblem"/><h1>{PLATFORM_NAME}</h1></Link>
+    <p className="eigo-institution">{INSTITUTION_NAME}</p>
+    <p className="eigo-secretariat">{SECRETARIAT_NAME}</p>
+   </div>
+   <Image src={INSTITUTIONAL_EMBLEMS.ssp} alt="SecretarÃ­a de Seguridad PÃºblica del Estado" width={52} height={52} unoptimized className="eigo-emblem"/>
+  </div>
+  <div className="eigo-appearance-row"><AppearanceSelector/></div>
+  {user&&<>
+   <div className="eigo-header-row"><nav className="eigo-account-actions" aria-label="Cuenta y administraciÃ³n">
+    <Link href="/perfil" className="eigo-action" aria-current={pathname==='/perfil'?'page':undefined}>Mi Perfil</Link>
+    <Link href="/drive-ingest" className="eigo-action" aria-current={pathname==='/drive-ingest'?'page':undefined}>Ingesta Drive</Link>
+    <Link href="/admin/incidencia" className="eigo-action" aria-current={pathname==='/admin/incidencia'?'page':undefined}>Actualizar Acervo</Link>
+    {(user.role==='ADMIN'||user.role==='SUPER_ADMIN')&&<Link href="/admin" className="eigo-action" aria-current={pathname==='/admin'?'page':undefined}>AdministraciÃ³n</Link>}
+    <button type="button" className="eigo-action eigo-exit" onClick={()=>void logout()}>Salir</button>
+   </nav></div>
+   <div className="eigo-header-row eigo-module-row"><nav className="eigo-module-links" aria-label="MÃ³dulos EIGO">
+    {modules.map(module=><Link key={module.href} href={module.href} className="eigo-module-link" aria-current={selected(module.href)?'page':undefined}>{module.label}</Link>)}
+   </nav></div>
+  </>}
+ </header>;
 }
