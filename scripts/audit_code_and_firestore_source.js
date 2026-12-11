@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCX8sRh4Km8FLFz1XI-LtbkhzdfhXeAVpw",
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() ?? "",
   authDomain: "perfilador-remoto.firebaseapp.com",
   databaseURL: "https://perfilador-remoto-default-rtdb.firebaseio.com",
   projectId: "perfilador-remoto",

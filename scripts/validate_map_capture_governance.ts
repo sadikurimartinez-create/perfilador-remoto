@@ -2,7 +2,8 @@ function runMapCaptureSuite() {
   console.log("================================");
   console.log("\nMAP EVIDENCE CAPTURE\n");
 
-  const apiKey = "AIzaSyBB1mc8b1lpevjxcFSSLHurnbCQw62RAaA";
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? "";
+  if (!apiKey) throw new Error("GOOGLE_MAPS_API_KEY_NOT_CONFIGURED");
   const lat = 21.8853;
   const lng = -102.2916;
 

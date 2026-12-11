@@ -4,7 +4,8 @@ function runVirtualCaptureSuite() {
   console.log("================================");
   console.log("\nVIRTUAL CAPTURE GOVERNANCE\n");
 
-  const apiKey = "AIzaSyBB1mc8b1lpevjxcFSSLHurnbCQw62RAaA";
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? "";
+  if (!apiKey) throw new Error("GOOGLE_MAPS_API_KEY_NOT_CONFIGURED");
   const lat = 21.8853;
   const lng = -102.2916;
   const heading = 45;

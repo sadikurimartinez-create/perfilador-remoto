@@ -2,7 +2,7 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCX8sRh4Km8FLFz1XI-LtbkhzdfhXeAVpw",
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() ?? "",
   authDomain: "perfilador-remoto.firebaseapp.com",
   databaseURL: "https://perfilador-remoto-default-rtdb.firebaseio.com",
   projectId: "perfilador-remoto",
@@ -17,6 +17,7 @@ const firebaseConfig = {
  * evitando las restricciones y verificaciones de ventana ('typeof window') exclusivas del cliente.
  */
 export function getFirebaseServerDb() {
+  if (!firebaseConfig.apiKey) throw new Error("FIREBASE_API_KEY_NOT_CONFIGURED");
   const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
   return getFirestore(app);
 }
