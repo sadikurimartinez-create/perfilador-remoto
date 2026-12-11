@@ -7,8 +7,9 @@ const nextConfig = {
   // Server credentials stay in process.env; only NEXT_PUBLIC_* belongs in browser bundles.
   experimental: {
     serverActions: { bodySizeLimit: '4mb' },
-    serverComponentsExternalPackages: ["@napi-rs/canvas", "pdfjs-dist"],
-    outputFileTracingIncludes: {
+  },
+  serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist"],
+  outputFileTracingIncludes: {
       '/api/pandillas/executive-panel': ['public/logos/*.png','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf'],
       '/api/institutional/**': ['public/logos/*.png'],
       '/api/internal/mining-media-probe': ['node_modules/.cache/mining-media-runtime/linux/**/runtime/**'],
@@ -26,7 +27,7 @@ const nextConfig = {
     },
     // Private local corpora are not runtime data stores. Production readers
     // use governed database sources or return explicit source unavailability.
-    outputFileTracingExcludes: {
+  outputFileTracingExcludes: {
       '/api/**/*': [
         'Incidencia Delictiva/**/*',
         'Historial SHAPES/**/*',
@@ -35,7 +36,6 @@ const nextConfig = {
         'INVENTARIO PANDILLAS.xlsx'
       ]
     }
-  }
 };
 
 export default nextConfig;
