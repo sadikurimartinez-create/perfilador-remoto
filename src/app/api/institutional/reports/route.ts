@@ -164,6 +164,13 @@ export async function POST(request: Request) {
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
+    // Report only actionable, known WA/tasking states. Unknown failures keep the closed boundary.
+    if(error instanceof Error&&['TASKING_CONFIRMED_CURRENT_REQUIRED','TASKING_NOT_CONFIRMED','TASKING_ACCESS_DENIED'].includes(error.message))
+      return NextResponse.json({error:error.message,artifactsGenerated:false},{status:error.message==='TASKING_ACCESS_DENIED'?403:409,headers});
+    if(error instanceof Error&&['WA5_REVIEW_DENIED','WA5_REVIEW_STALE','WA5_REVIEW_RECORD_NOT_FOUND',
+      'WA5_REVIEW_SOURCE_UNAVAILABLE','WA5_REVIEW_RESPONSE_INVALID','WA5_REVIEW_ALREADY_DECIDED','WA5_REVIEW_INVALID'].includes(error.message))
+      return NextResponse.json({error:error.message,artifactsGenerated:false},{status:error.message==='WA5_REVIEW_DENIED'?403:
+        error.message==='WA5_REVIEW_SOURCE_UNAVAILABLE'||error.message==='WA5_REVIEW_RESPONSE_INVALID'?503:409,headers});
     if(error instanceof Error&&/^WA5_V1_[A-Z0-9_]+$/.test(error.message))
       return NextResponse.json({error:error.message,artifactsGenerated:false},{status:/DENIED|REVOKED/.test(error.message)?403:409,headers});
     if(error instanceof Error&&['CLASSIFICATION_INPUT_CHANGED','CLASSIFICATION_DECISION_REQUIRED','CLASSIFICATION_AUDIT_INVALID','MULTIMODAL_IMAGE_CHANGED'].includes(error.message))return NextResponse.json({error:error.message},{status:409,headers});

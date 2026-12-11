@@ -9,9 +9,32 @@ type EditionPreview={analysisRef:string;editionDigest:string;classification:stri
   pages:{title:string;lines:string[];visuals:{kind:string;caption:string;png?:string}[]}[]};
 type Generated={status:string;manifest?:{packageId:string;pdfPages:number;layoutValidation:string;editionDigest:string;backingDigest:string;artifacts:Record<string,{sha256:string}>}};
 
+function wa5PanelError(code:string):string {
+  const messages:Record<string,string>={
+    TASKING_CONFIRMED_CURRENT_REQUIRED:'Confirma el encargo institucional y su alcance vigente antes de consultar WhatsApp. Revisa objetivo, geografía y audiencia del expediente.',
+    TASKING_NOT_CONFIRMED:'El encargo aún no está confirmado. Confírmalo antes de consultar WhatsApp.',
+    TASKING_ACCESS_DENIED:'Tu sesión no tiene permiso para leer el encargo de este expediente.',
+    WA5_REVIEW_DENIED:'Tu sesión no tiene permiso de lectura o revisión para este expediente. Actualiza la sesión o solicita la asignación correspondiente.',
+    WA5_REVIEW_STALE:'Cambió el encargo o la geografía durante la revisión. Actualiza el panel y revisa de nuevo el reporte.',
+    WA5_REVIEW_RECORD_NOT_FOUND:'El reporte ya no pertenece a la selección vigente. Actualiza el panel.',
+    WA5_REVIEW_SOURCE_UNAVAILABLE:'El colector WA no respondió. Conserva el expediente y vuelve a consultar más tarde.',
+    WA5_REVIEW_RESPONSE_INVALID:'La respuesta del colector no pasó la validación. No se incorporó ningún reporte; revisa el servicio WA5.',
+    WA5_REVIEW_ALREADY_DECIDED:'Este reporte ya tiene una evaluación local distinta. Actualiza el panel para ver la decisión vigente.',
+    WA5_REVIEW_INVALID:'Revisa la justificación y los criterios de la evaluación antes de guardarla.',
+    WA5_V1_ACCEPTANCE_REQUIRED:'Acepta el análisis V1 y revisa la edición antes de generar los productos A/B.',
+    WA5_V1_EDITION_ACCEPTANCE_REQUIRED:'Revisa y acepta la edición A/B antes de generar el paquete.',
+    WA5_V1_TASKING_CHANGED:'Cambió el encargo confirmado. Vuelve a analizar WA5 con la versión vigente.',
+    WA5_V1_ANALYSIS_STALE:'El análisis ya no corresponde al encargo o la geografía vigentes. Vuelve a analizar.',
+    WA5_V1_CUSTODY_DENIED:'No tienes autorización de custodia para este respaldo técnico.',
+    WA5_V1_EDITORIAL_INSUFFICIENCY:'La evidencia admitida no sostiene la extensión editorial requerida. Revisa el encargo y las brechas antes de emitir.',
+    REPORT_BOUNDARY_DENIED:'No se completó la consulta institucional. Revisa la sesión y el encargo confirmado; si persiste, consulta el diagnóstico del servidor.',
+  };
+  return messages[code]??'No se completó la operación institucional. Actualiza la sesión y verifica el encargo; si persiste, consulta el diagnóstico del servidor.';
+}
+
 async function post(operation:string,input:Record<string,unknown>,url='/api/institutional/reports') {
   const result=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,input}),credentials:'same-origin',cache:'no-store'});
-  const body=await result.json();if(!result.ok)throw Error(String(body.error??body.code??'WA5_OPERATION_FAILED'));return body;
+  const body=await result.json();if(!result.ok)throw Error(wa5PanelError(String(body.error??body.code??'WA5_OPERATION_FAILED')));return body;
 }
 
 /** Separate governed review from the legacy local WhatsApp sweep. */
@@ -27,7 +50,7 @@ export function PerfiladorWa5InstitutionalPanel({projectId}:{projectId:string}) 
   const [choice,setChoice]=useState<Record<string,{informationValidity:2|4;spatial:'IN_SCOPE'|'OUT_OF_SCOPE'|'UNKNOWN';thematic:'IN_SCOPE'|'OUT_OF_SCOPE'|'UNKNOWN';rationale:string}>>({});
   const refresh=useCallback(async()=>{setBusy(true);setError('');try{setQueue(await post('WA5_REVIEW_QUEUE',{projectId}));}catch(e){setError(e instanceof Error?e.message:'WA5_OPERATION_FAILED');}finally{setBusy(false);}},[projectId]);
   async function evaluate(row:QueueRow){const item=choice[row.reportId];if(!item)return;setBusy(true);setError('');try{await post('WA5_EVALUATE',{projectId,choice:{reportId:row.reportId,...item}});await refresh();}catch(e){setError(e instanceof Error?e.message:'WA5_OPERATION_FAILED');}finally{setBusy(false);}}
-  async function analyze(){setBusy(true);setError('');setAccepted(false);setPreview(null);setEditionAccepted(false);setGenerated(null);try{const response=await fetch('/api/generate-profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId,wa5InstitutionalV1:true}),credentials:'same-origin',cache:'no-store'});const value=await response.json();setAnalysis(value);if(!response.ok)setError(String(value.message??value.code??value.error??'WA5_ANALYSIS_FAILED'));}catch(e){setError(e instanceof Error?e.message:'WA5_ANALYSIS_FAILED');}finally{setBusy(false);}}
+  async function analyze(){setBusy(true);setError('');setAccepted(false);setPreview(null);setEditionAccepted(false);setGenerated(null);try{const response=await fetch('/api/generate-profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId,wa5InstitutionalV1:true}),credentials:'same-origin',cache:'no-store'});const value=await response.json();setAnalysis(value);if(!response.ok)setError(wa5PanelError(String(value.code??value.error??value.message??'WA5_ANALYSIS_FAILED')));}catch(e){setError(e instanceof Error?e.message:'WA5_ANALYSIS_FAILED');}finally{setBusy(false);}}
   async function accept(){if(!analysis?.analysisRef||!queue?.audience||!queue.classification)return;setBusy(true);setError('');try{await post('ACCEPT_V1_ANALYSIS',{projectId,analysisRef:analysis.analysisRef,classification:queue.classification,audience:queue.audience,confirm:true});setAccepted(true);}catch(e){setError(e instanceof Error?e.message:'WA5_ACCEPTANCE_FAILED');}finally{setBusy(false);}}
   async function previewEdition(){if(!analysis?.analysisRef||!queue?.audience||!queue.classification)return;setBusy(true);setError('');try{setPreview(await post('PREVIEW_V1_EDITION',{projectId,analysisRef:analysis.analysisRef,classification:queue.classification,audience:queue.audience}));}catch(e){setError(e instanceof Error?e.message:'WA5_EDITION_NOT_READY');}finally{setBusy(false);}}
   async function acceptEdition(){if(!analysis?.analysisRef||!queue?.audience||!queue.classification||!preview)return;setBusy(true);setError('');try{await post('ACCEPT_V1_EDITION',{projectId,analysisRef:analysis.analysisRef,classification:queue.classification,audience:queue.audience,confirm:true,expectedEditionDigest:preview.editionDigest});setEditionAccepted(true);}catch(e){setError(e instanceof Error?e.message:'WA5_EDITION_ACCEPTANCE_FAILED');}finally{setBusy(false);}}
@@ -37,7 +60,9 @@ export function PerfiladorWa5InstitutionalPanel({projectId}:{projectId:string}) 
     <h3 className="font-semibold">Grupos WhatsApp · curación institucional V1</h3>
     <p className="mt-1 text-sm">Los reportes conservan la clase REPORTE_OPERATIVO_WA_NO_VALIDADO. La evaluación local y la aceptación del análisis son decisiones humanas distintas.</p>
     <button type="button" disabled={busy} onClick={refresh} className="mt-3 rounded border px-3 py-2 disabled:opacity-50">Consultar reportes del encargo</button>
-    {queue&&<div className="mt-3 text-sm" role="status"><p>Estado de fuente: {queue.status}. Grupos: {queue.sourceGroups??0}. Familias canónicas: {queue.distinctCanonicalReports??0}. Reenvíos/duplicados excluidos: {queue.forwardedOrDuplicateCount??0}. Corroboraciones independientes acreditadas: {queue.independentCorroborations??0}. Confianza ALTO: {queue.confidenceHighPermitted?'permitida':'restringida'}.</p>
+      {queue&&<div className="mt-3 text-sm" role="status"><p>Estado de fuente: {queue.status}. Grupos: {queue.sourceGroups??0}. Familias canónicas: {queue.distinctCanonicalReports??0}. Reenvíos/duplicados excluidos: {queue.forwardedOrDuplicateCount??0}. Corroboraciones independientes acreditadas: {queue.independentCorroborations??0}. Confianza ALTO: {queue.confidenceHighPermitted?'permitida':'restringida'}.</p>
+      {queue.rows.length===0&&<p className="mt-2 text-amber-300">No hay reportes WA admitidos para el encargo y la ventana consultados. Comprueba la sincronización, fechas y ámbito; esto no demuestra ausencia de hechos.</p>}
+      {(!queue.classification||!queue.documentRequestId)&&<p className="mt-2 text-amber-300">Para aceptar y emitir A/B, confirma la clasificación y la solicitud documental del expediente.</p>}
       {queue.rows.map(row=>{const value=choice[row.reportId]??{informationValidity:4 as const,spatial:'UNKNOWN' as const,thematic:'UNKNOWN' as const,rationale:''};return <div key={row.reportId} className="mt-3 rounded border border-slate-600 p-3">
         <p className="font-semibold">{row.eventDate||'Fecha por verificar'} · {row.sourceClass} · {row.evaluationState}</p>
         <p>Fuente {row.sourceReliability}; manejo {row.handlingCode}; {row.sharedChain?'reenviado o duplicado, sin nueva corroboración':'familia canónica única'}</p><p>{row.summary||'Sin síntesis visible; original bajo custodia.'}</p>

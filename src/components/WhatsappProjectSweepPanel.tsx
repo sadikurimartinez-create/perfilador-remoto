@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   MonitoredWhatsappGroup,
-  loadWhatsappGroups,
 } from "@/services/whatsappGroupsService";
 import {
   WaSweepBatchResult,
@@ -12,9 +11,7 @@ import {
   WaVisualCategory,
   WaReviewState,
   WaExploitedItem,
-  executeFiveStageWhatsappSweep,
   buildDiffusionReportBlock,
-  loadProjectWhatsappSweep,
   saveProjectWhatsappSweep,
 } from "@/services/whatsappSweepWorkflowService";
 
@@ -53,10 +50,6 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
   projectId,
   project,
   onAppendToAnalysis,
-  hasIncidenceData,
-  hasGeoData,
-  hasPhotoAlbum,
-  hasGangsData,
 }) => {
   const [stage, setStage] = useState<StageKey>("recopilacion");
   const [groups, setGroups] = useState<MonitoredWhatsappGroup[]>([]);
@@ -77,17 +70,26 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
   const [reviewFilter, setReviewFilter] = useState<"ALL" | WaReviewState>("ALL");
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
-    const loadedGroups = loadWhatsappGroups();
-    setGroups(loadedGroups);
-    const activeIds = loadedGroups.filter((g) => g.status === "ACTIVO").map((g) => g.id);
-    setSelectedGroupIds(activeIds);
-
-    const savedBatch = loadProjectWhatsappSweep(projectId);
-    if (savedBatch) {
-      setBatch(savedBatch);
-    }
+    let active = true;
+    fetch('/api/whatsapp-grupos', {credentials:'same-origin',cache:'no-store'})
+      .then(async response => {
+        if (!response.ok) throw Error(response.status === 403 ? 'WA_ACCESS_DENIED' : 'WA_CATALOG_UNAVAILABLE');
+        return response.json();
+      })
+      .then(result => {
+        if (!active) return;
+        const current = Array.isArray(result.groups) ? result.groups as MonitoredWhatsappGroup[] : [];
+        setGroups(current);
+        setSelectedGroupIds(current.filter(group => group.status === 'ACTIVO').map(group => group.id));
+        if (!current.length) setStatusMsg('No hay grupos autorizados en el catálogo operativo. Revisa el colector y el alta de grupos; un lote vacío no acredita ausencia de hechos.');
+      })
+      .catch(error => { if (active) setStatusMsg(error instanceof Error && error.message === 'WA_ACCESS_DENIED'
+        ? 'La sincronización operativa requiere permiso de administración. Puedes consultar los reportes disponibles en la curación institucional V1.'
+        : 'No se pudo leer el catálogo del colector. Comprueba la conexión y vuelve a cargar; no se ejecutó ningún barrido.'); });
+    return () => { active = false; };
   }, [projectId]);
 
   useEffect(() => {
@@ -102,36 +104,25 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
     );
   };
 
-  const handleRunSweep = () => {
-    const keywords = keywordsText
-      .split(",")
-      .map((k) => k.trim())
-      .filter(Boolean);
-
-    const nextBatch = executeFiveStageWhatsappSweep(
-      {
-        projectId,
-        projectObjective: objective,
-        dateFrom,
-        dateTo,
-        keywords,
-        modality,
-        groupIds: selectedGroupIds,
-      },
-      {
-        hasIncidenceData,
-        hasGeoData,
-        hasPhotoAlbum,
-        hasGangsData,
-      }
-    );
-
-    setBatch(nextBatch);
-    setPageIndex(0);
-    setStage("explotacion");
-    setStatusMsg(
-      `Barrido ${nextBatch.batchId} completado: ${nextBatch.rawCount} capturados, ${nextBatch.cleanCount} depurados y ${nextBatch.valuableImagesCount} imágenes útiles.`
-    );
+  const handleRunSweep = async () => {
+    const selected = groups.filter(group => group.status === 'ACTIVO' && selectedGroupIds.includes(group.id));
+    if (!selected.length) {setStatusMsg('Selecciona al menos un grupo activo del catálogo operativo. No se inició ninguna captura.');return;}
+    setSyncing(true);
+    setStatusMsg(null);
+    try {
+      const response = await fetch('/api/whatsapp-grupos/sync', {method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),groupIds:selected.map(group=>group.id)})});
+      if (!response.ok) throw Error(response.status === 403 ? 'WA_ACCESS_DENIED' : 'WA_SYNC_UNAVAILABLE');
+      const result = await response.json();
+      if (!Array.isArray(result.jobs)) throw Error('WA_SYNC_UNAVAILABLE');
+      setStatusMsg(result.jobs.length > 0
+        ? `${result.jobs.length} barrido(s) operativo(s) encolado(s). La captura y depuración aún no han terminado. Consulta los resultados mediante la curación institucional V1 con un encargo confirmado.`
+        : 'El colector no encoló barridos para los grupos seleccionados. Comprueba que siguen activos; no se ha acreditado ausencia de reportes.');
+    } catch (error) {
+      setStatusMsg(error instanceof Error && error.message === 'WA_ACCESS_DENIED'
+        ? 'Tu sesión no puede iniciar barridos operativos. Solicita el permiso de administración y consulta los reportes desde la curación institucional V1.'
+        : 'No se pudo iniciar el barrido en el colector. No se capturaron datos en esta operación; revisa la conexión o el estado del servicio.');
+    } finally { setSyncing(false); }
   };
 
   const mutateBatchItems = (updater: (item: WaExploitedItem) => WaExploitedItem) => {
@@ -239,8 +230,7 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
             Proceso Curado de WhatsApp (Recopilación, Explotación, Análisis, Cruce y Difusión)
           </h3>
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-            Controla alto volumen de mensajes e imágenes valiosas mediante depuración, revisión selectiva, vínculo con
-            el objetivo del expediente, cruce multi-fuente y difusión gobernada al informe.
+            Solicita la sincronización del colector autorizado. La evaluación, el vínculo al encargo y la emisión gobernada se realizan en Grupos WhatsApp · curación institucional V1.
           </p>
         </div>
         <Link
@@ -284,6 +274,7 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
       {/* ETAPA 1: RECOPILACIÓN */}
       {stage === "recopilacion" && (
         <div className="mt-5 space-y-4">
+          <p className="text-xs text-amber-700 dark:text-amber-300">Las fechas, modalidad y palabras clave de esta vista local no se envían al colector. La consulta institucional aplica el encargo confirmado. Una solicitud encolada no equivale a mensajes capturados.</p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
               <label className="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-300">
@@ -387,9 +378,10 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleRunSweep}
-              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-700"
+              disabled={syncing || selectedGroupIds.length===0}
+              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:opacity-50"
             >
-              Ejecutar barrido y depuración
+              {syncing?'Solicitando barrido…':'Solicitar barrido al colector'}
             </button>
           </div>
         </div>
@@ -398,7 +390,7 @@ export const WhatsappProjectSweepPanel: React.FC<Props> = ({
       {/* Sin resultados aún */}
       {stage !== "recopilacion" && !batch && (
         <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          Ejecuta primero el barrido en <strong>1. Recopilación</strong> para poblar esta etapa.
+          Esta vista local no recibe el historial del colector. Consulta los resultados en <a href="#perfilador-wa5-v1" className="underline">Grupos WhatsApp · curación institucional V1</a> con un encargo confirmado.
         </div>
       )}
 
