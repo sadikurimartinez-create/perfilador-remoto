@@ -43,7 +43,7 @@ export function DossierPrimaryPhoto({ primaryUrl, legacyUrl, sex, alt }: { prima
   const src = dossierPhotoSource(primaryUrl, legacyUrl, failure.key === key ? failure.urls : []);
   return src ? <img src={src} className="w-full h-full object-cover" alt={alt} referrerPolicy="no-referrer"
     onError={() => setFailure(prior => ({ key, urls: [...(prior.key === key ? prior.urls : []), src] }))} />
-    : <span className="text-2xl">{sex === 'Femenino' ? '👩' : '👨'}</span>;
+    : <span className="text-2xl" role="img" aria-label="Fotografía no disponible" title="Fotografía no disponible">{sex === 'Femenino' ? '👩' : '👨'}</span>;
 }
 
 export function useDossierPrimaryPhotoUrls(...args: Parameters<typeof useDossierPhotos>) {

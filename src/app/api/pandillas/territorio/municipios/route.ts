@@ -18,7 +18,7 @@ function failure(error: unknown) {
 
 export async function GET(request: NextRequest) {
   try {
-    await resolveInstitutionalSessionIdentity(cookies().get('ceipol_session')?.value);
+    await resolveInstitutionalSessionIdentity((await cookies()).get('ceipol_session')?.value);
     if (request.nextUrl.searchParams.size) return respond({ error: 'INVALID_QUERY' }, 400);
     // Nominal municipal catalog; this does not assert live SQL coverage.
     const items = listPandillasDcahMunicipalities().map(item => ({ code: item.code, name: item.name }));

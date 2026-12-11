@@ -2,7 +2,7 @@ import { IProvider, ProviderResponse, HealthCheckResult } from "./baseProvider";
 import { GeoDataNormalizerEngine } from "./geoNormalizer";
 import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
 import { inspectTelegramBotRuntime, searchTelegram } from "@/utils/socialProviders";
-import { getTelegramOsintData } from "@/lib/osintActions";
+
 import { classifyExternalFailure } from "@/utils/externalProviderError";
 
 export class TelegramProvider implements IProvider {
@@ -48,7 +48,8 @@ export class TelegramProvider implements IProvider {
     }
     const lat = geoValidation.latitude;
     const lng = geoValidation.longitude;
-    const query = params?.query || "Aguascalientes";
+    const query = params?.query;
+    if(typeof query!=="string"||!query.trim())return {provider:this.getId(),status:"error",timestamp:new Date().toISOString(),confidence:0,payload:null,latency:Date.now()-start,errors:["TELEGRAM_QUERY_REQUIRED"]};
 
     try {
       if (!this.isEnabled()) {
@@ -67,11 +68,7 @@ export class TelegramProvider implements IProvider {
       let data: any = null;
 
       if (token) {
-        if (action === "search") {
-          data = await searchTelegram(query);
-        } else {
-          data = await getTelegramOsintData(query);
-        }
+        data = await searchTelegram(query);
       } else {
         return {
           provider: this.getId(),
@@ -101,7 +98,7 @@ export class TelegramProvider implements IProvider {
         confidence: normalized.confidence.score,
         payload: normalized,
         latency: Date.now() - start,
-        metadata: { version: "2.1.0" },
+        metadata: { version: "2.2.0",recordsCount:data.length,acquisitionStatus:data.acquisition?.status,acquisition:data.acquisition },
         ...provenance
       };
     } catch (err: any) {
@@ -119,6 +116,7 @@ export class TelegramProvider implements IProvider {
 
   async healthCheck(): Promise<HealthCheckResult> {
     const start = Date.now();
+    if(!this.isEnabled())return {isHealthy:false,timestamp:new Date().toISOString(),authenticationStatus:'unknown',availability:0,recordsCount:0,details:'TELEGRAM_DISABLED'};
     try {
       const tokenConfigured = Boolean(process.env.PGP_TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN);
       if (!tokenConfigured) {
@@ -139,12 +137,12 @@ export class TelegramProvider implements IProvider {
         isHealthy: available,
         latencyMs: Date.now() - start,
         details: available
-          ? "Bot autenticado; webhook inactivo; long polling disponible."
+          ? "Bot autenticado; webhook inactivo; long polling disponible; recepción de mensajes todavía no comprobada."
           : "Bot autenticado; webhook activo; long polling bloqueado.",
         timestamp: new Date().toISOString(),
         authenticationStatus: "valid",
         availability: available ? 100 : 0,
-        recordsCount: 1,
+        recordsCount: 0,
       };
     } catch (error) {
       const failure = classifyExternalFailure(error).failure;

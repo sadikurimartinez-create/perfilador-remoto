@@ -1,13 +1,18 @@
 import { NextResponse } from "next/server";
 import { ApiOrchestrator } from "@/lib/providers/orchestrator";
+import { providerAcquisitionDiagnostic } from '@/utils/providerAcquisitionDiagnostic';
+import { parseProviderModuleScope } from '@/lib/providers/providerModuleScope';
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const startTotal = Date.now();
-  const orchestrator = new ApiOrchestrator();
   const { searchParams } = new URL(req.url);
+  const moduleScope=parseProviderModuleScope(searchParams.get('module'));
+  if(!moduleScope)return NextResponse.json({status:'error',message:'INVALID_PROVIDER_MODULE'},{status:400});
+  const orchestrator = new ApiOrchestrator(moduleScope);
   const targetProviderId = searchParams.get("provider");
+  if(targetProviderId&&!orchestrator.getProvider(targetProviderId))return NextResponse.json({status:'error',message:'PROVIDER_OUTSIDE_MODULE',results:[]},{status:404});
 
   let providers = orchestrator.getProviders();
   if (targetProviderId) {
@@ -85,40 +90,22 @@ action: "latest_continuous"
       }
 
       const response = await provider.fetchData(specificParams);
+      const acquisition = providerAcquisitionDiagnostic(response);
       latency = Date.now() - start;
 
       if (response.status === "ok") {
         availability = 100;
         
-        // Extract records count based on payload schema heuristics
-        const payload: any = response.payload;
-        if (payload) {
-          if (Array.isArray(payload)) {
-            recordsCount = payload.length;
-          } else if (payload.results && Array.isArray(payload.results)) {
-            recordsCount = payload.results.length;
-          } else if (payload.products && Array.isArray(payload.products)) {
-            recordsCount = payload.products.length;
-          } else if (payload.timeSeries && Array.isArray(payload.timeSeries)) {
-            recordsCount = payload.timeSeries.length;
-          } else if (payload.monitored_dams && Array.isArray(payload.monitored_dams)) {
-            recordsCount = payload.monitored_dams.length;
-          } else if (payload.locations && Array.isArray(payload.locations)) {
-            recordsCount = payload.locations.length;
-          } else if (payload.messages && Array.isArray(payload.messages)) {
-            recordsCount = payload.messages.length;
-          } else {
-            recordsCount = 1; // singular JSON record
-          }
-        }
       } else {
         availability = 0;
         errors = response.errors || ["Execution returned non-ok status."];
       }
 
+      recordsCount = acquisition.recordsCount;
       return {
         provider: providerId,
         name: provider.getName(),
+        acquisitionStatus: acquisition.acquisitionStatus,
         availability,
         latency,
         recordsCount,
@@ -154,6 +141,7 @@ action: "latest_continuous"
   return NextResponse.json(
     {
       status: "ok",
+      module: moduleScope,
       timestamp: new Date().toISOString(),
       totalDurationMs: totalTime,
       totalDuration: `${totalTime}ms`,

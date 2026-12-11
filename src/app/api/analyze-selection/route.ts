@@ -1,3 +1,10 @@
+import {searchPerfiladorCircleProviders} from '@/services/perfiladorCircleProviders';
+import {perfiladorInterestRadius,perfiladorAnalysisArea} from '@/utils/perfiladorAnalysisArea';
+import {cookies} from 'next/headers';
+import {authorizeInstitutionalProjectAccess} from '@/services/institutionalProjectAccessService';
+import {getInstitutionalAdminDb} from '@/lib/firebaseAdmin';
+import {validAuthorizationId} from '@/services/institutionalAuthorizationProjectionService';
+import {resolvePerfiladorSweepGeography} from '@/services/perfiladorMultimodalSweep';
 import { NextResponse } from "next/server";
 import { analyzeBrokenWindowsWithVision } from "@/lib/googleVision";
 import { searchPlacesAround } from "@/lib/googlePlaces";
@@ -19,6 +26,7 @@ type PhotoPayload = {
 };
 
 type RequestBody = {
+  projectId: string;
   photos: PhotoPayload[];
   analysisRadius?: number;
   /** Polígono de análisis trazado manualmente (opcional). */
@@ -29,41 +37,35 @@ type RequestBody = {
 
 export async function POST(req: Request) {
   try {
+    if(req.headers.get('origin')!==new URL(req.url).origin)return NextResponse.json({error:'Solicitud no permitida.'},{status:403});
     const body = (await req.json()) as RequestBody;
+    const access=await authorizeInstitutionalProjectAccess({projectId:body.projectId,sessionToken:(await cookies()).get('ceipol_session')?.value,action:'WRITE'});
+    if(!access.allowed)return NextResponse.json({error:'No tienes acceso a este expediente.'},{status:403});
+    const canonical=resolvePerfiladorSweepGeography(access.project.canonicalGeography);
     const { photos, analysisPolygon, manualPois } = body;
 
-    if (!Array.isArray(photos) || photos.length === 0) {
+    if (!Array.isArray(photos) || photos.length === 0 || photos.length > 40) {
       return NextResponse.json(
         { error: "Se requiere un array 'photos' con al menos un elemento." },
         { status: 400 }
       );
     }
 
-    const photosWithCoords = photos.filter(
-      (p) =>
-        p.lat != null &&
-        p.lng != null &&
-        !Number.isNaN(p.lat) &&
-        !Number.isNaN(p.lng)
-    );
-    if (photosWithCoords.length === 0) {
-      return NextResponse.json(
-        { error: "Ninguna foto tiene coordenadas GPS válidas para el análisis." },
-        { status: 400 }
-      );
+    for(const photo of photos){
+      if(!validAuthorizationId(photo?.id))return NextResponse.json({error:'Selecciona imágenes guardadas en este expediente.'},{status:400});
+      let saved=await getInstitutionalAdminDb().doc('projects/'+access.projectId+'/photos/'+photo.id).get();
+      if(!saved.exists)saved=await getInstitutionalAdminDb().doc('projects/'+access.projectId+'/documents/'+photo.id).get();
+      const record=saved.data();
+      if(!saved.exists||!record||record.deleted||record.lifecycleDeletionPending||record.projectId&&record.projectId!==access.projectId)return NextResponse.json({error:'La imagen no está disponible en este expediente.'},{status:409});
+      if(photo.imageBase64&&(typeof photo.imageBase64!=='string'||photo.imageBase64.length>2500000||!/^[A-Za-z0-9+/]+={0,2}$/.test(photo.imageBase64)))return NextResponse.json({error:'Imagen no válida.'},{status:400});
+      photo.lat=typeof record.lat==='number'&&Number.isFinite(record.lat)&&Math.abs(record.lat)<=90?record.lat:null;
+      photo.lng=typeof record.lng==='number'&&Number.isFinite(record.lng)&&Math.abs(record.lng)<=180?record.lng:null;
+      photo.tipo=typeof record.tipo==='string'?record.tipo:'Sin clasificación';
+      photo.comentario=typeof record.comentario==='string'?record.comentario:typeof record.context==='string'?record.context:'';
     }
-
-    const radiusMeters =
-      typeof body.analysisRadius === "number" && body.analysisRadius > 0
-        ? body.analysisRadius
-        : 500;
-    const centerLat =
-      photosWithCoords.reduce((a, p) => a + (p.lat as number), 0) /
-      photosWithCoords.length;
-    const centerLng =
-      photosWithCoords.reduce((a, p) => a + (p.lng as number), 0) /
-      photosWithCoords.length;
-
+    if(photos.reduce((n,p)=>n+(p.imageBase64?.length||0),0)>8000000)return NextResponse.json({error:'Selecciona menos imágenes para este barrido.'},{status:400});
+    const radiusMeters=perfiladorInterestRadius(access.project);
+    const centerLat=canonical.center.lat,centerLng=canonical.center.lng;
     const visionPromises = photos.map(async (p) => {
       if (!p.imageBase64)
         return { photoId: p.id, visionLabels: [] as string[], raw: null };
@@ -81,17 +83,16 @@ export async function POST(req: Request) {
       return {
         photoId: p.id,
         visionLabels: labels,
-        raw: result
+        raw: result,
+        available: result!==null
       };
     });
 
-    const [placesResult, denueResult] = await Promise.all([
-      searchPlacesAround(centerLat, centerLng, radiusMeters).catch(() => null),
-      searchDenueAround(centerLat, centerLng, radiusMeters).catch(() => null)
-    ]);
+    const {places:placesResult,denue:denueResult}=await searchPerfiladorCircleProviders(perfiladorAnalysisArea({canonicalGeography:canonical.geography})!);
 
     // Incidencia histórica en el radio alrededor del clúster de fotos
     let delitosCercanos: any[] = [];
+    let historicalAvailable=true;
     try {
       const dbQueryPromise = getPool().query(
         `
@@ -121,6 +122,7 @@ export async function POST(req: Request) {
         "[api/analyze-selection] Error en consulta histórica o timeout de DB:",
         err
       );
+      historicalAvailable=false;
       delitosCercanos = [];
     }
 
@@ -137,7 +139,7 @@ export async function POST(req: Request) {
     const totalDelitos = delitosCercanos.length;
 
     const resumenTextoDelitos =
-      totalDelitos === 0
+      !historicalAvailable ? "La consulta histórica no estuvo disponible; no se interpreta como ausencia de incidentes." : totalDelitos === 0
         ? "En el radio analizado no se registran incidentes históricos en la base de incidencia_estadistica."
         : `En un radio de ${radiusMeters} m alrededor de las evidencias se registran ${totalDelitos} incidentes históricos: ` +
           Array.from(resumenPorDelito.entries())
@@ -162,7 +164,7 @@ export async function POST(req: Request) {
       .join(" | ");
     const irregularesResumen =
       comerciosIrregulares.posiblesIrregulares.length > 0
-        ? `Comercios posibles irregulares: ${comerciosIrregulares.posiblesIrregulares.map((i) => i.lugarGoogle.nombre).join("; ")}.`
+        ? `Establecimientos con diferencias entre directorios, pendientes de verificación: ${comerciosIrregulares.posiblesIrregulares.map((i) => i.lugarGoogle.nombre).join("; ")}.`
         : "";
     const conflictosResumen =
       atractoresDelito.puntosConflictoEscuelaAlcohol.length > 0
@@ -170,7 +172,10 @@ export async function POST(req: Request) {
         : "";
 
     const unifiedProfile = [
-      "Perfil criminológico ambiental (selección):",
+      "Perfil ambiental de las evidencias seleccionadas:",
+      "Consulta contextual en un radio de "+radiusMeters+" m desde el centro confirmado del expediente; no acredita cobertura completa de toda la geografía.",
+      ...(!placesResult?["Google Places no estuvo disponible en esta consulta."]:[]),
+      ...(!denueResult?["DENUE no estuvo disponible en esta consulta."]:[]),
       "",
       "Comentarios del investigador:",
       comentariosTexto,
@@ -187,7 +192,7 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n");
 
-    const heatmapData = photos.map((p) => ({
+    const heatmapData = photos.filter(p=>p.lat!==null&&p.lng!==null).map((p) => ({
       lat: p.lat,
       lng: p.lng,
       weight: 1
@@ -292,7 +297,7 @@ export async function POST(req: Request) {
       ) {
         isPriority = true;
         matchedCategory = "Bares, Cantinas y Expendios de Alcohol";
-        matchedDesc = `Establecimiento comercial de venta/consumo de alcohol catalogado en DENUE (${unit.nombre}). Atractor de riesgo prioritario en la zona.`;
+        matchedDesc = `Establecimiento comercial de venta/consumo de alcohol catalogado en DENUE (${unit.nombre}). Su actividad aporta contexto; no acredita vinculación delictiva.`;
       }
       // 2. Chatarreras / Talleres / Autopartes
       else if (
@@ -304,7 +309,7 @@ export async function POST(req: Request) {
       ) {
         isPriority = true;
         matchedCategory = "Chatarreras, Talleres y Autopartes";
-        matchedDesc = `Establecimiento de giros mecánicos o reciclaje registrado en DENUE (${unit.nombre}). Posible punto de acopio, vulnerabilidad física o alteración de bienes.`;
+        matchedDesc = `Establecimiento de giros mecánicos o reciclaje registrado en DENUE (${unit.nombre}). Su actividad aporta contexto; no acredita irregularidades.`;
       }
       // 3. Casas de empeño / Préstamos
       else if (
@@ -325,7 +330,7 @@ export async function POST(req: Request) {
       ) {
         isPriority = true;
         matchedCategory = "Moteles y Hospedaje de Paso";
-        matchedDesc = `Establecimiento de alojamiento/motel registrado en DENUE (${unit.nombre}). Zona de paso, pernocta informal o de potencial ocultamiento transitorio.`;
+        matchedDesc = `Establecimiento de alojamiento/motel registrado en DENUE (${unit.nombre}). Su actividad aporta contexto; no acredita ocultamiento.`;
       }
 
       if (isPriority) {
@@ -364,8 +369,11 @@ export async function POST(req: Request) {
       }
     ];
 
+    const fresh=await authorizeInstitutionalProjectAccess({projectId:body.projectId,sessionToken:(await cookies()).get('ceipol_session')?.value,action:'WRITE'});
+    if(!fresh.allowed||resolvePerfiladorSweepGeography(fresh.project.canonicalGeography).fingerprint!==canonical.fingerprint)return NextResponse.json({error:'El expediente cambió durante la consulta. Vuelve a intentarlo.'},{status:409});
     return NextResponse.json(
       {
+        sourceAvailability:{historical:historicalAvailable,places:!!placesResult,denue:!!denueResult},
         perPhotoFindings,
         unifiedProfile,
         heatmapData,
@@ -380,7 +388,7 @@ export async function POST(req: Request) {
           comerciosIrregulares
         }
       },
-      { status: 200 }
+      { status: 200,headers:{"Cache-Control":"no-store"} }
     );
   } catch (error) {
     console.error("[api/analyze-selection] Error:", error);

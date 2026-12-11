@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 import { GoogleGenAI } from "@google/genai";
 import { GCP_PROJECT_ID, GEMINI_MODEL, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from "@/lib/geminiEnv";
+import { probeGoogleVision } from '@/lib/googleVisionHealth';
+import { probeScince } from '@/lib/scinceHealth';
+import { probePublicOsint } from '@/lib/publicOsintHealth';
+export const maxDuration=60;
 import { searchPlacesAround } from "@/lib/googlePlaces";
 import { searchDenueAround } from "@/lib/denueInegi";
 import { getPool } from "@/lib/db";
@@ -13,6 +17,7 @@ type ServiceStatus = {
   status: "ok" | "error";
   latencyMs: number | null;
   errorMessage?: string;
+  recordsCount?: number;
   runtimeAuthority?: RuntimeAuthority;
   postgresProviderFingerprint?: PostgresProviderFingerprint;
 };
@@ -38,7 +43,8 @@ type RuntimeAuthority = {
   publicCanCreatePublic: boolean;
 };
 
-export async function GET() {
+export async function GET(req:Request) {
+  if(new URL(req.url).searchParams.get('scope')==='osint')return NextResponse.json(await probePublicOsint(),{headers:{'Cache-Control':'no-store'}});
   const services: ServiceStatus[] = [];
 
   // Coordenadas arbitrarias en Aguascalientes
@@ -112,66 +118,27 @@ export async function GET() {
     }
   }
 
-  // Google Cloud Vision (ping simple)
+  // Same acquisition path as the actual vision analysis, including credential fallbacks.
   {
     const started = Date.now();
-    const key = process.env.GOOGLE_CLOUD_VISION_API_KEY;
-    if (!key) {
-      services.push({
-        id: "vision",
-        name: "Google Cloud Vision API",
-        status: "error",
-        latencyMs: null,
-        errorMessage: "Falta GOOGLE_CLOUD_VISION_API_KEY en variables de entorno.",
-      });
-    } else {
-      try {
-        const url =
-          "https://vision.googleapis.com/v1/images:annotate?key=" + key;
-        // Imagen mínima en base64 (1x1 PNG transparente)
-        const tinyImage =
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9YgBpssAAAAASUVORK5CYII=";
-        const body = {
-          requests: [
-            {
-              image: { content: tinyImage },
-              features: [{ type: "LABEL_DETECTION", maxResults: 1 }],
-            },
-          ],
-        };
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!res.ok) {
-          const text = await res.text();
-          console.error(
-            "[health-check] Vision API error detallado:",
-            res.status,
-            text
-          );
-          throw new Error(`HTTP ${res.status}`);
-        }
-        services.push({
-          id: "vision",
-          name: "Google Cloud Vision API",
-          status: "ok",
-          latencyMs: Date.now() - started,
-        });
-      } catch (error) {
-        services.push({
-          id: "vision",
-          name: "Google Cloud Vision API",
-          status: "error",
-          latencyMs: Date.now() - started,
-          errorMessage:
-            error instanceof Error
-              ? error.message
-              : "Error desconocido en Vision",
-        });
-      }
+    try {
+      const result = await probeGoogleVision();
+      services.push({id: 'vision', name: 'Google Cloud Vision API', status: result.available ? 'ok' : 'error',
+        latencyMs: Date.now() - started, ...(!result.available ? {errorMessage:'VISION_ANALYSIS_UNAVAILABLE'} : {})});
+    } catch {
+      services.push({id:'vision', name:'Google Cloud Vision API', status:'error',
+        latencyMs:Date.now()-started, errorMessage:'VISION_ANALYSIS_UNAVAILABLE'});
     }
+  }
+
+  // A successful SQL connection alone does not establish usable census observations.
+  {
+    const started=Date.now();
+    try {
+      const result=await probeScince();
+      services.push({id:'scince',name:'INEGI SCINCE — consulta censal',status:result.available?'ok':'error',
+        latencyMs:Date.now()-started,...(!result.available?{errorMessage:result.code}:{}),recordsCount:result.units});
+    }catch{services.push({id:'scince',name:'INEGI SCINCE — consulta censal',status:'error',latencyMs:Date.now()-started,errorMessage:'SCINCE_DATA_UNAVAILABLE'});}
   }
 
   // Vertex AI (Gemini)
@@ -378,7 +345,7 @@ export async function GET() {
   const providersReport: any[] = [];
   {
     try {
-      const orchestrator = new ApiOrchestrator();
+      const orchestrator = new ApiOrchestrator('perfil');
       const providerChecks = await orchestrator.runHealthChecks();
       
       Object.entries(providerChecks).forEach(([id, check]) => {
@@ -453,6 +420,7 @@ export async function GET() {
     {
       timestamp: new Date().toISOString(),
       services,
+      module: 'perfil',
       providers: providersReport,
       fastapi_backend: backendGovernanceInfo || {
         version: "2.5.0",

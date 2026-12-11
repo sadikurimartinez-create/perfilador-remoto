@@ -1,3 +1,4 @@
+import {hasPlatformOperatorRole} from '@/utils/platformOperatorPolicy';
 import 'server-only';
 import { randomUUID } from 'crypto';
 import { getInstitutionalAdminDb } from '@/lib/firebaseAdmin';
@@ -7,7 +8,7 @@ import { validAuthorizationId } from './institutionalAuthorizationProjectionServ
 export async function executeInstitutionalImfo(session:unknown,operation:'READ'|'UPDATE'|'AUTHORIZE'|'DELETE'|'DISCOVER'|'LEARNING',input:any={},overrides:{identity?:typeof resolveInstitutionalSessionIdentity;database?:typeof getInstitutionalAdminDb}={}){
  const actor=await (overrides.identity||resolveInstitutionalSessionIdentity)(session);
  if(!['READ','UPDATE','AUTHORIZE','DELETE','DISCOVER','LEARNING'].includes(operation))throw new Error('IMFO_OPERATION_INVALID');
- if(['UPDATE','DELETE'].includes(operation)&&!['ADMIN','SUPER_ADMIN'].includes(actor.role))throw new Error('IMFO_ADMIN_REQUIRED');
+ if(['UPDATE','DELETE'].includes(operation)&&!['ADMIN','SUPER_ADMIN'].includes(actor.role)&&!hasPlatformOperatorRole(actor))throw new Error('IMFO_ADMIN_REQUIRED');
  if(operation==='AUTHORIZE'&&actor.role!=='SUPER_ADMIN')throw new Error('IMFO_SUPER_ADMIN_REQUIRED');
  if(operation!=='READ'&&(!validAuthorizationId(input.id)||JSON.stringify(input).length>100000))throw new Error('IMFO_INPUT_INVALID');
  const db=(overrides.database||getInstitutionalAdminDb)();

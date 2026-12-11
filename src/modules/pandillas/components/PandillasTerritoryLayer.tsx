@@ -3,6 +3,7 @@
 import React from 'react';
 import { Polygon } from '@react-google-maps/api';
 import type { InfluenceCategoryCode } from '@/types/pandillasInfluenceZones';
+import type {ReportTerritoryGeometry} from '../pandillasTerritoryGeometry';
 
 export const TERRITORY_SYMBOLS: Record<InfluenceCategoryCode, { label: string; color: string }> = {
   ORIGEN: { label: 'Origen', color: '#2563eb' },
@@ -11,9 +12,7 @@ export const TERRITORY_SYMBOLS: Record<InfluenceCategoryCode, { label: string; c
   REUNION: { label: 'Reunión', color: '#0f766e' },
   OTRA_APROBADA: { label: 'Otra categoría documentada', color: '#475569' },
 };
-type Position = [number, number];
-export type TerritoryGeometry = { type: 'Polygon'; coordinates: Position[][] }
-  | { type: 'MultiPolygon'; coordinates: Position[][][] };
+export type TerritoryGeometry = ReportTerritoryGeometry;
 export interface SyntheticTerritoryShape {
   associationId: string; masterGangId: string; lifecycleStatus: 'ACTIVE' | 'RETIRED';
   categoryCode: InfluenceCategoryCode; source: 'SYNTHETIC_TEST_ONLY'; geometry: TerritoryGeometry;

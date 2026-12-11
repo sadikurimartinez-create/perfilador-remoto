@@ -205,7 +205,7 @@ export function CabinetIndividualWorkspace({
 
       <div className="space-y-5">
         <section className="w-full space-y-3">
-          <div className="h-[420px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[460px] lg:h-[480px]">
+          <div className="h-[560px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[680px] lg:h-[780px]">
             {!apiKey || loadError ? (
               <div className="flex h-full items-center justify-center p-6 text-center text-sm text-amber-300">
                 Google Maps no está disponible. Verifique la clave pública configurada.

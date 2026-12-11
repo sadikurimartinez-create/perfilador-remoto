@@ -1,4 +1,6 @@
+import {hasPlatformOperatorRole} from '@/utils/platformOperatorPolicy';
 import 'server-only';
+import { canDeleteInstitutionalRecords } from '@/utils/institutionalDeletionPolicy';
 import type { DocumentReference } from 'firebase-admin/firestore';
 import { createHash,randomUUID } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -16,6 +18,11 @@ export async function executeInstitutionalGeointEntity(session:unknown,input:{pr
  if(!validAuthorizationId(input.projectId)||!['GEOGRAPHIC','STREETVIEW','PHOTO'].includes(input.kind)||!['SAVE','UPDATE','DELETE','LIST','REVIEW'].includes(input.operation)||input.kind==='PHOTO'&&input.operation!=='REVIEW'||input.id!==undefined&&!validAuthorizationId(input.id)||JSON.stringify(input.data||{}).length>1000000)throw new Error('GEOINT_ENTITY_INPUT_INVALID');
  if(input.operation==='REVIEW' && (input.kind==='GEOGRAPHIC'||!input.id||!['PHOTO','DOCUMENT_PHOTO','TACTICAL_STREET_VIEW','STREETVIEW_FINDING'].includes(input.data?.source)||input.data?.id!==input.id||input.data?.projectId!==input.projectId||!['APPROVE','REJECT','RETURN_FOR_REANALYSIS'].includes(input.data?.action)||typeof input.data?.comment!=='string'||!input.data.comment.trim()||input.data.comment.length>4000||typeof input.data?.expectedReview!=='string'||input.data.expectedReview.length>5000))throw new Error('EVIDENCE_REVIEW_INPUT_INVALID');
  const access=await (overrides.authorize||authorizeInstitutionalProjectAccess)({sessionToken:session,projectId:input.projectId,action:input.operation==='LIST'?'READ':'WRITE'});if(!access.allowed)throw new Error('GEOINT_ENTITY_ACCESS_DENIED');
+ if(input.operation==='REVIEW'&&input.data?.includeContextInReport!==undefined&&(typeof input.data.includeContextInReport!=='boolean'||input.data.includeContextInReport&&(!['PHOTO','DOCUMENT_PHOTO'].includes(input.data.source)||input.data.action!=='APPROVE'||!input.data.contextualization)))throw Error('EVIDENCE_REVIEW_CONTEXT_INVALID');
+ if(input.operation==='REVIEW'&&input.data?.contextualization!==undefined){const c=input.data.contextualization;
+  if(!['PHOTO','DOCUMENT_PHOTO'].includes(input.data.source)||!c||Object.keys(c).sort().join()!=='expectedSavedContext,text'||typeof c.text!=='string'||input.data.action==='APPROVE'&&c.text.trim().length<10||c.text.length>20000||typeof c.expectedSavedContext!=='string'||c.expectedSavedContext.length>20000)throw Error('EVIDENCE_REVIEW_CONTEXT_INVALID');
+ }
+ if(input.operation==='DELETE' && !canDeleteInstitutionalRecords(access.actor.role)&&!hasPlatformOperatorRole(access.actor))throw new Error('GEOINT_ENTITY_DELETE_ADMIN_REQUIRED');
  const db=(overrides.database||getInstitutionalAdminDb)();const projectId=access.projectId;
  if(input.operation==='REVIEW')return commitInstitutionalEvidenceReview(db,access.actor,{...input.data,projectId});
  const child=input.kind==='GEOGRAPHIC'?'geographicEntities':'streetview_findings';

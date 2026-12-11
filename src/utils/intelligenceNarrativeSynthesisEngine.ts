@@ -19,7 +19,7 @@ export interface NarrativeEvidenceLink {
   narrativeId: string;
   evidenceIds: string[];
   hypothesisId?: string;
-  confidence: number; // 0 - 100
+  confidence: number | null; // 0 - 100 when calibrated; null means not assessed
 }
 
 export interface NarrativeTrace {
@@ -40,6 +40,31 @@ export interface NarrativeBlock {
   auditNotes?: string;
 }
 
+/** Internal context, not an HTTP contract. The caller must resolve evidence IDs
+ * and support-review references from current authorized records. Lexical matches
+ * or a populated album cannot create a reviewed support decision. */
+export interface NarrativeSupportContext {
+  verifiedEvidenceIds?: readonly string[];
+  reviewedBlockSupport?: readonly {
+    blockId: string;
+    text: string;
+    evidenceIds: readonly string[];
+    verificationReference: string;
+  }[];
+}
+
+function reviewedSupport(block:NarrativeBlock,context:NarrativeSupportContext):boolean {
+  const ids=context.verifiedEvidenceIds,records=context.reviewedBlockSupport;
+  if(!Array.isArray(ids)||ids.length>1000||!Array.isArray(records)||records.length>1000
+    ||ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)return false;
+  const matches=records.filter(r=>r?.blockId===block.id);if(matches.length!==1)return false;
+  const support=matches[0];
+  return support.text===block.text&&typeof support.verificationReference==='string'&&support.verificationReference.trim().length>0
+    &&Array.isArray(support.evidenceIds)&&support.evidenceIds.length>0&&support.evidenceIds.length<=20
+    &&new Set(support.evidenceIds).size===support.evidenceIds.length
+    &&support.evidenceIds.every((id:unknown)=>typeof id==='string'&&ids.includes(id));
+}
+
 export interface NarrativeSimilarityResult {
   originalBlock: string;
   duplicateBlock: string;
@@ -49,13 +74,13 @@ export interface NarrativeSimilarityResult {
 
 export class InstitutionalLanguageGuard {
   /**
-   * Clasifica el tipo de lenguaje de un texto y, si es limitado o no sustentado,
-   * normaliza/reescribe las expresiones para cumplir con los estándares analíticos.
+   * Clasifica el lenguaje sin aumentar su certeza ni suplir soporte documental.
+   * La clasificación lingüística no corrobora por sí misma los hechos.
    */
   public static classifyAnalyticalLanguage(
     text: string,
     isExploratoryHypothesis = false,
-    hasEvidenceSupport = true
+    hasEvidenceSupport = false
   ): { status: AnalyticalLanguageStatus; sanitizedText: string } {
     const lowerText = text.toLowerCase();
 
@@ -99,32 +124,24 @@ export class InstitutionalLanguageGuard {
       };
     }
 
-    // 3. Detectar si el texto contiene términos policiales débiles o duditativos (baja asertividad)
+    // Presence of prose is not evidence. Preserve unsupported text for audit;
+    // the validator rejects it rather than inventing a stronger replacement.
+    if (!hasEvidenceSupport) {
+      return { status: "UNSUPPORTED_CLAIM", sanitizedText: text };
+    }
+
+    // 3. Preserve epistemic uncertainty even when supporting evidence exists.
     const hasWeakTerms = /(?:probablemente|quizá|quizás|podría ser|posiblemente|parece indicar)/gi.test(text);
 
     if (hasWeakTerms) {
-      // Reescritura determinista de términos débiles a asertividad institucional moderada
-      let sanitizedText = text;
-      sanitizedText = sanitizedText.replace(/probablemente existe presencia/gi, "se identifican indicadores compatibles con la presencia");
-      sanitizedText = sanitizedText.replace(/probablemente existan/gi, "se identifican indicadores compatibles con");
-      sanitizedText = sanitizedText.replace(/probablemente/gi, "se estima con base en patrones");
-      sanitizedText = sanitizedText.replace(/podría ser un punto/gi, "se clasifica analíticamente como un punto");
-      sanitizedText = sanitizedText.replace(/podría ser/gi, "es clasificado como");
-      sanitizedText = sanitizedText.replace(/quizá exista una problemática social/gi, "se asocia técnicamente con factores de oportunidad local");
-      sanitizedText = sanitizedText.replace(/quizá/gi, "se asocia técnicamente con");
-      sanitizedText = sanitizedText.replace(/quizás se deba a/gi, "se asocia técnicamente con");
-      sanitizedText = sanitizedText.replace(/quizás/gi, "se asocia técnicamente con");
-      sanitizedText = sanitizedText.replace(/posiblemente ocurra/gi, "presenta recurrencia temporal compatible con");
-      sanitizedText = sanitizedText.replace(/posiblemente/gi, "es compatible con");
-      sanitizedText = sanitizedText.replace(/parece indicar/gi, "concluye analíticamente");
-
       return {
         status: "LIMITED_INFERENCE",
-        sanitizedText
+        sanitizedText: text
       };
     }
 
-    // 4. Si cumple con todas las reglas, es una afirmación sólida sustentada
+    // 4. Support was explicitly indicated by the caller. This linguistic label
+    // does not verify the relevance, authenticity or independence of evidence.
     return {
       status: "SUPPORTED_ASSERTION",
       sanitizedText: text
@@ -213,12 +230,16 @@ export class NarrativeEvidenceMapper {
    */
   public static mapNarrativeToEvidence(
     block: NarrativeBlock,
-    context: {
+    context: NarrativeSupportContext & {
       album?: any[];
       hieLedger?: any;
       projectName?: string;
     }
   ): NarrativeBlock {
+    if (reviewedSupport(block,context)) {
+      const support=context.reviewedBlockSupport!.find(r=>r.blockId===block.id)!;
+      return {...block,links:[{narrativeId:block.id,evidenceIds:[...support.evidenceIds],confidence:null}]};
+    }
     const evidenceIds: string[] = [];
     let hypothesisId = context.hieLedger?.centralHypothesis?.id || "HYP-001";
     let confidence = 85;
@@ -283,7 +304,7 @@ export class NarrativeValidator {
    */
   public static validateBlock(
     block: NarrativeBlock,
-    context: {
+    context: NarrativeSupportContext & {
       album?: any[];
       hieLedger?: any;
       projectName?: string;
@@ -291,11 +312,8 @@ export class NarrativeValidator {
       hasOsintEvidence?: boolean;
     }
   ): { isValid: boolean; reason?: string; rewrittenText?: string; languageStatus: AnalyticalLanguageStatus } {
-    // 1. Determinar soporte de evidencias reales para afirmaciones extremas
-    const hasEvidenceSupport = 
-      (context.album && context.album.length > 0) || 
-      (context.hasActorsEvidence === true) || 
-      (context.hasOsintEvidence === true);
+    // Inventory flags and mapper suggestions do not establish claim-specific support.
+    const hasEvidenceSupport = reviewedSupport(block,context);
 
     // 2. Ejecutar Language Guard para clasificar y sanitizar
     const isExploratory = block.type === "HYPOTHESIS_STATUS";
@@ -316,7 +334,7 @@ export class NarrativeValidator {
     if (languageRes.status === "UNSUPPORTED_CLAIM") {
       return {
         isValid: false,
-        reason: "Afirmación delictiva extrema sin soporte fidedigno de actores, relaciones o HIE Ledger en el expediente.",
+        reason: "Afirmación sin soporte de evidencia acreditado para este bloque; requiere revisión y trazabilidad.",
         rewrittenText: languageRes.sanitizedText,
         languageStatus: languageRes.status
       };
@@ -338,7 +356,7 @@ export class IntelligenceNarrativeSynthesisEngine {
   public static synthesizeChapter(
     chapterText: string,
     chapterKey: string,
-    context: {
+    context: NarrativeSupportContext & {
       album?: any[];
       hieLedger?: any;
       projectName?: string;
@@ -400,7 +418,9 @@ export class IntelligenceNarrativeSynthesisEngine {
       return {
         ...b,
         text: valRes.rewrittenText || b.text,
-        languageStatus: valRes.languageStatus
+        languageStatus: valRes.languageStatus,
+        auditFlag: !valRes.isValid || b.auditFlag,
+        auditNotes: !valRes.isValid ? valRes.reason : b.auditNotes
       };
     });
 
@@ -410,11 +430,13 @@ export class IntelligenceNarrativeSynthesisEngine {
 
     // 5. Re-ensamblar los párrafos sanitizados respetando las marcas de auditoría redundantes
     const synthesizedText = blocks.map(b => {
+      const text=b.languageStatus==='EXPLORATORY_HYPOTHESIS'
+        ? `[HIPÓTESIS EXPLORATORIA · NO CORROBORADA]\n${b.text}` : b.text;
       if (b.auditFlag) {
         // En un dictamen de producción incluimos el texto, pero podemos añadir un comentario o anotación táctica
-        return `${b.text}\n*[Nota de Auditoría: Redundancia detectada con análisis precedente]*`;
+        return `${text}\n*[PENDIENTE DE REVISIÓN: ${b.auditNotes || 'Redundancia detectada con análisis precedente'}]*`;
       }
-      return b.text;
+      return text;
     }).join("\n\n");
 
     return synthesizedText;

@@ -1,3 +1,9 @@
+import {isAnalysisObjective,ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjective';
+import {operationalTerritorialReading} from './operationalTerritorialReading';
+import {institutionalDescriptiveClosure,institutionalAuthoredNarrative,institutionalSentences,availableInstitutionalNarrative} from './institutionalNarrativeEdition';
+import {institutionalProfileReading,institutionalTerritoryReading} from './institutionalEditorialPolish';
+import {validatedInstitutionalConclusions} from './analyticalNarrativeGovernance';
+import {denueEconomicNarrative} from './denueEconomicProfile';
 import type {
   ExecutiveDecisionImplication,
   ExecutiveEvidenceItem,
@@ -15,8 +21,9 @@ import { EXECUTIVE_GEOINT_OFFICIAL_TITLE, SCINCE_REPORT_OFFICIAL_TITLE, formatIn
 import type { StructuredTableInput } from "@/utils/documentTableRenderer";
 import { scinceDocumentSummary, scinceDocumentLimitations } from "@/utils/scinceDocumentContext";
 import { resolveCrimeIncidenceVisualSource } from "@/utils/crimeIncidenceInstitutionalVisualProducer";
-import { buildDocumentSemanticAudit, incidenceDocumentBasis, type DocumentSemanticAudit } from "./institutionalDocumentSemanticIntegrity";
+import { buildDocumentSemanticAudit, collectDocumentCitedVisualIds, incidenceDocumentBasis, observedOsintQuotedPublication, type DocumentSemanticAudit } from "./institutionalDocumentSemanticIntegrity";
 import { buildScinceReportCover, SCINCE_COVER_MAP_ID, type ScinceReportCover } from './scinceReportCover';
+import {isSharedIncidenceReportSchema,SHARED_INCIDENCE_REPORT_SCHEMA,sharedIncidenceDocumentText,assertSharedIncidenceReportSnapshot} from './sharedIncidenceReportSnapshot';
 
 function incidenceSource(contract: any): string {
   return resolveCrimeIncidenceVisualSource({ sourceQuery: contract?.queryReference,
@@ -43,7 +50,9 @@ export type ExecutiveDocumentSectionId =
   | "multisource-analysis"
   | "prospective-analysis"
   | "decision-implications"
-  | "additional-context";
+  | "additional-context"
+  | "validated-conclusions"
+  | "descriptive-closure";
 
 export interface ExecutiveDocumentSection {
   sectionId: ExecutiveDocumentSectionId;
@@ -91,13 +100,16 @@ export interface ExecutiveGeointReportDocumentModel {
   visualPlacements: ExecutiveVisualPlacement[];
   annexReferences: TechnicalAnnexReference["references"];
   paginationPolicy: {
-    targetPageRange: "7-9";
-    ordinaryMaximumPages: 10;
+    targetPageRange: "7-9"|"3-4";
+    scope:"EXECUTIVE_SYNTHESIS";
+    ordinaryMaximumPages: 10|4;
     guidance: Record<Exclude<ExecutiveDocumentSectionId, "additional-context">, string>;
     note: string;
   };
   presentation: {
     documentTitle: string;
+    executiveTextPolicyVersion?: "HUMAN_READABLE_SUMMARY_V1";
+    coverAvailabilityText?: string;
     visibleText: string[];
     headerFooterPolicy: {
       preserveExistingInstitutionalHeaderFooter: true;
@@ -105,6 +117,10 @@ export interface ExecutiveGeointReportDocumentModel {
     };
   };
   technicalMetadata: {
+    operationalSynthesis?:import('./operationalIntelligenceSynthesis').OperationalIntelligenceSynthesis;
+    operationalSelection?:import('./operationalExecutiveProjection').OperationalBriefSelection;
+    objectiveNarrativeEdition?:typeof ANALYSIS_OBJECTIVE_NARRATIVE_EDITION;
+    editorialContract?:"INSTITUTIONAL_CHAPTERS_V2"|"INSTITUTIONAL_CHAPTERS_V3"|"INSTITUTIONAL_CHAPTERS_V4"|"INSTITUTIONAL_CHAPTERS_V5";
     modelName: "ExecutiveGeointReportDocumentModel";
     modelVersion: typeof EXECUTIVE_GEOINT_DOCUMENT_MODEL_VERSION;
     source: "InstitutionalReportInput+ExecutiveGeointReportModel+ExecutiveVisualComposition";
@@ -157,6 +173,18 @@ function visibleList(values: unknown[], max: number): string[] {
   return limited(values.map((item) => visible(item)).filter(Boolean), max);
 }
 
+function executiveLimitationText(value: string): string {
+  const missing = value.match(/^La fuente ([A-Za-z][A-Za-z0-9]*) est[aá] (?:ausente|sin registros|excluida)/i);
+  if(missing){
+    const groups:Record<string,string>={evidence:"evidencia",evidences:"evidencia",photoEvidence:"evidencia",findings:"hallazgos revisados",approvedFindings:"hallazgos revisados",analyses:"análisis revisados",analysisOutputs:"análisis revisados",aiAnalyticalOutputs:"análisis revisados",inferences:"inferencias y conclusiones",conclusions:"inferencias y conclusiones",osint:"fuentes abiertas",osintFindings:"fuentes abiertas",streetView:"imágenes públicas",streetViewAnalysis:"imágenes públicas",temporalComparisons:"comparaciones temporales",sourceOrchestrationItems:"fuentes adicionales integradas",maps:"mapas y gráficos adicionales",charts:"mapas y gráficos adicionales"};
+    const label=groups[missing[1]];
+    if(label)return "El cruce tiene información incompleta de "+label+". Esto no descarta los hechos investigados; el detalle consta en la sección de fuentes y metodología.";
+  }
+  if(/^Referencia .* excluida:/.test(value)&&/missing|expedienteId|lineage|traceabilityId/.test(value))return "Una referencia quedó fuera del cruce por falta de información verificable. El detalle consta en la sección de fuentes y metodología.";
+  return visible(value).replace(/ConvergenceResult es DERIVED_RELATION y no hecho fuente\.?/g,"Las coincidencias entre fuentes son relaciones de análisis; por sí solas no acreditan un hecho.");
+}
+function executiveInformationGaps(values: string[]): string[]{return dedupe(values.map(executiveLimitationText).filter(Boolean));}
+
 function equivalentVisibleText(left: string, right: string): boolean {
   const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("es-MX");
   return Boolean(normalize(left)) && normalize(left) === normalize(right);
@@ -177,31 +205,33 @@ function describeFindingEvidence(finding: ExecutiveFinding, keyEvidence: Executi
   return descriptions.join("; ") || FALLBACK_LINKED_EVIDENCE;
 }
 
-function findingContent(finding: ExecutiveFinding, keyEvidence: ExecutiveEvidenceItem[]): string {
+function findingContent(finding: ExecutiveFinding, keyEvidence: ExecutiveEvidenceItem[],objectiveMode=false): string {
   const evidence = describeFindingEvidence(finding, keyEvidence);
-  const contradictions = visibleList([...finding.contradictingFactors, ...finding.limitations], finding.contradictingFactors.length + finding.limitations.length).join("; ") || "Sin contradicciones determinantes registradas.";
+  const contradictions = visibleList([...finding.contradictingFactors, ...finding.limitations], finding.contradictingFactors.length + finding.limitations.length).join("; ") || "No se registró un contraste específico de esta observación; la ausencia de ese registro no acredita confirmación.";
   return [
-    `Hallazgo: ${visible(finding.title || finding.summary, "Configuracion territorial relevante.")}`,
+    `Observación documentada: ${visible(finding.title || finding.summary, "Elemento documentado del entorno.")}`,
+    ...(finding.summary&&clean(finding.summary)!==clean(finding.title)?[`Descripción documentada: ${visible(finding.summary)}`]:[]),
     `Evidencia que lo sustenta: ${evidence}`,
-    `Interpretacion: ${visible(finding.interpretation, FALLBACK_INTERPRETATION_UNAVAILABLE)}`,
+    `Análisis y alcance: ${institutionalAuthoredNarrative(availableInstitutionalNarrative(visible(finding.interpretation))) || "La interpretación se limita a los elementos descritos en las fuentes vinculadas. Esta observación no permite establecer por sí sola causalidad ni responsabilidad."}`,
     `Contradicciones y limitaciones: ${contradictions}`,
-    `Implicacion: ${visible(finding.implication, FALLBACK_IMPLICATION_UNAVAILABLE)}`,
-  ].join(" ");
+    `Implicación para el contraste: ${institutionalAuthoredNarrative(availableInstitutionalNarrative(visible(finding.implication))) || (objectiveMode?"Su utilidad para el objetivo debe justificarse con las evidencias vinculadas; esta observación no acredita por sí sola el cumplimiento de la meta.":"Su relación con la hipótesis deberá justificarse mediante las evidencias vinculadas; no modifica automáticamente el estado de la hipótesis.")}`,
+  ].map(text=>institutionalSentences([text])).join(" ");
 }
 
 function evidenceContent(evidence: ExecutiveEvidenceItem): string {
-  return [
-    visible(evidence.title, "Evidencia clave"),
+  return institutionalSentences([
+    visible(evidence.title, "Evidencia documentada"),
     visible(evidence.summary, "Evidencia visual gobernada."),
     visible(evidence.selectionReason),
-  ].filter(Boolean).join(" ");
+  ]);
 }
 
 function decisionContent(decision: ExecutiveDecisionImplication): string {
   return [
     `Hallazgo relacionado: ${visible(decision.hallazgoRelacionado, "Hallazgo gobernado")}`,
     `Implicacion: ${visible(decision.implicacion, FALLBACK_IMPLICATION_UNAVAILABLE)}`,
-    `Accion sugerida: ${visible(decision.accionSugerida, FALLBACK_ACTION_UNAVAILABLE)}`,
+    `Propuesta para valoración: ${visible(decision.accionSugerida, FALLBACK_ACTION_UNAVAILABLE)}`,
+    `Prioridad: ${decision.prioridad==='POR_VALORAR'?'Pendiente de valoración por la PPC':decision.prioridad==='CORTO_PLAZO'?'Corto plazo según registro':decision.prioridad==='INMEDIATA'?'Inmediata según registro':'Seguimiento según registro'}`, 
     `Fundamento: ${visible(decision.fundamento, FALLBACK_FOUNDATION_UNAVAILABLE)}`,
   ].join(" ");
 }
@@ -230,19 +260,15 @@ function observed(item: any): boolean {
     integrity?.isSimulated === false;
 }
 
-function denueContext(input: InstitutionalReportInput): string {
-  const pois = asArray(input.denuePois).filter((item) => item?.source === "DENUE" &&
-    item?.provider === "INEGI_DENUE" && item?.territorialStatus === "INSTITUTIONAL" && observed(item));
-  const unique = Array.from(new Map(pois.map((item) => [item.traceabilityId || item.sourceEvidenceId || item.id, item])).values());
-  if (!unique.length) return "Actividad y entorno DENUE: no constan establecimientos canónicos observados en el insumo.";
-  const shown = unique.slice(0, 3);
-  const labels = shown.map((item) => visible(`${item.name || "Establecimiento"} (${item.activityCode || "actividad no consignada"})`));
-  return `Actividad y entorno DENUE (INEGI): ${unique.length} registro(s) elegible(s); ${shown.length} mostrado(s), ` +
-    `primeros en orden del insumo canónico: ${labels.join("; ")}.`;
-}
+function denueContext(input: InstitutionalReportInput):string {return denueEconomicNarrative(input.denuePois); }
 
 function incidenceContext(input: InstitutionalReportInput, strict = false): string {
   const contract = input.crimeIncidenceExportContract;
+  if(isSharedIncidenceReportSchema(contract?.schemaVersion)){
+    assertSharedIncidenceReportSnapshot(contract,input.geography);
+    if(strict)incidenceDocumentBasis(input);
+    return sharedIncidenceDocumentText(contract);
+  }
   const query = contract?.queryReference;
   if (contract?.productClassification !== "DESCRIPTIVE_ANALYTICAL_PRODUCT" ||
     contract?.analyticalLevel !== "DESCRIPTIVE" || query?.status !== "EXECUTED" ||
@@ -273,16 +299,19 @@ function osintContext(input: InstitutionalReportInput): string[] {
     return true;
   }).slice(0, 3).map((item) => {
     const integrity = item.epistemicIntegrity || item;
-    const provider = visible(integrity.providerName || integrity.providerId || item.provider || item.source, "Fuente no consignada");
-    const label = visible(item.title || item.summary || item.snippet || item.text, "Registro sin descripción publicable");
-    return `Registro OSINT observado (${provider}; ${visible(integrity.observedAt || integrity.acquiredAt, "fecha no consignada")}): ${label}`;
+    const notices:string[]=[];
+    if((item.provenance?.collectionAcquisitionStatus??integrity.collectionAcquisitionStatus)==='PARTIAL')notices.push('Cobertura parcial de la colección: otras fuentes pudieron fallar.');
+    if(['TEXT_MATCH_NOT_GEOCODED','NOT_ESTABLISHED'].includes(item.spatialStatus??item.provenance?.spatialStatus??integrity.spatialStatus))notices.push('Ubicación no verificada: la coincidencia textual no acredita coordenadas ni pertenencia al radio del expediente.');
+    return `${observedOsintQuotedPublication(item)}${notices.length?' '+notices.join(' '):''}`;
   });
 }
 
 function gangContext(input: InstitutionalReportInput): string[] {
+  const documentary=asArray(input.evidence).filter((item)=>item?.source==='INSTITUTIONAL_PANDILLAS'&&item?.sourceType==='DOCUMENTARY_CATALOG').map(item=>'Cruce documental con Pandillas: '+visible(item.description||item.text));
   const certified = asArray(input.specializedIntelligence).find(isCertifiedGimAnalysisPayload);
-  if (!certified) return ["Pandillas y estructuras relacionadas: no consta un análisis certificado publicable."];
+  if (!certified) return documentary.length?documentary:["Pandillas: no consta un cruce documental incorporado o un análisis certificado publicable a este informe."];
   const content = [
+    ...documentary,
     ...visibleList(asArray(certified.analyticalFindings), 2).map((finding) => `Análisis certificado de pandillas: ${finding}`),
     ...visibleList(asArray(certified.evidenceSummary), 1).map((summary) => `Base de evidencia del análisis de pandillas: ${summary}`),
   ];
@@ -300,6 +329,8 @@ function buildSections(
   const evidence = limited(model.keyEvidence, EXECUTIVE_DOCUMENT_LIMITS.keyEvidence);
   const decisions = limited(model.decisionImplications, EXECUTIVE_DOCUMENT_LIMITS.decisions);
   const hypothesis = input.hypothesis;
+  const objectiveMode=hypothesis.purposeKind==='ANALYSIS_OBJECTIVE';
+  const objective=hypothesis.objective;
   const initialVersion = asArray(hypothesis?.versions)[0];
   const initialText = initialVersion?.authorType === "HUMAN" && clean(initialVersion.text)
     ? initialVersion.text
@@ -308,13 +339,14 @@ function buildSections(
     ? hypothesis.currentHypothesis
     : "No consta una hipótesis vigente en el insumo institucional.";
   const geographyLabel = input.geography
-    ? `${input.geography.type === "INDIVIDUAL" ? "Punto territorial individual" : input.geography.type === "CORRIDOR" ? "Corredor territorial" : "Polígono territorial"}; estado ${input.geography.validationStatus}`
+    ? `${input.geography.type === "INDIVIDUAL" ? "Punto territorial individual" : input.geography.type === "CORRIDOR" ? "Corredor territorial" : "Polígono territorial"}; ${input.geography.validationStatus==='VALID'?'geografía validada':'validación pendiente'}`
     : "NO CONSIGNADO";
   const profiler = clean(model.identity.personaPerfiladora) && !/no disponible/i.test(model.identity.personaPerfiladora)
     ? model.identity.personaPerfiladora
     : "NO CONSIGNADO";
   const formulationDate = clean(initialVersion?.createdAt) ? formatInstitutionalDate(initialVersion.createdAt) : "NO CONSIGNADO";
-  const initialStatus = clean(initialVersion?.status) || "NO CONSIGNADO";
+  const statusLabels:Record<string,string>={LEGACY_FORMULATED:'Formulación histórica pendiente de revisión',FORMULATED:'Formulada',DRAFT:'Borrador',APPROVED:'Aprobada según registro'};
+  const initialStatus = statusLabels[clean(initialVersion?.status)] || clean(initialVersion?.status) || 'Sin registro';
   const hypothesisEvidenceIds = [
     ...asArray<string>(hypothesis?.supportingEvidenceIds),
     ...asArray<string>(hypothesis?.contradictingEvidenceIds),
@@ -326,7 +358,7 @@ function buildSections(
   const linkedFindings = input.findings.filter((item) =>
     hypothesisFindingIds.includes(String(item?.findingId || item?.id || ""))
   );
-  const linkedConclusions = input.conclusions.filter((item) =>
+  const linkedConclusions = validatedInstitutionalConclusions(input).map(row=>row.source).filter((item) =>
     Boolean(hypothesis?.hypothesisId && item?.hypothesisId === hypothesis.hypothesisId) ||
     [...asArray<string>(item?.evidenceIds), ...asArray<string>(item?.publicationEligibility?.lineageRefs?.evidenceIds)]
       .some((id) => hypothesisEvidenceIds.includes(id)) ||
@@ -357,36 +389,45 @@ function buildSections(
       title: "PANORAMA EJECUTIVO",
       role: "Síntesis ejecutiva para decisión",
       content: [
-        `Situación: ${visible(model.panorama.situacion, "Situación institucional sintetizada.")}`,
-        ...visibleList(model.panorama.hallazgosClave, 2).map((item) => `Hallazgo prioritario: ${item}`),
+        objectiveMode?`Objetivo del análisis: ${currentText}${/[.!?]\s*$/.test(currentText)?'':'.'} Ámbito: ${geographyLabel}.`:`Objeto del informe: describir el entorno de ${visible(model.identity.nombreExpediente)} y documentar el contraste de la hipótesis de trabajo mediante observaciones de campo, cartografía y fuentes incorporadas. Ámbito: ${geographyLabel}.`,
+        ...findings.slice(0,2).map(item=>institutionalSentences([`Observación documentada para contraste: ${visible(item.summary||item.title)}`,objectiveMode?'Su inclusión no sustituye la valoración humana de su pertinencia para el objetivo.':'Su inclusión no acredita prioridad ni validación de la hipótesis.'])),
         ...(hasGovernedProspective(model) && visible(model.panorama.escenario) ? [`Escenario: ${visible(model.panorama.escenario)}`] : []),
-        `Nivel institucional de confianza: ${visible(model.panorama.nivelConfianza, "NO DETERMINADO")}`,
-      ].slice(0, 5),
+        objectiveMode?"Estado de valoración: los hallazgos y las conclusiones conservan su propia revisión humana. El objetivo no constituye una conclusión ni un nivel de confianza.":`Estado de valoración: ${conclusionText?"existen conclusiones humanas vinculadas, desarrolladas en el capítulo 10.":"el contraste de la hipótesis requiere revisión de la PPC; no se asigna un nivel de confianza institucional."}`,
+      ...institutionalProfileReading(input).slice(0,1),
+      ],
       densityPolicy: { targetPages: "1", maxItems: 5 },
       status: "READY",
     },
     {
       sectionId: "initial-hypothesis",
       order: 3,
-      title: "CAPÍTULO 0. HIPÓTESIS INICIAL Y TRAZABILIDAD",
-      role: "Trayectoria de la hipótesis humana y su contraste con evidencia gobernada",
-      content: [
+      title: objectiveMode?"CAPÍTULO 0. OBJETIVO DEL ANÁLISIS Y TRAZABILIDAD":"CAPÍTULO 0. HIPÓTESIS INICIAL Y TRAZABILIDAD",
+      role: objectiveMode?"Propósito humano registrado y alcance del análisis":"Trayectoria de la hipótesis humana y su contraste con evidencia gobernada",
+      content: objectiveMode?[
+        `Objetivo del análisis: ${currentText}`,
+        `Versión: ${objective?.version??"NO CONSIGNADA"}`,
+        `Autor: ${objective?.authorUsername??"NO CONSIGNADO"}`,
+        `Fecha de registro: ${objective?.createdAt?formatInstitutionalDate(objective.createdAt):"NO CONSIGNADA"}`,
+        `Geografía de referencia: ${geographyLabel}`,
+        `Registro del objetivo: ${objective?.id??"NO CONSIGNADO"}`,
+        "El objetivo orienta qué se busca y para qué decisión se prepara el informe. Su registro no aprueba evidencias, inferencias ni conclusiones.",
+      ]:[ 
         `Hipótesis inicial: ${initialText}`,
         equivalentVisibleText(initialText, currentText)
           ? "Hipótesis vigente: Sin modificación respecto de la hipótesis inicial."
           : `Hipótesis vigente: ${currentText}`,
-        `Hallazgos relevantes: ${visibleList(linkedFindings.map((item) => item.title || item.summary), 3).join("; ") || "No constan hallazgos vinculados y publicables."}`,
+        `Hallazgos relevantes: ${visibleList(linkedFindings.map((item) => item.title || item.summary), 3).join("; ") || (findings.length?"Existen observaciones documentadas en el capítulo 9; no consta su vinculación explícita como confirmación o refutación de esta hipótesis.":"No constan hallazgos vinculados a esta hipótesis.")}`,
         `Elementos de confirmación: ${linkedHypothesisElements(input, asArray<string>(hypothesis?.supportingEvidenceIds), asArray<string>(hypothesis?.supportingFindingIds))}`,
         `Elementos de refutación: ${linkedHypothesisElements(input, asArray<string>(hypothesis?.contradictingEvidenceIds), asArray<string>(hypothesis?.contradictingFindingIds))}`,
         `Conclusión analítica validada: ${conclusionText || "No consta una conclusión validada y vinculada a la hipótesis en el insumo institucional."}`,
         "Contexto de formulación: NO CONSIGNADO",
         `Geografía de referencia: ${geographyLabel}`,
-        `Persona perfiladora criminológica (PPC): ${profiler}`,
+        `Responsable del expediente según registro: ${profiler}`,
         `Fecha de formulación: ${formulationDate}`,
         `Estado de la hipótesis inicial: ${initialStatus}`,
       ],
       densityPolicy: { targetPages: "0-1", maxItems: 11 },
-      status: initialVersion?.authorType === "HUMAN" && clean(initialVersion.text) ? "READY" : "INCOMPLETE",
+      status: objectiveMode&&objective?"READY":initialVersion?.authorType === "HUMAN" && clean(initialVersion.text) ? "READY" : "INCOMPLETE",
     },
     {
       sectionId: "territorial-situation",
@@ -394,15 +435,15 @@ function buildSections(
       title: "SITUACIÓN TERRITORIAL",
       role: "Contexto territorial y mapa principal",
       content: [
-        visible(model.territorialSituation.territorialSummary, "Resumen territorial gobernado no disponible."),
+        institutionalTerritoryReading(input),
+        ...operationalTerritorialReading(input),
         visualComposition.principalTerritorialMap.status === "NO_CANONICAL_GEOGRAPHY"
           ? "Mapa territorial principal incompleto por ausencia de geografia canonica."
           : visualComposition.principalTerritorialMap.status === "MAP_RENDER_REQUIRED"
             ? "Cartografía canónica disponible y representada mediante mapa territorial gobernado."
             : "Cartografía canónica disponible y representada mediante visual territorial gobernado.",
-        ...scinceDocumentSummary(input.scinceContext),
+        ...institutionalProfileReading(input),
         ...(input.scinceContext?.publicationStatus !== "PUBLISHABLE" ? scinceDocumentLimitations(input.scinceContext) : []),
-        denueContext(input),
         incidenceContext(input, strict),
       ],
       densityPolicy: { targetPages: "1-2", maxItems: 5 },
@@ -413,7 +454,7 @@ function buildSections(
       order: 5,
       title: "HALLAZGOS Y PATRONES PRIORITARIOS",
       role: "Hallazgos subordinados a evidencia e implicacion",
-      content: findings.map((finding) => findingContent(finding, model.keyEvidence)),
+      content: findings.map((finding) => findingContent(finding, model.keyEvidence,objectiveMode)),
       densityPolicy: { targetPages: "1-2", maxItems: EXECUTIVE_DOCUMENT_LIMITS.findings },
       status: "READY",
     },
@@ -433,18 +474,18 @@ function buildSections(
       order: 7,
       title: "ANÁLISIS MULTIFUENTE",
       role: "Síntesis de convergencia, contradicción y brechas",
-      content: [
+      content: dedupe([
         ...observedOsint,
         ...(observedOsint.length ? [] : ["Inteligencia de fuentes abiertas: no constan registros observados adquiridos y publicables."]),
         ...gangContext(input),
         ...visibleList(model.multisourceAnalysis.convergencias, 5).map((item) => `Convergencia: ${item}`),
-        ...visibleList(model.multisourceAnalysis.contradicciones, model.multisourceAnalysis.contradicciones.length).map((item) => `Contradiccion: ${item}`),
+        ...visibleList(model.multisourceAnalysis.contradicciones, model.multisourceAnalysis.contradicciones.length).map((item) => `Contraste registrado: ${item}`),
         ...visibleList(model.multisourceAnalysis.fuentesIndependientes, 5).map((item) => `Fuente independiente: ${item}`),
         ...visibleList(model.multisourceAnalysis.dependenciasParciales, 5).map((item) => `Dependencia parcial: ${item}`),
-        ...visibleList(model.multisourceAnalysis.brechasInformacion, model.multisourceAnalysis.brechasInformacion.length).map((item) => `Brecha de informacion: ${item}`),
-        ...(model.multisourceAnalysis.technicalMetadata.governedAnalysis?.limitations || []).map((item) => `Limitacion: ${visible(item)}`),
+        ...executiveInformationGaps(model.multisourceAnalysis.brechasInformacion).map(item => "Limitación: "+item),
+        // Raw limitations are preserved in the annex, not repeated in the executive summary.
         `Nivel de soporte: ${visible(model.multisourceAnalysis.nivelSoporte, "NO DETERMINADO")}`,
-      ],
+      ]),
       densityPolicy: { targetPages: "1", maxItems: 18 },
       status: "READY",
     },
@@ -479,9 +520,14 @@ function buildSections(
     role: "Acciones derivadas de implicaciones gobernadas",
     content: decisions.map(decisionContent),
     densityPolicy: { targetPages: "1", maxItems: EXECUTIVE_DOCUMENT_LIMITS.decisions },
-    status: decisions.length ? "READY" : "OPTIONAL_SUPPRESSED",
+    status: decisions.length ? "READY" : "INCOMPLETE",
   });
 
+  const conclusions=validatedInstitutionalConclusions(input);
+  sections.push({sectionId:'validated-conclusions',order:9,title:'6. CONCLUSIONES VALIDADAS',role:'Conclusiones humanas admitidas, con trazabilidad y revisión',content:conclusions.length?conclusions.map(row=>row.rendered.text):['No consta una conclusión institucional validada. El balance descriptivo de este apartado no sustituye la decisión de la PPC.'],densityPolicy:{targetPages:'Según conclusiones validadas'},status:conclusions.length?'READY':'INCOMPLETE'});
+  const closure=institutionalDescriptiveClosure(input,model);if(closure.length)sections.push({sectionId:'descriptive-closure',order:7.5,title:'Balance descriptivo y comprobaciones propuestas',role:'Síntesis derivada para revisión; no constituye una conclusión humana validada',content:closure,densityPolicy:{targetPages:'Según resultados documentados'},status:'READY'});
+  const chapters:Record<string,{order:number;title:string}>={cover:{order:0,title:'PORTADA'},'executive-panorama':{order:1,title:'RESUMEN EJECUTIVO'},'initial-hypothesis':{order:2,title:objectiveMode?'CAPÍTULO 0. OBJETIVO DEL ANÁLISIS Y TRAZABILIDAD':'CAPÍTULO 0. HIPÓTESIS INICIAL Y TRAZABILIDAD'},'territorial-situation':{order:3,title:'1. CONTEXTO TERRITORIAL Y SOCIODEMOGRÁFICO'},'key-evidence':{order:4,title:'2. EVIDENCIA Y OBSERVACIONES DOCUMENTADAS'},'priority-findings':{order:5,title:'3. HALLAZGOS SUSTENTADOS'},'multisource-analysis':{order:6,title:'4. ANÁLISIS Y CONTRASTE DE FUENTES'},'prospective-analysis':{order:7,title:'5. ESCENARIOS Y LIMITACIONES PROSPECTIVAS'},'validated-conclusions':{order:8,title:'6. CONCLUSIONES VALIDADAS'},'decision-implications':{order:9,title:'7. RECOMENDACIONES PARA VALORACIÓN DE LA PPC'}};
+  for(const section of sections){const chapter=chapters[section.sectionId];if(chapter){section.order=chapter.order;section.title=chapter.title;}}
   return sections.sort((a, b) => a.order - b.order);
 }
 
@@ -503,7 +549,8 @@ function placementSectionForVisual(visualType: string): ExecutiveDocumentSection
 
 function buildVisualPlacements(
   visualComposition: ExecutiveVisualComposition,
-  institutionalInput: InstitutionalReportInput
+  institutionalInput: InstitutionalReportInput,
+  requiredVisualIds: readonly string[]
 ): ExecutiveVisualPlacement[] {
   const placements: ExecutiveVisualPlacement[] = [{
     visualId: visualComposition.principalTerritorialMap.mapId,
@@ -519,7 +566,7 @@ function buildVisualPlacements(
   }];
   const seen = new Set(placements.map((item) => item.visualId));
   for (const visual of visualComposition.secondaryVisuals) {
-    if (seen.has(visual.visualId) || placements.length >= EXECUTIVE_DOCUMENT_MAX_VISUALS) continue;
+    if (seen.has(visual.visualId) || (placements.length >= EXECUTIVE_DOCUMENT_MAX_VISUALS && !requiredVisualIds.includes(visual.visualId))) continue;
     const denueAnalyticalDocument = institutionalInput.denueAnalyticalDocument;
     const companionTable = denueAnalyticalDocument?.status === "READY" &&
       denueAnalyticalDocument.unit.visualId === visual.visualId
@@ -611,15 +658,16 @@ export function buildExecutiveGeointReportDocumentModel(
   const numeroExpediente = resolveNumeroExpediente(executiveModel, options);
   boundaryCode = 'REPORT_DOCUMENT_MODEL_SECTIONS_FAILED';
   const sections = buildSections(executiveModel, visualComposition, institutionalInput, numeroExpediente, options.enforceSemanticIntegrity);
+  if(institutionalInput.reviewedAssistantLines?.length)sections.push({sectionId:'additional-context',order:6.5,title:'4.1 CONTEXTO APORTADO Y REVISADO',role:'Análisis del insumo aportado generado con IA y revisado por el usuario',content:institutionalInput.reviewedAssistantLines,densityPolicy:{targetPages:'Según contenido revisado'},status:'READY'});
   boundaryCode = 'REPORT_DOCUMENT_MODEL_VISUAL_PLACEMENTS_FAILED';
-  const visualPlacements = buildVisualPlacements(visualComposition, institutionalInput);
+  const visualPlacements = buildVisualPlacements(visualComposition, institutionalInput, collectDocumentCitedVisualIds(executiveModel, institutionalInput));
   boundaryCode = 'REPORT_DOCUMENT_MODEL_SCINCE_COVER_FAILED';
   const scinceCover = buildScinceReportCover(institutionalInput);
   boundaryCode = 'REPORT_DOCUMENT_MODEL_COVER_CONTENT_FAILED';
   if (scinceCover.status === 'READY') {
     const coverSection = sections.find(section => section.sectionId === 'cover')!;
     coverSection.content[0] = SCINCE_REPORT_OFFICIAL_TITLE;
-    coverSection.content.push('PERFIL SOCIODEMOGRÁFICO DE LA GEOGRAFÍA ANALIZADA',
+    coverSection.content.push(scinceCover.presentationMode==='CONTEXTUAL_TOTALS'?'PERFIL SOCIODEMOGRÁFICO · TOTALES DE REFERENCIA 2020':'PERFIL SOCIODEMOGRÁFICO DE LA GEOGRAFÍA ANALIZADA',
       ...scinceCover.indicators.map(indicator => `${indicator.label}: ${indicator.displayValue}`), ...scinceCover.methodology);
   }
   boundaryCode = 'REPORT_DOCUMENT_MODEL_SEMANTIC_INTEGRITY_FAILED';
@@ -629,7 +677,7 @@ export function buildExecutiveGeointReportDocumentModel(
     const placement: ExecutiveVisualPlacement = {
       visualId: SCINCE_COVER_MAP_ID, sectionId: 'cover', placementRole: 'PRINCIPAL_TERRITORIAL_MAP',
       visualClass: 'MAPA_CARTOGRAFICO', headline: 'Contextualización territorial SCINCE',
-      caption: 'Geografía canónica y área SCINCE. Base: retícula geográfica.', visibleSourceLabel: 'Geografía canónica / INEGI 2020',
+      caption: 'Geografía canónica y área contextual SCINCE. Base: Google Maps.', visibleSourceLabel: 'Google Maps / INEGI 2020',
       cartographicMetadata: { geometryLabel: scinceCover.map!.geography.geometry.type,
         legendLabel: 'Geografía canónica / área SCINCE', scaleLabel: scinceCover.map!.cartography.cartographicScale.label,
         orientationLabel: 'Norte geográfico' },
@@ -652,6 +700,7 @@ export function buildExecutiveGeointReportDocumentModel(
     annexReferences: executiveModel.technicalAnnex.references,
     paginationPolicy: {
       targetPageRange: "7-9",
+      scope:"EXECUTIVE_SYNTHESIS",
       ordinaryMaximumPages: 10,
       guidance: {
         cover: "1",
@@ -663,11 +712,15 @@ export function buildExecutiveGeointReportDocumentModel(
         "multisource-analysis": "1",
         "prospective-analysis": "0-1",
         "decision-implications": "1",
+        "validated-conclusions": "Según conclusiones humanas admitidas",
+        "descriptive-closure":"Síntesis de resultados para revisión",
       },
-      note: "Politica editorial de densidad; no mide paginas fisicas.",
+      note: "Objetivo de densidad de la síntesis ejecutiva. La evidencia, las fuentes y la metodología integradas no se recortan para ajustar el número de páginas.",
     },
     presentation: {
       documentTitle: scinceCover.status === 'READY' ? SCINCE_REPORT_OFFICIAL_TITLE : EXECUTIVE_GEOINT_OFFICIAL_TITLE,
+      executiveTextPolicyVersion: 'HUMAN_READABLE_SUMMARY_V1',
+      ...(scinceCover.status!=='READY'?{coverAvailabilityText:'No se dispone de un perfil sociodemográfico completo y admitido para esta geografía. Los datos faltantes y sus requisitos se detallan en la sección de fuentes y metodología.'}:{}),
       visibleText: documentBoundary('REPORT_DOCUMENT_MODEL_VISIBLE_TEXT_FAILED', () => flattenVisibleText(sections, visualPlacements)),
       headerFooterPolicy: {
         preserveExistingInstitutionalHeaderFooter: true,
@@ -675,6 +728,8 @@ export function buildExecutiveGeointReportDocumentModel(
       },
     },
     technicalMetadata: {
+      ...(institutionalInput.hypothesis?.purposeKind==='ANALYSIS_OBJECTIVE'&&isAnalysisObjective(institutionalInput.hypothesis.objective,institutionalInput.projectId)?{objectiveNarrativeEdition:ANALYSIS_OBJECTIVE_NARRATIVE_EDITION}:{}),
+      editorialContract:"INSTITUTIONAL_CHAPTERS_V2",
       modelName: "ExecutiveGeointReportDocumentModel",
       modelVersion: EXECUTIVE_GEOINT_DOCUMENT_MODEL_VERSION,
       source: "InstitutionalReportInput+ExecutiveGeointReportModel+ExecutiveVisualComposition",
@@ -706,6 +761,7 @@ export function buildExecutiveGeointReportDocumentModel(
             sourceUrl: item.url || item.link || integrity.sourceUrl, observedAt: integrity.observedAt || integrity.acquiredAt,
             query: integrity.query, traceabilityId: integrity.traceabilityId };
         }),
+        ...asArray(institutionalInput.evidence).filter((item)=>item?.source==='INSTITUTIONAL_PANDILLAS'&&item?.sourceType==='DOCUMENTARY_CATALOG').map(item=>({source:'Pandillas · catálogo institucional',observedAt:item.observedAt,query:item.snapshot?.request?.query,traceabilityId:item.traceabilityId})),
         ...asArray(institutionalInput.specializedIntelligence).filter(isCertifiedGimAnalysisPayload).map((item) => ({
           source: "GIM ACE", traceabilityId: item.traceabilityReference,
         })),

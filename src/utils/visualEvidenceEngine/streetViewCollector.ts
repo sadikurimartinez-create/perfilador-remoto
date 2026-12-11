@@ -1,5 +1,6 @@
 import { VisualEvidenceInternal } from "./models/visualEvidenceTypes";
 import { isValidStreetViewImage } from "../streetViewValidator";
+import { calculateHaversineDistanceMeters } from "../geoResolver";
 
 function upper(value: unknown): string {
   return typeof value === "string" ? value.trim().toUpperCase() : "";
@@ -35,11 +36,14 @@ export class StreetViewCollector {
     radiusMeters: number
   ): VisualEvidenceInternal[] {
     const collected: VisualEvidenceInternal[] = [];
+    if (!Number.isFinite(projectLat) || !Number.isFinite(projectLng) || !Number.isFinite(radiusMeters) || radiusMeters <= 0) return [];
     const svRaw = rawImages.filter(img => hasStreetViewProvenance(img) && isValidStreetViewImage(img));
 
     // Mapear cada uno a VisualEvidenceInternal
     for (let i = 0; i < svRaw.length; i++) {
       const item = svRaw[i];
+      if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng) ||
+          calculateHaversineDistanceMeters(projectLat,projectLng,item.lat,item.lng) > radiusMeters) continue;
       collected.push({
         id: item.id || `candidate-sv-${i}`,
         source: "STREET_VIEW",
@@ -47,8 +51,8 @@ export class StreetViewCollector {
         category: item.streetViewCategory ? item.streetViewCategory.toUpperCase().replace(/_/g, " ") : "VULNERABILIDAD_FISICA",
         observation: item.comentario || item.description || "Punto de observación de entorno vial.",
         riskLevel: (item.riskLevel || "MEDIO").toUpperCase() as any,
-        lat: item.lat || projectLat,
-        lng: item.lng || projectLng,
+        lat: item.lat,
+        lng: item.lng,
         capturedAt: item.createdAt || new Date().toLocaleDateString("es-MX")
       });
     }

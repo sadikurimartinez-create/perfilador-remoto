@@ -1,0 +1,36 @@
+import type { CrimeDatasetCorpusIdentity } from '@/types/crimeDatasetCorpusIdentity';
+import type { ProductKind } from './model';
+export type EventRow = { id: string; date: string; offence: string; hour: number | null; area: string; lat: number | null; lng: number | null; locator: string; sourceFingerprint?: string;sourceReportedId?:string;reportedLat?:number;reportedLng?:number;spatialExclusion?:'OUTSIDE_LOCAL_CLUSTER_REVIEW';municipality?:string;classification?:string;zone?:string;topic?:string;substances?:string[];reportedActivities?:string[] };
+export type SourceSnapshot = {
+  id: string; name: string; version: string; origin: 'CORPUS' | 'ATTACHMENT' | 'PLATFORM'; sha256: string;
+  qualityIssues?:{locator:string;code:string}[];
+  sheetName?:string;duplicateOf?:string;aliases?:{id:string;name:string}[];topics?:string[];
+  territorialSelection?:{requested:string;basis:'SOURCE_MUNICIPALITY'|'UNVERIFIED';value:string|null};
+  hashScope?: 'ORIGINAL_BYTES'|'NORMALIZED_QUERY_ROWS';
+  role: 'EVENTS' | 'CONTEXT'; rows: EventRow[];
+  processingStatus?:'READY'|'CONVERSION_REQUIRED';
+  blocks: { locator: string; text: string }[]; limitations: string[];
+  contextReading?:{version:'MINING_BATCH_READING_V1';summary:string;quotes:{locator:string;text:string}[];characters:number;blocks:number;batchCount:number;readingFingerprint:string;batches:{id:string;summary:string;characters:number}[]};
+  temporalSelection?: { requested: {from:string;to:string}; available: {from:string;to:string}|null; intersection: {from:string;to:string}|null; observed: {from:string;to:string}|null; basis:'REGISTRY'|'DECLARED'|'OBSERVED'|'UNSPECIFIED' };
+  coverage: { from: string; to: string; declaredBy: 'INSTITUTIONAL_REGISTRY' | 'USER' } | null;
+  profile: { received: number; accepted: number; duplicates: number; excludedByPeriod: number; missingCoordinates: number;spatialOutliers?:number;invalidRows?:number;invalidCoordinates?:number;invalidHours?:number;idConflicts?:number;outsideDeclaredCoverage?:number;excludedByTerritory?:number;excludedDuplicateSource?:number; columns: Record<string, string> };
+};
+export type PreparedAnalysis = { schemaVersion: 'INCIDENCE_INPUT_V1';preparationVersion?:'MINING_INFORMATION_V2'; pandillas?:import('./pandillasTypes').PandillasReference; sources: SourceSnapshot[]; corpus: CrimeDatasetCorpusIdentity | null; from: string; to: string };
+export type Dimension = 'offence' | 'month' | 'hour' | 'area';
+export type ExecutionSpec = {
+  schemaVersion: 'INCIDENCE_EXECUTION_V1';
+  offences: string[]; areas: string[];
+  cellMeters?:250|500|1000|2000;sourceFilters?:{sourceId:string;offences:string[];areas:string[];municipalities:string[];topics?:string[]}[];
+  relationshipSourceIds?:string[];
+  crossing: 'SEPARATE_SOURCES' | 'MONTH_OFFENCE';
+  forecast: { sourceId: string; start: string; months: number } | null;
+  forecasts?:{sourceId:string;start:string;months:number}[];
+  products: { kind: ProductKind; dimension: Dimension; sourceIds: string[] }[];
+  blockers: string[];
+  limitations?: string[];
+  omittedProducts?: {kind:ProductKind;reason:string}[];
+  contextSelections: {sourceId:string;locator:string;quote:string;interpretation:string}[];
+  mining?: {sourceId:string;kind:'TEMPORAL_ANOMALIES'|'SPATIAL_CONCENTRATION'}[];
+};
+export type GeneratedArtifact = { key: string; name: string; mime: string; content: string;encoding?:'base64' };
+export type AnalysisRun = { id: string; planId: string; planVersion: number; status: 'RUNNING' | 'FAILED' | 'COMPLETED'; error: string | null; createdAt: string; leaseUntil: string; artifacts: { key: string; name: string; mime: string; bytes: number; sha256: string }[] };

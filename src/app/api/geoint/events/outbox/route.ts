@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const access = await authorizeInstitutionalProjectAccess({ sessionToken: cookies().get("ceipol_session")?.value,
+    const access = await authorizeInstitutionalProjectAccess({ sessionToken: (await cookies()).get("ceipol_session")?.value,
       projectId: body.expedienteId, action: body.eventType === "REPORT_CONSUMED" ? "GENERATE_REPORT" : "WRITE" });
     if (!access.allowed) return NextResponse.json({ error: access.code }, { status: 403 });
     if ((String(body.eventType).startsWith("REPORT_") && body.eventType !== "REPORT_CONSUMED") || /(?:CERTIFIED|APPROVED|PUBLISHED|GENERATED)$/.test(String(body.eventType)) || JSON.stringify(body.metadata || {}).length > 100000) return NextResponse.json({ error: "SERVER_EVENT_REQUIRED" }, { status: 403 });

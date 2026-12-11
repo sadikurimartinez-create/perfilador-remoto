@@ -1,0 +1,7 @@
+import React from 'react';
+import {selectedIncidenceTemporalText,type SelectedIncidenceTemporal} from '@/utils/selectedIncidenceTemporal';
+const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+export function SelectedIncidenceTemporalSummary({value}:{value:SelectedIncidenceTemporal}){
+ const bands=[['00:00–05:59',0,6],['06:00–12:59',6,13],['13:00–18:59',13,19],['19:00–23:59',19,24]] as const;
+ return <section aria-label="Temporalidad de los registros seleccionados" className="space-y-2 text-sm"><p>{selectedIncidenceTemporalText(value)}</p><details><summary>Distribuciones por año, día y franja</summary><p>Descriptivas del campo de fecha de fuente. No acreditan tendencias, causalidad ni horas del hecho. Los valores 00:00 requieren verificación.</p><div className="flex flex-wrap gap-6">{[['Año',value.byYear.map(r=>[r.value,r.records])],['Día',value.byWeekday.map(r=>[days[Number(r.value)-1],r.records])],['Franja',bands.map(([label,start,end])=>[label,value.byHour.filter(r=>r.value!==null&&Number(r.value)>=start&&Number(r.value)<end).reduce((sum,r)=>sum+r.records,0)])]].map(([title,rows])=><table key={String(title)} className="text-left"><thead><tr><th className="pr-4">{String(title)}</th><th>Registros</th></tr></thead><tbody>{(rows as Array<Array<string|number>>).map(([label,count])=><tr key={String(label)}><td className="pr-4">{label}</td><td>{count}</td></tr>)}</tbody></table>)}</div></details></section>;
+}

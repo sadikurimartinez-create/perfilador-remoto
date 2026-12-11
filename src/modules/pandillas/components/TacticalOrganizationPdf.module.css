@@ -1,0 +1,99 @@
+.overlay{position:fixed;inset:0;z-index:2147480000;background:var(--appearance-background,#091525);color:var(--appearance-text,#172235);font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column}
+.toolbar{flex:0 0 auto;min-height:64px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:10px 18px;background:var(--appearance-surface,#12243d);color:var(--appearance-text,#fff);border-bottom:2px solid #4b718f}
+.toolbar strong{margin-right:auto;font-size:15px}.toolbar span{font-size:12px}
+.toolbar button{background:#e8f3fa;color:#0e2c49;border:1px solid #7d9ab1;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer}
+.toolbar button:disabled{opacity:.45;cursor:not-allowed}.toolbar .close{background:#f8e6e2;color:#7d1e20;border-color:#c67b77;min-width:170px}
+.toolbar button:focus-visible{outline:3px solid #56bded;outline-offset:2px}
+.viewport{overflow:auto;flex:1;padding:26px;background:#dce3eb;display:flex;align-items:flex-start;justify-content:center}
+.previewPage{flex:none;width:930px;box-shadow:0 8px 30px #1d355448}.hiddenPreviewPage{display:none}
+.page{color:#172235;box-sizing:border-box;width:930px;height:718px;background:#fff;display:flex;flex-direction:column;overflow:hidden;break-after:page;page-break-after:always}
+.header{height:87px;flex:0 0 87px;display:flex;align-items:center;gap:15px;padding:10px 16px;background:#123358;color:#fff;box-sizing:border-box}
+.seal{display:flex;align-items:center;justify-content:center;text-align:center;flex:0 0 80px;height:55px;border:1px solid #90b3ca;font-weight:900;line-height:1.2;font-size:12px}
+.heading{flex:1;text-align:center;min-width:0}.heading small{font-size:10px;letter-spacing:.5px}.heading h2{font-size:18px;line-height:1.1;margin:7px 0 5px}.heading div{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.classification{flex:0 0 140px;font-size:10px;text-align:right;font-weight:bold}
+.info{height:24px;flex:0 0 24px;background:#e9f0f6;border-bottom:1px solid #b0c5d5;padding:2px 16px;box-sizing:border-box;display:flex;align-items:center;gap:10px}
+.reportMetadata{flex:0 0 240px;min-width:0;font-size:8px;line-height:9px}
+.levelLegend{flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:center}
+.graph{position:relative;width:930px;height:554px;flex:0 0 554px;background:linear-gradient(#fff,#f3f7fb);isolation:isolate}
+.band{min-width:0;color:#526575;font-size:8px;line-height:9px;font-weight:bold;letter-spacing:.15px;pointer-events:none}
+.edges{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:visible}
+.edges path{fill:none;stroke:#4a5568;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.edges .associative{stroke:#687a91;stroke-dasharray:7 5}
+.node{position:absolute;width:172px;height:144px;z-index:2;box-sizing:border-box;background:#fff;border:1.5px solid #8299ae;border-left:5px solid #5d7e96;border-radius:8px;box-shadow:0 1px 4px #2b3e5022;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
+.node.tier0{border-left-color:#a07632}.node.tier1{border-left-color:#47719f}.node.tier2{border-left-color:#617c73}
+.role{height:23px;background:#163a5f;color:#fff;font-size:9px;font-weight:800;padding:6px 6px 3px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:uppercase}
+.nodeBody{display:flex;gap:6px;padding:6px;height:calc(100% - 23px);box-sizing:border-box}
+.portrait{width:53px;flex:0 0 53px;height:76px;border-radius:4px;background:#e1e8ee;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center}
+.portrait img{width:100%;height:100%;object-fit:cover}.portrait span{font-size:8px;color:#677580;padding:3px}
+.details{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.alias{font-size:11px;line-height:13px;color:#15385a;max-height:27px;overflow-wrap:anywhere;overflow:hidden}
+.name{font-size:9px;line-height:11px;max-height:23px;overflow:hidden;overflow-wrap:anywhere}
+.small{font-size:8px;color:#4d5964;line-height:10px;max-height:21px;overflow:hidden;overflow-wrap:anywhere}
+.risk{font-size:8px;font-weight:bold;color:#455869;max-height:20px;overflow:hidden}
+.footer{flex:1;min-height:53px;border-top:2px solid #1b456e;background:#edf3f8;padding:8px 15px;box-sizing:border-box;display:flex;flex-direction:column;gap:5px;font-size:9px;color:#29435b}
+.footer>div:last-child{font-size:9px;display:flex;justify-content:space-between}
+.empty{margin:240px auto;text-align:center;font-size:14px;color:#666}
+@media screen and (max-width:980px){.viewport{justify-content:flex-start}.toolbar strong{width:100%;text-align:center}}
+@page{size:letter landscape;margin:12mm 15mm}
+@media print{
+  /* E08R: Global document hiding removed from CSS Module. */
+  .overlay,.overlay *{visibility:visible!important}
+  .overlay{position:absolute!important;inset:0 auto auto 0!important;z-index:auto!important;background:#fff!important;display:block!important;width:930px!important;height:auto!important;overflow:visible!important}
+  .toolbar{display:none!important}
+  .viewport{display:block!important;overflow:visible!important;padding:0!important;background:#fff!important;width:930px!important}
+  .previewPage,.hiddenPreviewPage{display:block!important;box-shadow:none!important;width:930px!important;break-after:page;page-break-after:always}
+  .page{width:930px!important;height:718px!important;print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important;box-shadow:none!important}
+  .previewPage:last-child,.previewPage:last-child .page{break-after:auto;page-break-after:auto}
+}
+
+
+/* E16 - MODAL RESPONSIVO PANTALLA AMPLIA */
+@media screen {
+  .overlay {
+    position: fixed !important;
+    inset: 2vh 2vw !important;
+    width: 96vw !important;
+    height: 94vh !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    z-index: 2147480000 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    border-radius: 10px;
+    box-shadow: 0 18px 65px rgba(0,0,0,.55);
+  }
+
+  .toolbar {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 12px 20px !important;
+  }
+
+  .viewport {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: auto !important;
+    padding: 18px !important;
+    justify-content: center !important;
+  }
+}
+
+/* E18B - ELIMINAR TRANSFORMACION DEL MODAL */
+@media screen {
+  .overlay {
+    transform: none !important;
+    translate: none !important;
+    left: 2vw !important;
+    top: 2vh !important;
+    right: 2vw !important;
+    bottom: 4vh !important;
+  }
+}

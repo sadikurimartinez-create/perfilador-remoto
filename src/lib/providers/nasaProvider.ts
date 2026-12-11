@@ -83,7 +83,7 @@ export class NasaProvider implements IProvider {
         };
       } else if (action === "gesdisc") {
         // Check/Query Goddard Earth Sciences Data (GESDISC) metadata
-        const url = `https://cmr.earthdata.nasa.gov/search/collections.json?provider=GES_DISC&point=${lng},${lat}&limit=2`;
+        const url = `https://cmr.earthdata.nasa.gov/search/collections.json?provider=GES_DISC&point=${lng},${lat}&page_size=2`;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`GESDISC CMR search failed with status ${res.status}`);
         const json = await res.json();
@@ -109,7 +109,7 @@ export class NasaProvider implements IProvider {
         };
       } else if (action === "sedac") {
         // Query Socioeconomic Data and Applications Center (SEDAC)
-        const url = `https://cmr.earthdata.nasa.gov/search/collections.json?provider=SEDAC&keyword=population&limit=2`;
+        const url = `https://cmr.earthdata.nasa.gov/search/collections.json?provider=SEDAC&keyword=population&page_size=2`;
         const res = await fetch(url);
         const json = res.ok ? await res.json() : {};
         data = {
@@ -175,7 +175,7 @@ export class NasaProvider implements IProvider {
       }
 
       // Check main EarthData CMR API status
-      const url = "https://cmr.earthdata.nasa.gov/search/collections.json?limit=1";
+      const url = "https://cmr.earthdata.nasa.gov/search/collections.json?page_size=1";
       const res = await fetch(url);
       if (!res.ok) {
         throw new Error(`NASA EarthData CMR returned HTTP status ${res.status}`);

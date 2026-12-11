@@ -7,6 +7,9 @@ cloudflared.exe
 INCID DELICT/
 Incidencia Delictiva/
 Incidencia Delictiva 2025/
+Historial SHAPES/
+Bibliografia/
+Bibliografía/
 logo_ceipol.png
 logo_ssp.png
 ~$IA DE BUSQUEDAS.docx
@@ -15,3 +18,39 @@ perfil-remoto-web/
 node_modules/
 .git/
 .vercel/
+.env*
+.local-admin/
+.cache/
+.next*/
+backups/
+/artifacts/
+diagnostics/
+tmp/
+/output/
+/tests/
+*.tsbuildinfo
+*.log
+**/* ([0-9]*).ts
+**/* ([0-9]*).tsx
+*.before-*
+*.bak
+*.BAK
+*.backup
+*.backup.*
+*.bak.*
+Contraseña namecheap Postgate.txt
+
+# Private root notes and credential JSON files are not deployment sources.
+/env.local
+/*.txt
+/*.csv
+/*.xls
+/*.zip
+/*.json
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/vercel.json
+!/firebase.json
+!/firestore.indexes.json
+!/.eslintrc.json

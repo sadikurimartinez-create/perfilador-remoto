@@ -1,9 +1,21 @@
 "use client";
+import {preservePhotoContextDrafts,photoReviewContext} from '@/utils/institutionalEvidenceReview';
+import type {AnalysisObjective} from "@/types/analysisObjective";
+import {readAnalysisObjective} from "@/services/analysisObjectiveClient";
+import {additionalEvidenceContext,validateEvidenceReferenceLocation,sameEvidenceReferenceLocation,type EvidenceReferenceLocation} from '@/utils/additionalEvidenceIntake';
+import {mergeConfirmedPhotoReview} from '@/utils/institutionalEvidenceReview';
+import { spatialCorridorReferenceMapper } from "@/utils/linearSpatialPath";
 import { geographicEvidenceRole, sortGeographicEvidence, photoResourceCollection, geographicEvidenceCoordinates } from "@/utils/geographicEvidencePresentation";
+import { isStorageBillingDisabled, storageBillingError } from "@/utils/firebaseStorageFailure";
+import { insertExpedienteNode, replaceExpedienteNode } from "@/utils/expedienteGeographyEditing";
+import { planExpedienteImageDeletion } from "@/utils/expedienteImageDeletion";
+import { replacementImagePoint, validExpedienteReplacement, type ExpedienteImageInput } from "@/utils/expedienteImageInput";
 import { persistInstitutionalSweep } from "@/lib/institutionalSweepActions";
 import { mutateInstitutionalLifecycle, restoreInstitutionalTrash } from "@/lib/institutionalLifecycleActions";
-import { canWriteInstitutionalProject, readInstitutionalCollection } from "@/lib/institutionalCollectionActions";
+import { canWriteInstitutionalProject, prepareInstitutionalProjectRead, readInstitutionalCollection } from "@/lib/institutionalCollectionActions";
 import { appendInstitutionalOperationalAudit } from "@/lib/institutionalAuditActions";
+import { processPerfiladorAttachment } from "@/lib/perfiladorAttachmentActions";
+import type { PerfiladorAttachmentAnalysis } from "@/utils/perfiladorAttachmentAnalysis";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { reserveInstitutionalProjectCreation, completeInstitutionalProjectCreation } from "@/lib/institutionalProjectCreationActions";
 import type { DatosGobMxResult } from "@/lib/datosGobMx";
@@ -21,9 +33,9 @@ import {
   type ReactNode
 } from "react";
 import { doc, getDoc, setDoc, collection, addDoc, updateDoc, increment, query, orderBy, where, getDocs, deleteDoc, runTransaction } from "firebase/firestore";
-import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
+import { getStorage, ref, uploadBytes, getDownloadURL, getMetadata, deleteObject } from "firebase/storage";
 import { db } from "@/lib/localDb";
-import { getDb } from "@/lib/firebase";
+import { getAuthInstance, getDb } from "@/lib/firebase";
 import {
   commitPreparedSweepLifecycleEventsInTransaction,
   prepareSweepLifecycleEventsInTransaction,
@@ -44,6 +56,7 @@ import {
   type GeointSweepLifecycleStatus,
 } from "@/utils/geointSweepLifecycle";
 import imageCompression from "browser-image-compression";
+import { connectInstitutionalFirebase } from "@/services/institutionalFirebaseClientBridge";
 import { useAuth } from "@/context/AuthContext";
 import { saveGeographicEntity, getGeographicEntities, deleteGeographicEntity } from "@/services/geographicEntityService";
 import type { CanonicalLineageNode, LineageStatus } from "@/utils/evidenceLineage";
@@ -72,6 +85,8 @@ import {
 } from "@/services/institutionalReportCertificationService";
 import { institutionalReportPublicationService } from "@/services/institutionalReportPublicationService";
 import { loadDenueAnalyticalWorkflow } from "@/services/denueAnalyticalWorkflowRepository";
+import {loadPerfiladorDenueContext} from '@/services/perfiladorDenueContextClient';
+import {encodeScinceAnalysisForStorage,decodeScinceAnalysisFromStorage} from '@/utils/scinceSnapshotStorage';
 import { assignNumeroExpedienteToExistingProject } from "@/services/historicalNumeroExpedienteAssignmentService";
 import {
   buildHistoricalGeographyReconciliationAuditDetails,
@@ -148,6 +163,11 @@ export type ConfidenceFactors = {
 };
 
 export type AlbumPhoto = {
+  initialEvidenceOrigin?: "FIELD" | "CABINET";
+  imageInputMethod?: ExpedienteImageInput;
+  replacesInitialPhotoId?: string;
+  replacedByInitialPhotoId?: string;
+
   id: string;
   previewUrl: string;
   lat: number | null;
@@ -245,11 +265,15 @@ export type SweepIntegrationItem = {
   data: string;
   context?: string;
   justification?: string;
-  timestamp: number;
+  timestamp: number;
+
   createVisualEvidence?: boolean;
+  perfiladorReceipt?: string | string[];
+  perfiladorResult?: { kind: "MULTIMODAL" | "STREET_VIEW"; geographyFingerprint: string; result: Record<string, unknown> };
 };
 
 export type Project = {
+  iaAnalysis?:Record<string,any>;
   id: string;
   nombre: string;
   geometryType: "individual" | "lineal" | "poligono";
@@ -272,16 +296,21 @@ export type Project = {
   reportSummary?: string;
   sweeps?: SweepIntegrationItem[];
   denuePois?: PersistedDenuePoi[];
+  denueContextRef?:Record<string,any>;
+  denueContextStatus?:'CURRENT'|'STALE'|'UNAVAILABLE';
   denueAnalyticalRelations?: DenueAnalyticalRelation[];
   denueAnalyticalReviewLedger?: DenueAnalyticalReviewLedger[];
   osintFindings?: PersistedCifaFinding[];
-  crimeIncidenceExportContract?: ReturnType<typeof import("@/utils/institutionalStructuredPersistence").prepareCrimeIncidenceContractForProject>;
+  osintRssLocationName?:string;
+  crimeIncidenceExportContract?: ReturnType<typeof import("@/utils/institutionalStructuredPersistence").prepareCrimeIncidenceContractForProject> | import('@/utils/sharedIncidenceReportSnapshot').SharedIncidenceReportSnapshot;
   canonicalGeography?: CanonicalProjectGeography | null;
   geographyId?: string | null;
   geographyValidationStatus?: "VALID" | "PARTIAL" | "INVALID";
   historicalGeographyReconciliation?: HistoricalGeographyReconciliation | null;
   historicalProjectRecoveryOrigin?: HistoricalProjectRecoveryOrigin | null;
   canonicalHypothesis?: CanonicalProjectHypothesis | null;
+  analysisObjective?:AnalysisObjective|null;
+  analysisObjectiveStatus?:"LOADED"|"UNAVAILABLE";
   hypothesisRequirementSatisfied?: boolean;
   reportReadyAssessment?: ReportReadyAssessment | null;
   findings?: any[];
@@ -340,6 +369,7 @@ export type AnalysisResult = {
 };
 
 export type ProjectDocument = {
+  perfiladorAnalysis?: PerfiladorAttachmentAnalysis;
   /** R4 asset metadata; registration/upload are deliberately not enabled in this phase. */
   photoAsset?: import('@/modules/pandillas/photo-evidence/contracts').PhotoAsset;
   id: string;
@@ -413,12 +443,19 @@ type ProjectContextValue = {
   closeProject: () => void;
   loadProject: (projectId: string) => Promise<void>;
   reloadDenueAnalyticalWorkflow: () => Promise<void>;
+  applyAnalysisObjective:(projectId:string,objective:AnalysisObjective|null,status?:"LOADED"|"UNAVAILABLE")=>void;
   addPhotoToAlbum: (photo: Omit<AlbumPhoto, "id">, id?: string) => void;
   uploadAndAddPhoto: (
     file: File,
-    lat: number,
-    lng: number,
+    lat: number | null,
+    lng: number | null,
     metadata?: {
+      initialProjectId?: string;
+      initialCaptureId?: string;
+      initialEvidenceOrigin?: "FIELD" | "CABINET";
+      imageInputMethod?: ExpedienteImageInput;
+      replacesInitialPhotoId?: string;
+      addAfterTerritorialOrder?: number;
       gpsAccuracy?: number | null;
       gpsTimestamp?: number | null;
       gpsSource?: string;
@@ -460,10 +497,12 @@ type ProjectContextValue = {
     comentario?: string;
     isIndependentPoi?: boolean;
     isVertex?: boolean;
+    sourceOperationId?:string;
   }) => Promise<string>;
   removePhotoFromAlbum: (id: string) => Promise<void>;
   removeAllPhotosFromAlbum: (projectId: string) => Promise<void>;
   updatePhotoMeta: (id: string, meta: { tipo: string; comentario: string }) => void;
+  applyPhotoReviewResult: (photoId:string,record:any) => void;
   updatePhotoCoordinates: (id: string, lat: number, lng: number) => Promise<void>;
   updatePhotoRelationship: (id: string, relationship: EvidenceRelationship) => Promise<void>;
   togglePhotoSelection: (id: string) => void;
@@ -473,7 +512,7 @@ type ProjectContextValue = {
   exportProjectData: (projectId: string) => Promise<void>;
   importProjectData: (file: File, username: string) => Promise<void>;
   documents: ProjectDocument[];
-  uploadDocument: (file: File, context: string) => Promise<void>;
+  uploadDocument: (file: File, context: string, options?: {captureId:string; deferAnalysis?:boolean;omitLocation?:boolean;location?:EvidenceReferenceLocation}) => Promise<void>;
   saveCustomDocument: (name: string, type: string, context: string, url?: string) => Promise<string>;
   removeDocument: (id: string) => Promise<void>;
   markAsPrinted: () => Promise<void>;
@@ -507,7 +546,7 @@ type ProjectContextValue = {
     projectId: string,
     reconciliation: HistoricalGeographyReconciliation
   ) => Promise<Awaited<ReturnType<typeof persistHistoricalGeographyReconciliation>>>;
-  saveHumanHypothesis: (text: string) => Promise<CanonicalProjectHypothesis>;
+  saveHumanHypothesis: (text: string, links?: Parameters<typeof reviseHumanHypothesis>[1]["links"]) => Promise<CanonicalProjectHypothesis>;
   requestInstitutionalReportCertification: (params: {
     institutionalReportInput: InstitutionalReportInput;
     institutionalDocumentModel: InstitutionalDocumentModel;
@@ -570,6 +609,7 @@ const COMPRESSION_OPTIONS = {
   useWebWorker: true,
   initialQuality: 0.7,
   alwaysKeepResolution: true,
+  fileType: "image/jpeg",
   preserveExif: true,
 } as const;
 
@@ -626,11 +666,16 @@ function sanitizeFirestorePayload(value: any): any {
   return value;
 }
 export function ProjectProvider({ children }: { children: ReactNode }) {
+  const initialPhotoTarget = useRef<{project:Project;actorId:string;canWrite:boolean}|null>(null);
   const pendingCreation = useRef<{ projectId: string; expiresAt: number } | null>(null);
   const pendingRecoveryCreation = useRef<{ projectId: string; expiresAt: number } | null>(null);
   const { user } = useAuth();
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
+  const visibleEvidenceTarget=useRef({projectId:project?.id??null,actorId:String(user?.id??"")});
+  const projectLoadRequest=useRef(0);
+  const persistedPhotoContexts=useRef<{scope:string;values:Map<string,string>}>({scope:"",values:new Map()});
+  visibleEvidenceTarget.current={projectId:project?.id??null,actorId:String(user?.id??"")};
   const [activeSweepForModal, setActiveSweepForModal] = useState<SweepIntegrationItem | null>(null);
   const [album, setAlbum] = useState<AlbumPhoto[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -682,7 +727,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         throw new Error("Debe definir, validar y confirmar la geografía antes de crear el expediente.");
       }
 
-      const perfiladorIniciales = resolvePerfiladorIniciales(user);
+      let perfiladorIniciales = "";
       let ceipolId = "";
       let numeroExpedienteFields!: ReturnType<typeof buildNumeroExpedienteFields>;
       const confirmedCanonicalGeography = canonicalGeography || canonicalizeConfirmedDraftGeography({
@@ -724,6 +769,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         }
         throw error;
       }
+      if (savedCreation.creationError) throw new Error(savedCreation.creationError);
+      perfiladorIniciales = savedCreation.perfiladorIniciales;
       ceipolId = savedCreation.ceipolId;
       numeroExpedienteFields = {
         numeroExpediente: savedCreation.numeroExpediente,
@@ -747,6 +794,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         hypothesisRequirementSatisfied: false,
         ...geographyState,
       };
+      initialPhotoTarget.current={project:newProjectState as Project,actorId:String(user?.id??""),canWrite:true};
       setProject({
         ...newProjectState,
         reportReadyAssessment: assessReportReadiness(newProjectState),
@@ -771,7 +819,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       return projectDocRef.id;
     } catch (err: any) {
       console.error("Error creando proyecto:", err);
-      alert("Error al crear expediente: " + err.message);
       throw err;
     }
   }, [user, logAuditAction]);
@@ -843,6 +890,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         }
         throw error;
       }
+      if (savedCreation.creationError) throw new Error(savedCreation.creationError);
       ceipolId = savedCreation.ceipolId;
       numeroExpedienteFields = {
         numeroExpediente: savedCreation.numeroExpediente,
@@ -978,6 +1026,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const closeProject = useCallback(() => {
+    projectLoadRequest.current++;
     setProject(null);
     setAlbum([]);
     setSelectedIds([]);
@@ -1000,39 +1049,44 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error("[ProjectContext] Error al marcar como impreso:", err);
     }
-  }, [project, isReadOnly]);
+  }, [project, user, isReadOnly]);
 
   const loadProject = useCallback(async (projectId: string) => {
+    const actorId=String(user?.id??'');
+    if(visibleEvidenceTarget.current.actorId!==actorId)return;
+    const request=++projectLoadRequest.current,projectAtStart=visibleEvidenceTarget.current.projectId;
+    const isCurrentLoad=()=>request===projectLoadRequest.current&&visibleEvidenceTarget.current.actorId===actorId&&
+      (visibleEvidenceTarget.current.projectId===projectAtStart||visibleEvidenceTarget.current.projectId===projectId);
     try {
       const firestore = getDb();
       const projectRef = doc(firestore, "projects", projectId);
-      const projectSnap = await getDoc(projectRef);
+      const permission = await prepareInstitutionalProjectRead(projectId);
+      if(!isCurrentLoad())return;
+      if (!permission.allowed) throw new Error(permission.code || "PROJECT_ACCESS_DENIED");
+      let projectSnap;
+      try { projectSnap = await getDoc(projectRef); }
+      catch (error) {
+        if ((error as {code?:string})?.code !== "permission-denied") throw error;
+        await connectInstitutionalFirebase();
+        projectSnap = await getDoc(projectRef);
+      }
 
       if (!projectSnap.exists()) {
         console.error("El proyecto no existe en Firestore.");
         throw new Error("El proyecto no existe en la base de datos.");
       }
       const projectData = projectSnap.data();
+      if(projectData.iaAnalysis)projectData.iaAnalysis=await decodeScinceAnalysisFromStorage(projectData.iaAnalysis);
+      if (projectData.deleted === true || projectData.lifecycleDeletionPending || projectData.estado === "ARCHIVADO" || projectData.status === "ARCHIVADO") {
+        throw new Error("El expediente ya no está activo.");
+      }
       const storedCanonicalGeography = deserializeCanonicalGeographyFromFirestore(projectData.canonicalGeography ?? null);
       const creator = projectData.createdBy;
+      const normalizeTerritorialRef = spatialCorridorReferenceMapper(projectData.canonicalGeography);
 
       let canModify = await canWriteInstitutionalProject(projectId);
-      let isLockedByTime = false;
 
-      // Lógica de 24 horas: Inmutabilidad para analistas operativos tras su impresión
-      if (projectData.printedAt && user?.role !== "SUPER_ADMIN" && user?.role !== "ADMIN") {
-        const hoursSincePrint = (Date.now() - projectData.printedAt) / (1000 * 60 * 60);
-        if (hoursSincePrint > 24 && projectData.estado !== "DEVUELTO") {
-          canModify = false;
-          isLockedByTime = true;
-        }
-      }
-
-      setIsReadOnly(!canModify);
-      
-      if (isLockedByTime) {
-        setTimeout(() => alert("Este expediente fue impreso hace más de 24 horas y ahora es de solo lectura. Solo un Administrador puede reabrirlo/modificarlo."), 500);
-      }
+      // Server WRITE authorization determines editing for all configured operator roles.
 
       const photosColRef = collection(firestore, "projects", projectId, "photos");
       const photosQuery = query(photosColRef, orderBy("createdAt", "asc"));
@@ -1101,6 +1155,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
           return {
             id: photoDoc.id,
+            imageInputMethod: data.imageInputMethod,
+            initialEvidenceOrigin: data.initialEvidenceOrigin ?? (data.initialCaptureId && data.territorialRef && data.sourceProvider === "GOOGLE_STREET_VIEW" ? "CABINET" : undefined),
+            replacesInitialPhotoId: data.replacesInitialPhotoId,
+            replacedByInitialPhotoId: data.replacedByInitialPhotoId,
             previewUrl: rawUrl,
             lat: data.lat ?? data.gpsLat ?? null,
             lng: data.lng ?? data.gpsLng ?? null,
@@ -1110,6 +1168,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
             projectId,
             createdAt: data.createdAt,
             comentario: data.comentario,
+            reportContextObservationRef: data.reportContextObservationRef,
+            institutionalReviewSealId: data.institutionalReviewSealId,
             deleted: data.deleted === true,
             evidenceId: data.evidenceId || normalizedBaseEvidence.fields.evidenceId || null,
             traceabilityId: data.traceabilityId || normalizedBaseEvidence.fields.traceabilityId,
@@ -1119,7 +1179,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
             contextualizedBy: data.contextualizedBy || null,
             isContextualized: data.isContextualized || false,
             evidenceRelationship: data.evidenceRelationship || null,
-            territorialRef: data.territorialRef || null,
+            territorialRef: normalizeTerritorialRef(data.territorialRef) || null,
             evidenceType: data.evidenceType || "ANALYST_PHOTO",
             streetViewCategory: data.streetViewCategory || null,
             streetViewSource: data.streetViewSource || null,
@@ -1198,7 +1258,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         geographyId: canonicalGeography?.geographyId ?? projectData.geographyId ?? null,
         canonicalGeography,
       });
-      const hypothesisGate = canProceedWithInstitutionalAnalysis({ canonicalHypothesis });
+      let analysisObjective:AnalysisObjective|null=null;
+      let analysisObjectiveStatus:"LOADED"|"UNAVAILABLE"="LOADED";
+      try{analysisObjective=await readAnalysisObjective(projectId);}catch{analysisObjectiveStatus="UNAVAILABLE";}
+      const hypothesisGate = canProceedWithInstitutionalAnalysis({id:projectId,canonicalHypothesis,analysisObjective,analysisObjectiveStatus});
       const docsColRef = collection(firestore, "projects", projectId, "documents");
       const docsSnap = await getDocs(query(docsColRef, orderBy("createdAt", "asc")));
       const projectDocs: ProjectDocument[] = docsSnap.docs
@@ -1237,31 +1300,42 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         console.warn("[ProjectContext] Canonical finding refs unavailable; retaining stored refs:", findingsError);
       }
 
+      let denueContextStatus:Project['denueContextStatus'];
+      if(projectData.denueContextRef){
+        try{const context=await loadPerfiladorDenueContext(projectId);projectData.denuePois=context.pois;denueContextStatus=context.stale?'STALE':'CURRENT';}
+        catch{projectData.denuePois=[];denueContextStatus='UNAVAILABLE';console.warn('DENUE_CONTEXT_NOT_HYDRATED');}
+      }
       const loadedProject = {
         id: projectId,
         nombre: projectData.name,
         geometryType: projectData.geometryType,
         descripcion: projectData.descripcion || "",
         ...projectData,
+        denueContextStatus,
         approvedFindingRefs: effectiveApprovedFindingRefs,
         canonicalGeography,
         geographyId: canonicalGeography?.geographyId ?? projectData.geographyId ?? null,
         geographyValidationStatus: canonicalGeography?.validationStatus ?? projectData.geographyValidationStatus ?? "INVALID",
         canonicalHypothesis,
+        analysisObjective,
+        analysisObjectiveStatus,
         hypothesisRequirementSatisfied: hypothesisGate.hypothesisRequirementSatisfied,
         denueAnalyticalRelations: denueAnalyticalWorkflow.relations,
         denueAnalyticalReviewLedger: denueAnalyticalWorkflow.reviewLedgers,
       };
-      setProject({
-        ...loadedProject,
-        reportReadyAssessment: assessReportReadiness({
-          ...loadedProject,
-          album: governedAlbumPhotos,
-          documents: projectDocs,
-        }),
+      if(!isCurrentLoad())return;
+      setIsReadOnly(!canModify);
+      initialPhotoTarget.current={project:loadedProject as Project,actorId:String(user?.id??""),canWrite:canModify};
+      setProject(current=>{
+        const resolved=current?.id===projectId&&current.analysisObjective&&current.analysisObjective.version>(loadedProject.analysisObjective?.version??0)
+          ?{...loadedProject,analysisObjective:current.analysisObjective,analysisObjectiveStatus:current.analysisObjectiveStatus??'LOADED' as const}:loadedProject;
+        return {...resolved,hypothesisRequirementSatisfied:canProceedWithInstitutionalAnalysis(resolved).allowed,
+          reportReadyAssessment:assessReportReadiness({...resolved,album:governedAlbumPhotos,documents:projectDocs})};
       });
-      setAlbum(governedAlbumPhotos);
-      setSelectedIds(governedAlbumPhotos.filter((photo) => !isAdditionalPhotoEvidence(photo)).map((photo) => photo.id));
+      const draftScope=actorId+"/"+projectId,baseline=persistedPhotoContexts.current.scope===draftScope?persistedPhotoContexts.current.values:new Map<string,string>();
+      setAlbum(previous=>preservePhotoContextDrafts(previous,governedAlbumPhotos,baseline));
+      persistedPhotoContexts.current={scope:draftScope,values:new Map(governedAlbumPhotos.map(p=>[p.id,photoReviewContext(p)]))};
+      setSelectedIds(governedAlbumPhotos.filter((photo) => !photo.replacedByInitialPhotoId && !isAdditionalPhotoEvidence(photo)).map((photo) => photo.id));
       setDocuments(projectDocs);
 
       if (projectData.iaAnalysis) {
@@ -1274,46 +1348,57 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         setAnalysisResultState(null);
       }
     } catch (err: any) {
+      if(!isCurrentLoad())return;
       console.error("Error cargando proyecto:", err);
       alert("Error al abrir expediente: " + err.message);
       setProject(null);
       setAlbum([]);
+      throw err;
     }
   }, [user]);
 
+  const applyAnalysisObjective=useCallback((projectId:string,objective:AnalysisObjective|null,status:"LOADED"|"UNAVAILABLE"="LOADED")=>{
+    setProject(current=>{if(current?.id!==projectId||(objective&&current.analysisObjective&&current.analysisObjective.version>objective.version))return current;const updated={...current,analysisObjective:objective,analysisObjectiveStatus:status};
+      return {...updated,hypothesisRequirementSatisfied:canProceedWithInstitutionalAnalysis(updated).allowed};});
+  },[]);
+
   const reloadDenueAnalyticalWorkflow = useCallback(async () => {
     if (!project?.id) return;
-    const workflow = await loadDenueAnalyticalWorkflow(project.id);
-    setProject((current) => current ? {
+    const scope=project.id,[workflow,context]=await Promise.allSettled([loadDenueAnalyticalWorkflow(scope),loadPerfiladorDenueContext(scope)]);
+    if(context.status!=='fulfilled')throw Error('No se pudo cargar el contexto DENUE completo. Vuelve a abrir el expediente.');
+    setProject((current) => current?.id===scope ? {
       ...current,
-      denueAnalyticalRelations: workflow.relations,
-      denueAnalyticalReviewLedger: workflow.reviewLedgers,
+      denuePois:context.value.pois,denueContextRef:context.value.contextRef||undefined,denueContextStatus:context.value.stale?'STALE':'CURRENT',
+      ...(workflow.status==='fulfilled'?{denueAnalyticalRelations:workflow.value.relations,denueAnalyticalReviewLedger:workflow.value.reviewLedgers}:{}),
     } : current);
   }, [project?.id]);
 
   const addPhotoToAlbum = useCallback(
     (photo: Omit<AlbumPhoto, "id">, id?: string) => {
-      if (
-        photo.lat == null ||
-        photo.lng == null ||
-        Number.isNaN(photo.lat) ||
-        Number.isNaN(photo.lng)
-      ) {
+      const unlocatedAdditionalPhoto = photo.geometryRole === "NONE" && photo.lat === null && photo.lng === null;
+      if (!unlocatedAdditionalPhoto && (photo.lat == null || photo.lng == null || !Number.isFinite(photo.lat) || !Number.isFinite(photo.lng))) {
         console.warn(
           "[ProjectContext] Intento de agregar foto sin coordenadas; se descarta."
         );
         return;
       }
-      setAlbum((prev) => [...prev, { ...photo, id: id ?? generateId() }]);
+      const photoId=id??generateId();
+      setAlbum(prev=>prev.some(item=>item.id===photoId)?prev:[...prev,{...photo,id:photoId}]);
     },
     []
   );
 
   const uploadAndAddPhoto = useCallback(async (
     file: File,
-    lat: number,
-    lng: number,
+    lat: number | null,
+    lng: number | null,
     metadata?: {
+      initialProjectId?: string;
+      initialCaptureId?: string;
+      initialEvidenceOrigin?: "FIELD" | "CABINET";
+      imageInputMethod?: ExpedienteImageInput;
+      replacesInitialPhotoId?: string;
+      addAfterTerritorialOrder?: number;
       gpsAccuracy?: number | null;
       gpsTimestamp?: number | null;
       gpsSource?: string;
@@ -1347,18 +1432,102 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       evidenceType?: string;
     }
   ) => {
-    if (isReadOnly) throw new Error("Expediente en modo lectura (Auditoría).");
-    if (!project) throw new Error("No hay un proyecto activo para subir la foto.");
+    const target=metadata?.initialProjectId?initialPhotoTarget.current:null;
+    if(metadata?.initialProjectId&&(!target||target.project.id!==metadata.initialProjectId||target.actorId!==String(user?.id??"")||!target.canWrite))throw new Error("No se ha recuperado el expediente para guardar sus fotografías.");
+    if(!metadata?.initialProjectId&&isReadOnly)throw new Error("Expediente en modo lectura (Auditoría).");
+    const photoProject=target?.project??project;
+    if(!photoProject)throw new Error("No hay un proyecto activo para subir la foto.");
+    const noCoordinates = lat === null && lng === null && metadata?.initialProjectId && metadata.geometryRole === "NONE" && !metadata.territorialRef;
+    if (!noCoordinates && (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180)) throw new Error("La fotografía requiere una ubicación válida.");
+    if(metadata?.initialCaptureId&&!/^[a-f0-9-]{36}$/i.test(metadata.initialCaptureId))throw new Error("Identificador de captura inválido.");
+    const initialId=metadata?.initialCaptureId;
+    const uploadActorId=String(user?.id??"");
+    const replacementId=metadata?.replacesInitialPhotoId;
+    const addingNode = metadata?.addAfterTerritorialOrder !== undefined;
+    if (addingNode && (!initialId || replacementId || !photoProject.canonicalGeography || lat === null || lng === null)) throw Error("Adición territorial inválida.");
+    const insertion = addingNode ? insertExpedienteNode(photoProject.id, photoProject.canonicalGeography!, metadata!.addAfterTerritorialOrder!, { lat: lat!, lng: lng! }, initialId!) : null;
+    if(replacementId&&(!initialId||!/^[-_a-zA-Z0-9]{1,150}$/.test(replacementId)||replacementId===initialId||(metadata?.initialEvidenceOrigin!=="FIELD" && !(metadata?.imageInputMethod === "FILE" && metadata?.initialEvidenceOrigin === "CABINET"))))throw Error("Reemplazo inválido.");
+    const initialHash=initialId?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer()))).map(b=>b.toString(16).padStart(2,"0")).join(""):null;
+    if (replacementId) {
+      // Renew the project grant even if the mobile browser suspended the auth refresh timer.
+      const access = await prepareInstitutionalProjectRead(photoProject.id);
+      if (!access.allowed) throw Error("No se pudo renovar el acceso al expediente. Verifica tu sesión y reintenta.");
+      if (visibleEvidenceTarget.current.actorId !== uploadActorId) throw Error("La sesión cambió. La fotografía sigue pendiente.");
+    }
+    if(initialId){
+      const captureRef = doc(getDb(), "projects", photoProject.id, "photos", initialId);
+      const saved = await getDoc(captureRef).catch(async error => {
+        if (!replacementId || error?.code !== "permission-denied") throw error;
+        await connectInstitutionalFirebase();
+        if (visibleEvidenceTarget.current.actorId !== uploadActorId) throw Error("La sesión cambió. La fotografía sigue pendiente.");
+        return getDoc(captureRef);
+      });
+      if(saved.exists()){
+        if((saved.data().initialCaptureSha256!==initialHash || saved.data().replacesInitialPhotoId!==replacementId))throw new Error("La captura guardada no coincide con el archivo pendiente.");
+        if ((replacementId || addingNode) && visibleEvidenceTarget.current.projectId === photoProject.id && visibleEvidenceTarget.current.actorId === uploadActorId) await loadProject(photoProject.id);
+        return;
+      }
+    }
+
+    const insertionBaseline = insertion ? await getDoc(doc(getDb(), "projects", photoProject.id)) : null;
+    const insertionPhotos = insertion ? await getDocs(collection(getDb(), "projects", photoProject.id, "photos")) : null;
 
     // 1. Comprimir imagen
-    const compressedFile = await imageCompression(file, COMPRESSION_OPTIONS);
+    const compressedFile = await imageCompression(file, { ...COMPRESSION_OPTIONS, preserveExif: file.type === "image/jpeg" });
 
+    if(visibleEvidenceTarget.current.actorId!==uploadActorId)throw new Error("La sesión cambió; la fotografía permanece pendiente.");
     // 2. Subir a Firebase Storage
     const storage = getStorage();
-    const photoId = generateId();
-    const storageRef = ref(storage, `projects/${project.id}/${photoId}.jpg`);
-    const snapshot = await uploadBytes(storageRef, compressedFile);
-    const downloadURL = await getDownloadURL(snapshot.ref);
+    const photoId = initialId || generateId();
+    let storageRef = ref(storage, `projects/${photoProject.id}/${photoId}.jpg`);
+    const uploadMetadata = {
+      contentType: "image/jpeg",
+      ...(initialHash ? { customMetadata: { initialCaptureSha256: initialHash } } : {}),
+    };
+    let reusedInitialPhoto = false;
+    const upload = async () => {
+      try {
+        await uploadBytes(storageRef, compressedFile, uploadMetadata);
+      } catch (error) {
+      if (isStorageBillingDisabled(error)) throw storageBillingError();
+      if (!initialHash) throw error;
+      const existing = await getMetadata(storageRef).catch(metadataError => {
+        if (isStorageBillingDisabled(metadataError)) throw storageBillingError();
+        return null;
+      });
+      if (!existing) throw error;
+      if (existing.customMetadata?.initialCaptureSha256 === initialHash && existing.contentType === "image/jpeg") {
+        reusedInitialPhoto = true;
+      } else if (!existing.customMetadata?.initialCaptureSha256) {
+        // An interrupted upload from an older release has no original hash.
+        // Preserve its bytes and retry at a deterministic, verifiable location.
+        storageRef = ref(storage, `projects/${photoProject.id}/${photoId}-${initialHash}.jpg`);
+        try {
+          await uploadBytes(storageRef, compressedFile, uploadMetadata);
+        } catch (retryError) {
+          if (isStorageBillingDisabled(retryError)) throw storageBillingError();
+          const retry = await getMetadata(storageRef).catch(metadataError => {
+            if (isStorageBillingDisabled(metadataError)) throw storageBillingError();
+            return null;
+          });
+          if (retry?.customMetadata?.initialCaptureSha256 !== initialHash || retry.contentType !== "image/jpeg") throw retryError;
+          reusedInitialPhoto = true;
+        }
+      } else throw error;
+      }
+    };
+    try {
+      await upload();
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "storage/unauthorized") throw error;
+      await connectInstitutionalFirebase();
+      if (visibleEvidenceTarget.current.actorId !== uploadActorId) throw Error("La sesión cambió. La fotografía sigue pendiente.");
+      await upload();
+    }
+    const downloadURL = await getDownloadURL(storageRef).catch(error => {
+      if (isStorageBillingDisabled(error)) throw storageBillingError();
+      throw error;
+    });
 
     const defaultTipo = metadata?.tipo || "LEGACY_UNCLASSIFIED";
 
@@ -1376,9 +1545,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       id: photoId,
       evidenceId: photoId,
       sourceEvidenceId: photoId,
-      expedienteId: project.id,
-      geographyId: project.canonicalGeography?.geographyId ?? null,
-      geographyType: project.canonicalGeography?.type ?? null,
+      expedienteId: photoProject.id,
+      geographyId: photoProject.canonicalGeography?.geographyId ?? null,
+      geographyType: photoProject.canonicalGeography?.type ?? null,
       lat,
       lng,
       legacy: false,
@@ -1386,14 +1555,18 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
     // 3. Guardar metadatos en Firestore. Si falla, retirar el binario para no dejar un éxito parcial.
     const firestore = getDb();
-    const photosColRef = collection(firestore, "projects", project.id, "photos");
+    const photosColRef = collection(firestore, "projects", photoProject.id, "photos");
     const photoDocData = {
+        ...(initialId?{initialCaptureId:initialId,initialCaptureSha256:initialHash}:{}),
+        ...(metadata?.initialEvidenceOrigin ? {initialEvidenceOrigin:metadata.initialEvidenceOrigin} : {}),
+        ...(metadata?.imageInputMethod ? {imageInputMethod:metadata.imageInputMethod} : {}),
+        ...(replacementId ? {replacesInitialPhotoId:replacementId} : {}),
         url: downloadURL,
-        storagePath: snapshot.ref.fullPath,
+        storagePath: storageRef.fullPath,
         lat,
         lng,
-        projectId: project.id,
-        expedienteId: project.id,
+        projectId: photoProject.id,
+        expedienteId: photoProject.id,
         evidenceId: normalizedBaseEvidence.fields.evidenceId,
         sourceEvidenceId: normalizedBaseEvidence.fields.sourceEvidenceId,
         traceabilityId: normalizedBaseEvidence.fields.traceabilityId,
@@ -1404,7 +1577,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         createdAt: Date.now(),
         geometryRole: metadata?.geometryRole || geographicEvidenceRole({ tipo: resolvedTipo, territorialRef: metadata?.territorialRef }),
         tipo: resolvedTipo,
-        fuente: isStreetView ? "Google Street View" : ((metadata as any)?.fuente || "Inspección de Campo"),
+        fuente: isStreetView ? "Google Street View" : (metadata?.imageInputMethod === "FILE" ? "Archivo aportado por el usuario" : ((metadata as any)?.fuente || "Inspección de Campo")),
         evidenceType: isStreetView ? "VIRTUAL_STREET_VIEW" : (metadata?.geometryRole === "NONE" ? "ADDITIONAL_PHOTO" : metadata?.evidenceType || "ANALYST_PHOTO"),
         comentario: metadata?.comentario || "",
         isGeometry: Boolean(metadata?.territorialRef) && metadata?.geometryRole !== "NONE",
@@ -1419,8 +1592,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         gpsLng: metadata?.gpsLng ?? null,
         diagnosticLogs: metadata?.diagnosticLogs ?? "Carga estándar",
         validado: metadata?.validado ?? false,
-        geographyId: project.canonicalGeography?.geographyId ?? null,
-        geographyType: project.canonicalGeography?.type ?? null,
+        geographyId: photoProject.canonicalGeography?.geographyId ?? null,
+        geographyType: photoProject.canonicalGeography?.type ?? null,
         humanValidationStatus: (metadata as any)?.humanValidationStatus || (isStreetView ? "PENDING_REVIEW" : "UNREVIEWED"),
         validationSource: metadata?.validationSource || (isStreetView ? "CANONICAL_FIELD" : "ABSENT"),
         evidenceOrigin: metadata?.evidenceOrigin ?? null,
@@ -1443,15 +1616,81 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
           isStreetView: true
         } : {})
     };
-    const photoDocRef = await persistPhotoMetadataWithStorageRollback({
-      persistMetadata: () => addDoc(photosColRef, sanitizeFirestorePayload(photoDocData)),
-      cleanupStorage: () => deleteObject(snapshot.ref),
+    const photoDocRef = await persistPhotoMetadataWithStorageRollback<{id:string;alreadySaved?:boolean}>({
+      persistMetadata: () => initialId ? runTransaction(firestore,async transaction=>{
+        const photoRef=doc(photosColRef,initialId),saved=await transaction.get(photoRef);
+        if(saved.exists()){
+          if((saved.data().initialCaptureSha256!==initialHash || saved.data().replacesInitialPhotoId!==replacementId))throw new Error("La captura guardada no coincide con el archivo pendiente.");
+          return {id:initialId,alreadySaved:true};
+        }
+        if(replacementId){
+          const originalRef=doc(photosColRef,replacementId);
+          const projectRef = doc(firestore, "projects", photoProject.id);
+          const projectSnapshot = await transaction.get(projectRef);
+          const originalSnapshot=await transaction.get(originalRef);
+          const original=originalSnapshot.data();
+          if(!originalSnapshot.exists()||!original||original.deleted||original.lifecycleDeletionPending||original.replacedByInitialPhotoId||(!original.territorialRef && !original.isIndependentPoi && !original.initialEvidenceOrigin))throw Error("La imagen ya no está disponible para reemplazar.");
+          const geographyId = projectSnapshot.data()?.canonicalGeography?.geographyId;
+          if (!geographyId || geographyId !== photoProject.canonicalGeography?.geographyId ||
+              (original.geographyId != null && original.geographyId !== geographyId)) {
+            throw Error("La geografía cambió. Abre de nuevo el expediente.");
+          }
+          const rawGeography = projectSnapshot.data()?.canonicalGeography;
+          const geography = deserializeCanonicalGeographyFromFirestore(rawGeography);
+          const ref = spatialCorridorReferenceMapper(rawGeography)(original.territorialRef);
+          const originalPoint = replacementImagePoint({ ...original, territorialRef: ref }, geography);
+          const captureLat = metadata?.imageInputMethod === "CAMERA" ? metadata.gpsLat : lat;
+          const captureLng = metadata?.imageInputMethod === "CAMERA" ? metadata.gpsLng : lng;
+          if (!originalPoint || typeof captureLat !== "number" || typeof captureLng !== "number" || lat !== captureLat || lng !== captureLng ||
+              !validExpedienteReplacement(originalPoint, captureLat, captureLng, metadata ?? {}, true)) {
+            throw Error("El archivo debe conservar las coordenadas del punto seleccionado. La cámara requiere coordenadas GPS válidas.");
+          }
+          if (ref && geography && !original.isIndependentPoi) {
+            const updated = replaceExpedienteNode(photoProject.id, geography, ref, { lat, lng });
+            if (lat !== originalPoint.lat || lng !== originalPoint.lng) {
+              transaction.update(projectRef, { canonicalGeography: serializeCanonicalGeographyForFirestore(updated) });
+            }
+          }
+          transaction.update(originalRef,{replacedByInitialPhotoId:initialId,replacedAt:Date.now(),replacedByActorId:uploadActorId});
+          transaction.set(photoRef,sanitizeFirestorePayload({...photoDocData,territorialRef:original.territorialRef??null,geometryRole:original.geometryRole??"NONE",isGeometry:original.isGeometry===true,isIndependentPoi:original.isIndependentPoi===true}));
+        }else if (insertion) {
+          const projectRef = doc(firestore, "projects", photoProject.id);
+          const current = await transaction.get(projectRef);
+          const stored = deserializeCanonicalGeographyFromFirestore(current.data()?.canonicalGeography);
+          if (current.data()?.photoCount !== insertionBaseline?.data()?.photoCount || !stored || JSON.stringify(stored.geometry) !== JSON.stringify(photoProject.canonicalGeography?.geometry) || stored.updatedAt !== photoProject.canonicalGeography?.updatedAt) throw Error("La geografía cambió. Abre de nuevo el expediente.");
+          const references = insertionPhotos!.docs.filter(photo => photo.data().territorialRef);
+          const snapshots = await Promise.all(references.map(photo => transaction.get(photo.ref)));
+          const normalizeRef = spatialCorridorReferenceMapper(current.data()?.canonicalGeography);
+          snapshots.forEach(snapshot => {
+            const data = snapshot.data();
+            if (snapshot.exists() && data?.territorialRef) transaction.update(snapshot.ref, { territorialRef: insertion.shiftRef(normalizeRef(data.territorialRef)!) });
+          });
+          transaction.set(photoRef, sanitizeFirestorePayload({ ...photoDocData, territorialRef: insertion.addedRef, isGeometry: true, geometryRole: insertion.addedRef.role }));
+          transaction.update(projectRef, { canonicalGeography: serializeCanonicalGeographyForFirestore(insertion.geography) });
+        }else{
+          transaction.set(photoRef,sanitizeFirestorePayload(photoDocData));
+        }
+        transaction.update(doc(firestore,"projects",photoProject.id),{photoCount:increment(1)});
+        return {id:initialId,alreadySaved:false};
+      }) : addDoc(photosColRef, sanitizeFirestorePayload(photoDocData)),
+      cleanupStorage: async () => {
+        if(initialId&&(await getDoc(doc(photosColRef,initialId))).exists())return;
+        if (!reusedInitialPhoto) await deleteObject(storageRef);
+      },
     });
     photoDocId = photoDocRef.id;
+    if (insertion || replacementId) {
+      if (visibleEvidenceTarget.current.projectId === photoProject.id && visibleEvidenceTarget.current.actorId === uploadActorId) await loadProject(photoProject.id);
+      return;
+    }
+    if ("alreadySaved" in photoDocRef && photoDocRef.alreadySaved) {
+      if ((replacementId || addingNode) && visibleEvidenceTarget.current.projectId === photoProject.id && visibleEvidenceTarget.current.actorId === uploadActorId) await loadProject(photoProject.id);
+      return;
+    }
 
-    // 4. El contador es derivado: su fallo no invalida la evidencia ya persistida.
-    try {
-      const projectDocRef = doc(firestore, "projects", project.id);
+    // Initial captures commit their counter in the same transaction to keep retries idempotent.
+    if(!initialId)try {
+      const projectDocRef = doc(firestore, "projects", photoProject.id);
       await updateDoc(projectDocRef, {
         photoCount: increment(1)
       });
@@ -1459,16 +1698,20 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       console.warn("[ProjectContext] La foto quedó persistida, pero no se pudo actualizar photoCount:", err);
     }
 
+    if(visibleEvidenceTarget.current.projectId!==photoProject.id||visibleEvidenceTarget.current.actorId!==uploadActorId)return;
     // 5. Actualizar estado local para reflejar en UI
     addPhotoToAlbum({
       previewUrl: downloadURL,
+      initialEvidenceOrigin:metadata?.initialEvidenceOrigin,
+      imageInputMethod:metadata?.imageInputMethod,
+      replacesInitialPhotoId:replacementId,
       lat,
       lng,
       geometryRole: photoDocData.geometryRole,
       isGeometry: photoDocData.isGeometry,
-      projectId: project.id,
+      projectId: photoProject.id,
       tipo: resolvedTipo,
-      fuente: isStreetView ? "Google Street View" : ((metadata as any)?.fuente || "Inspección de Campo"),
+      fuente: isStreetView ? "Google Street View" : (metadata?.imageInputMethod === "FILE" ? "Archivo aportado por el usuario" : ((metadata as any)?.fuente || "Inspección de Campo")),
       evidenceType: isStreetView ? "VIRTUAL_STREET_VIEW" : (metadata?.geometryRole === "NONE" ? "ADDITIONAL_PHOTO" : metadata?.evidenceType || "ANALYST_PHOTO"),
       comentario: metadata?.comentario || "",
       isIndependentPoi: metadata?.isIndependentPoi || false,
@@ -1491,8 +1734,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       gpsLng: metadata?.gpsLng ?? null,
       diagnosticLogs: metadata?.diagnosticLogs ?? "Carga estándar",
       validado: metadata?.validado ?? false,
-      geographyId: project.canonicalGeography?.geographyId ?? null,
-      geographyType: project.canonicalGeography?.type ?? null,
+      geographyId: photoProject.canonicalGeography?.geographyId ?? null,
+      geographyType: photoProject.canonicalGeography?.type ?? null,
       humanValidationStatus: metadata?.humanValidationStatus || (isStreetView ? "PENDING_REVIEW" : "UNREVIEWED"),
       validationSource: metadata?.validationSource || (isStreetView ? "CANONICAL_FIELD" : "ABSENT"),
       evidenceOrigin: metadata?.evidenceOrigin ?? null,
@@ -1522,7 +1765,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       return [...prev, photoDocId];
     });
 
-  }, [project, addPhotoToAlbum, isReadOnly, setSelectedIds]);
+  }, [project, user, addPhotoToAlbum, isReadOnly, setSelectedIds, loadProject]);
 
   const createGeographicEntity = useCallback(
     async (params: {
@@ -1533,11 +1776,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       comentario?: string;
       isIndependentPoi?: boolean;
       isVertex?: boolean;
+      sourceOperationId?:string;
     }) => {
       if (isReadOnly) throw new Error("Expediente en modo lectura (Auditoría).");
       if (!project) throw new Error("No hay un proyecto activo para crear el punto geográfico.");
 
-      const entityId = `geo_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      if(params.sourceOperationId&&!/^[a-f0-9-]{36}$/i.test(params.sourceOperationId))throw new Error("Identificador de punto inválido.");
+      const entityId=params.sourceOperationId||`geo_${Date.now()}_${Math.random().toString(36).substring(2,7)}`;
       const comment = params.comentario || params.name || (params.isIndependentPoi ? "POI creado desde mapa." : "Vértice de trazado.");
       const resolvedTipo = params.isIndependentPoi ? "POI" : (project.geometryType === "lineal" ? "Corredor" : "Polígono");
 
@@ -1583,11 +1828,21 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     [isReadOnly, project, addPhotoToAlbum]
   );
 
-  const uploadDocument = useCallback(async (file: File, context: string) => {
+  const uploadDocument = useCallback(async (file: File, context: string, options?:{captureId:string; deferAnalysis?:boolean;omitLocation?:boolean;location?:EvidenceReferenceLocation}) => {
     if (isReadOnly) throw new Error("Expediente en modo lectura (Auditoría).");
     if (!project) throw new Error("No hay un proyecto activo para subir el anexo.");
+    if (!file.size || file.size > 50 * 1024 * 1024) throw Error("Selecciona un archivo de hasta 50 MB con contenido.");
+    context=additionalEvidenceContext(context);
+    const referenceLocation=options?.location?validateEvidenceReferenceLocation(options.location):null;
+    if(options?.omitLocation&&referenceLocation)throw Error("Selecciona una referencia o continúa sin coordenadas.");
+    const uploadActorId=String(user?.id??"");
+    const access = await prepareInstitutionalProjectRead(project.id);
+    if (!access.allowed) throw Error("No se pudo renovar el acceso al expediente. Verifica tu sesión y reintenta.");
+    if (getAuthInstance().currentUser?.uid !== `user:${uploadActorId}`) await connectInstitutionalFirebase();
+    if (visibleEvidenceTarget.current.actorId !== uploadActorId) throw Error("La sesión cambió; la carga permanece pendiente.");
     const storage = getStorage();
-    const docId = generateId();
+    const docId = options?.captureId||generateId();
+    if(options?.captureId&&!/^[a-f0-9-]{36}$/i.test(options.captureId))throw new Error("Identificador de anexo inválido.");
     let forensicIntegrity;
     try {
       const rawBytes = await file.arrayBuffer();
@@ -1603,22 +1858,60 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         fileName: file.name,
       });
     }
-    const storageRef = ref(storage, `projects/${project.id}/documents/${docId}_${file.name}`);
-    const snapshot = await uploadBytes(storageRef, file);
-    const downloadURL = await getDownloadURL(snapshot.ref);
+    if(options?.captureId){
+      if(!forensicIntegrity.rawSha256)throw new Error("No se pudo verificar el archivo pendiente.");
+      const target = doc(getDb(), "projects", project.id, "documents", docId);
+      const saved = await getDoc(target).catch(async error => {
+        if (error?.code !== "permission-denied") throw error;
+        await connectInstitutionalFirebase();
+        if (visibleEvidenceTarget.current.actorId !== uploadActorId) throw Error("La sesión cambió; la carga permanece pendiente.");
+        return getDoc(target);
+      });
+      if(saved.exists()){
+        const data=saved.data();
+        if(data.multimodalEvidence?.forensicIntegrity?.rawSha256!==forensicIntegrity.rawSha256||data.name!==file.name||data.context!==context)throw new Error("El anexo guardado no coincide con la carga pendiente.");
+        if(options?.omitLocation!==undefined&&data.locationOmitted!==options.omitLocation)throw Error("La elección de ubicación del anexo guardado no coincide con la carga pendiente.");
+        if(referenceLocation&&!sameEvidenceReferenceLocation(data.referenceLocation,referenceLocation))throw Error("La ubicación del anexo guardado no coincide con la carga pendiente.");
+        const document={id:docId,...data} as ProjectDocument;
+        if(visibleEvidenceTarget.current.projectId===project.id&&visibleEvidenceTarget.current.actorId===uploadActorId){
+          setDocuments(prev=>prev.some(item=>item.id===docId)?prev:[...prev,document]);
+          if(isImageEvidenceMimeType(file.type))setAlbum(prev=>mergeAdditionalPhotoEvidence(prev,[document],{projectId:project.id,geographyId:project.canonicalGeography?.geographyId??null,geographyType:project.canonicalGeography?.type??null}) as AlbumPhoto[]);
+        }
+        return;
+      }
+    }
+    if(visibleEvidenceTarget.current.actorId!==uploadActorId)throw new Error("La sesión cambió; la carga permanece pendiente.");
+    const storageRef = ref(storage, `projects/${project.id}/documents/${docId}_${file.name.replace(/[\\/]/g, "_")}`);
+    const contentType = ["image/jpeg", "image/png"].includes(file.type) ? file.type : "application/octet-stream";
+    const storageMetadata = {
+      contentType,
+      ...(contentType === "application/octet-stream" ? { contentDisposition: "attachment" } : {}),
+      customMetadata: { sha256: forensicIntegrity.rawSha256 ?? "" },
+    };
+    await uploadBytes(storageRef, file, storageMetadata).catch(async error => {
+      if (isStorageBillingDisabled(error)) throw storageBillingError();
+      if (!options?.captureId || error?.code !== "storage/unauthorized" || !forensicIntegrity.rawSha256) throw error;
+      const stored = await getMetadata(storageRef).catch(() => null);
+      if (stored?.customMetadata?.sha256 !== forensicIntegrity.rawSha256 || stored?.size !== file.size) throw error;
+    });
+    const downloadURL = await getDownloadURL(storageRef);
 
     const firestore = getDb();
     const docsColRef = collection(firestore, "projects", project.id, "documents");
-    const storagePath = snapshot.ref.fullPath;
+    const storagePath = storageRef.fullPath;
     const isAdditionalPhoto = isImageEvidenceMimeType(file.type);
     let additionalCoordinates: { lat: number; lng: number } | null = null;
+    let additionalExifCoordinates: { lat: number; lng: number } | null = null;
     if (isAdditionalPhoto) {
       try {
         const exifr = await import("exifr");
         const gps = await exifr.gps(file);
         additionalCoordinates = geographicEvidenceCoordinates({ latitude: gps?.latitude, longitude: gps?.longitude });
+        additionalExifCoordinates=additionalCoordinates;
       } catch { /* No EXIF is a valid absence, never use device/project coordinates. */ }
     }
+    if(isAdditionalPhoto&&referenceLocation)additionalCoordinates={lat:referenceLocation.lat,lng:referenceLocation.lng};
+    if(isAdditionalPhoto&&options?.omitLocation)additionalCoordinates=null;
     const normalizedAdditionalPhoto = isAdditionalPhoto
       ? normalizeInstitutionalBaseEvidence({
           id: docId,
@@ -1637,6 +1930,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       url: downloadURL,
       type: file.type || "unknown",
       context,
+      contextualizedAt:Date.now(),
+      contextualizedBy:uploadActorId,
+      ...(referenceLocation?{referenceLocation}:{}),
+      ...(options?.omitLocation===undefined?{}:{locationOmitted:options.omitLocation}),
       createdAt: Date.now(),
       storagePath,
       ...(isAdditionalPhoto && normalizedAdditionalPhoto ? {
@@ -1656,7 +1953,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         coordinates: additionalCoordinates,
         lat: additionalCoordinates?.lat ?? null,
         lng: additionalCoordinates?.lng ?? null,
-        gpsSource: additionalCoordinates ? "EXIF_GPS" : "SIN_GEOLOCALIZACION",
+        gpsSource:options?.omitLocation?"UBICACION_NO_INCORPORADA":referenceLocation?.source??(additionalCoordinates ? "EXIF_GPS" : "SIN_GEOLOCALIZACION"),
+        exifLat:options?.omitLocation?null:additionalExifCoordinates?.lat??null,
+        exifLng:options?.omitLocation?null:additionalExifCoordinates?.lng??null,
+        originalExifCoordinates:additionalExifCoordinates,
       } : {}),
       multimodalEvidence: createStoredRawMultimodalEvidence({
         evidenceId: docId,
@@ -1674,12 +1974,19 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         forensicIntegrity,
       })
     };
-    const docRef = await persistPhotoMetadataWithStorageRollback({
-      persistMetadata: () => addDoc(docsColRef, docData),
-      cleanupStorage: () => deleteObject(snapshot.ref),
+    const docRef = await persistPhotoMetadataWithStorageRollback<{id:string}>({
+      persistMetadata:()=>runTransaction(firestore,async transaction=>{
+        const target=doc(docsColRef,docId),saved=await transaction.get(target);
+        if(saved.exists()){
+          const data=saved.data();if(data.multimodalEvidence?.forensicIntegrity?.rawSha256!==forensicIntegrity.rawSha256||data.name!==file.name||data.context!==context || (options?.omitLocation!==undefined&&data.locationOmitted!==options.omitLocation) || (referenceLocation && !sameEvidenceReferenceLocation(data.referenceLocation,referenceLocation)))throw new Error("El anexo guardado no coincide con la carga pendiente.");
+        }else transaction.set(target,sanitizeFirestorePayload(docData));
+        return {id:docId};
+      }),
+      cleanupStorage:async()=>{if(options?.captureId&&(await getDoc(doc(docsColRef,docId))).exists())return;await deleteObject(storageRef);},
     });
     const persistedDocument = { id: docRef.id, ...docData } as ProjectDocument;
-    setDocuments(prev => [...prev, persistedDocument]);
+    if(visibleEvidenceTarget.current.projectId!==project.id||visibleEvidenceTarget.current.actorId!==uploadActorId)return;
+    setDocuments(prev => prev.some(item=>item.id===persistedDocument.id)?prev:[...prev, persistedDocument]);
     if (isAdditionalPhoto) {
       setAlbum((prev) => mergeAdditionalPhotoEvidence(prev, [persistedDocument], {
         projectId: project.id,
@@ -1687,7 +1994,17 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         geographyType: project.canonicalGeography?.type ?? null,
       }) as AlbumPhoto[]);
     }
-  }, [project, isReadOnly]);
+    if (!options?.deferAnalysis && file.size <= 16 * 1024 * 1024 && context.trim() && context !== "PENDIENTE DE CONTEXTUALIZAR EN GABINETE") {
+      try {
+        const perfiladorAnalysis = await processPerfiladorAttachment(project.id, persistedDocument.id);
+        if (visibleEvidenceTarget.current.projectId === project.id && visibleEvidenceTarget.current.actorId === uploadActorId) {
+          setDocuments(prev => prev.map(item => item.id === persistedDocument.id ? { ...item, perfiladorAnalysis } : item));
+        }
+      } catch (error) {
+        console.warn("[ProjectContext] El anexo se guardó y queda pendiente de procesamiento.", error);
+      }
+    }
+  }, [project, isReadOnly, user]);
 
   const saveCustomDocument = useCallback(async (name: string, type: string, context: string, url = "") => {
     if (isReadOnly) throw new Error("Expediente en modo lectura (Auditoría).");
@@ -1722,6 +2039,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       const firestore = getDb();
       const photoToId = album.find((p) => p.id === id);
       if (!photoToId) return;
+      planExpedienteImageDeletion(project.id, project.canonicalGeography, photoToId);
 
       // Invocar el ImageDeletionGovernanceService para procesar la lógica transversal
       const { updatedAlbum, auditLog } = ImageDeletionGovernanceService.deleteImage(
@@ -1734,7 +2052,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
       if (photoToId.sourceDocumentId) await mutateInstitutionalLifecycle({ projectId: project.id, entityId: photoToId.sourceDocumentId, kind: "DOCUMENT", operation: "DELETE", operationId: `delete-document:${project.id}:${photoToId.sourceDocumentId}`, reason: "Eliminación institucional de evidencia adicional" });
       else if (photoToId.evidenceType === "GEOGRAPHIC_VECTOR") await deleteGeographicEntity(project.id, id);
-      else await mutateInstitutionalLifecycle({ projectId: project.id, entityId: id, kind: "PHOTO", operation: "DELETE", operationId: `delete-photo:${project.id}:${id}`, reason: "Eliminación institucional de imagen" });
+      else await mutateInstitutionalLifecycle({ projectId: project.id, entityId: id, kind: "PHOTO", operation: "SOFT_DELETE", operationId: `delete-photo:${project.id}:${id}`, reason: "Eliminación protegida de imagen conservando una geografía válida" });
+      if (photoToId.territorialRef) {
+        await loadProject(project.id);
+        return;
+      }
 
       // Actualizar estado reactivo
       setAlbum(prev => prev.filter(photo => photo.id !== id));
@@ -1744,7 +2066,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       console.error("[ProjectContext] Error al eliminar foto:", err);
       throw err;
     }
-  }, [project, isReadOnly, album, user, logAuditAction]);
+  }, [project, isReadOnly, album, user, logAuditAction, loadProject]);
 
   const removeAllPhotosFromAlbum = useCallback(async (projectId: string) => {
     if (isReadOnly || !project || project.id !== projectId) throw new Error("Eliminación de álbum fuera del expediente autorizado.");
@@ -1831,7 +2153,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const selectAllPhotos = useCallback(() => {
     setAlbum((prev) => {
-      setSelectedIds(prev.map((p) => p.id));
+      setSelectedIds(prev.filter(p => !p.replacedByInitialPhotoId).map((p) => p.id));
       return prev;
     });
   }, []);
@@ -1987,6 +2309,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       const projectRef = doc(firestore, "projects", project.id);
       const firestoreDetails = {
         ...details,
+        ...(details.iaAnalysis?{iaAnalysis:await encodeScinceAnalysisForStorage(details.iaAnalysis)}:{}),
         ...(Object.prototype.hasOwnProperty.call(details, "canonicalGeography")
           ? { canonicalGeography: serializeCanonicalGeographyForFirestore(details.canonicalGeography) }
           : {}),
@@ -2098,7 +2421,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     }
   }, [project, user, isReadOnly, logAuditAction, album, documents]);
 
-  const saveHumanHypothesis = useCallback(async (text: string): Promise<CanonicalProjectHypothesis> => {
+  const saveHumanHypothesis = useCallback(async (text: string, links?: Parameters<typeof reviseHumanHypothesis>[1]["links"]): Promise<CanonicalProjectHypothesis> => {
     if (!project || isReadOnly) throw new Error("No hay expediente activo o es de solo lectura.");
     const trimmedText = text.trim();
     if (!trimmedText) throw new Error("La hipótesis humana no puede estar vacía.");
@@ -2108,12 +2431,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     const existing = project.canonicalHypothesis || adaptLegacyProjectHypothesis(project);
     const geographyId = project.geographyId ?? project.canonicalGeography?.geographyId ?? existing?.geographyId ?? null;
     const canonicalHypothesis = existing
-      ? reviseHumanHypothesis(existing, { text: trimmedText, authorId })
+      ? reviseHumanHypothesis(existing, { text: trimmedText, authorId, links })
       : formulateHumanHypothesis({
           projectId: project.id,
           text: trimmedText,
           geographyId,
           authorId,
+          ...links,
         });
     const hypothesisGate = canProceedWithInstitutionalAnalysis({ canonicalHypothesis });
     const updates = {
@@ -2124,9 +2448,22 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
     const firestore = getDb();
     const projectRef = doc(firestore, "projects", project.id);
-    await updateDoc(projectRef, updates);
+    if (links) {
+      const permission = await prepareInstitutionalProjectRead(project.id);
+      if (!permission.allowed) throw Error("No se pudo renovar el acceso al expediente.");
+      await runTransaction(firestore, async transaction => {
+        const snapshot = await transaction.get(projectRef);
+        if (snapshot.data()?.canonicalHypothesis?.hypothesisId !== existing?.hypothesisId ||
+            snapshot.data()?.canonicalHypothesis?.version !== existing?.version) {
+          throw Error("La hipótesis cambió. Actualiza el expediente y vuelve a intentar.");
+        }
+        transaction.update(projectRef, updates);
+      });
+    } else {
+      await updateDoc(projectRef, updates);
+    }
     setProject((prev) => {
-      if (!prev) return prev;
+      if (!prev || prev.id !== project.id) return prev;
       const next = { ...prev, ...updates };
       return { ...next, reportReadyAssessment: assessReportReadiness({ ...next, album, documents }) };
     });
@@ -2397,6 +2734,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   }, [project, user, logAuditAction]);
 
+  const applyPhotoReviewResult=useCallback((photoId:string,record:any)=>{
+    if(!project||visibleEvidenceTarget.current.projectId!==project.id||visibleEvidenceTarget.current.actorId!==String(user?.id??'')||!record?.reviewTarget||record.projectId&&record.projectId!==project.id||record.expedienteId&&record.expedienteId!==project.id)return;
+    setAlbum(rows=>rows.map(photo=>photo.id===photoId?mergeConfirmedPhotoReview(photo,record):photo));
+    if(record.reviewTarget.source==='DOCUMENT_PHOTO')setDocuments(rows=>rows.map(document=>document.id===record.reviewTarget.id?{...document,...record}:document));
+  },[project,user?.id]);
+
   const savePhotoContextualization = useCallback(async (photoId: string) => {
     if (isReadOnly) throw new Error("Expediente en modo lectura.");
     if (!project) throw new Error("No hay un proyecto activo.");
@@ -2462,7 +2805,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       s.type === params.type &&
       isActiveGeointSweepLifecycleStatus(s.lifecycleStatus || s.lifecycle?.status)
     );
-    if (activeDuplicate) {
+    if (activeDuplicate && !params.perfiladorReceipt) {
       setActiveSweepForModal(activeDuplicate);
       return activeDuplicate.id;
     }
@@ -2506,6 +2849,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       ...(lifecycle.lineageStatus !== undefined ? { lineageStatus: lifecycle.lineageStatus } : {}),
       geographyId: params.geographyId ?? project.canonicalGeography?.geographyId ?? null,
       geographyType: params.geographyType ?? project.canonicalGeography?.type ?? null,
+      ...(params.perfiladorReceipt ? { perfiladorReceipt: params.perfiladorReceipt } : {}),
     };
 
     let updatedSweeps = makeFirestoreSafe([...currentSweeps, newSweep]) as SweepIntegrationItem[];
@@ -2580,7 +2924,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      setProject(prev => prev ? { ...prev, sweeps: updatedSweeps } : prev);
+      setProject(prev => prev?.id === project.id ? { ...prev, sweeps: updatedSweeps } : prev);
       
       await logAuditAction({
         action: "REGISTRAR_BARRIDO",
@@ -2591,7 +2935,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       });
 
       // Abre el diálogo modal de confirmación obligatoria
-      setActiveSweepForModal(newSweep);
+      if (visibleEvidenceTarget.current.projectId === project.id) {
+        setActiveSweepForModal(updatedSweeps.find(sweep => sweep.id === sweepId) ?? newSweep);
+      }
 
       return sweepId;
     } catch (err) {
@@ -2750,12 +3096,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       closeProject,
       loadProject,
       reloadDenueAnalyticalWorkflow,
+      applyAnalysisObjective,
       addPhotoToAlbum,
       uploadAndAddPhoto,
       createGeographicEntity,
       removePhotoFromAlbum,
       removeAllPhotosFromAlbum,
       updatePhotoMeta,
+      applyPhotoReviewResult,
       updatePhotoCoordinates,
       updatePhotoRelationship,
       togglePhotoSelection,
@@ -2809,12 +3157,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       closeProject,
       loadProject,
       reloadDenueAnalyticalWorkflow,
+      applyAnalysisObjective,
       addPhotoToAlbum,
       uploadAndAddPhoto,
       createGeographicEntity,
       removePhotoFromAlbum,
       removeAllPhotosFromAlbum,
       updatePhotoMeta,
+      applyPhotoReviewResult,
       updatePhotoCoordinates,
       updatePhotoRelationship,
       togglePhotoSelection,

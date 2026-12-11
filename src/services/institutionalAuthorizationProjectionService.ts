@@ -1,3 +1,4 @@
+import {hasPlatformOperatorRole,PLATFORM_OPERATOR_POLICY} from '@/utils/platformOperatorPolicy';
 import "server-only";
 import { createHash } from "crypto";
 import { PROJECT_ACCESS_ACTIONS, type InstitutionalActor, type ProjectAccessRelation } from "@/types/institutionalProjectAccess";
@@ -8,12 +9,12 @@ export const AUTHORIZATION_LEASE_MS = 300_000;
 export type AuthorizationProjection = {
   projectId: string; institutionalUserId: string; relation: "ASSIGNED";
   allowedActions: string[]; revoked: boolean; revokedAt: string | null;
-  policyVersion: typeof AUTHORIZATION_POLICY; source: "POSTGRESQL";
+  policyVersion: typeof AUTHORIZATION_POLICY | typeof PLATFORM_OPERATOR_POLICY; operatorRole?:InstitutionalActor['role']; source: "POSTGRESQL";
   synchronizedAt: number; expiresAt: number; revision: string;
 };
 export interface AuthorizationAuthoritySnapshot {
   actor: InstitutionalActor; relations: ProjectAccessRelation[];
-  source: "POSTGRESQL"; policyVersion: typeof AUTHORIZATION_POLICY;
+  source: "POSTGRESQL"; policyVersion: typeof AUTHORIZATION_POLICY | typeof PLATFORM_OPERATOR_POLICY; operatorRole?:InstitutionalActor['role'];
 }
 export interface AuthorizationProjectionAdapter {
   // Must atomically replace the user's mirrors and append the audit. Missing
@@ -27,7 +28,7 @@ export function validAuthorizationId(value: unknown, max = 1500): value is strin
 }
 export function validateAuthorizationSnapshot(snapshot: AuthorizationAuthoritySnapshot, now: number): AuthorizationProjection[] {
   const { actor } = snapshot;
-  if (snapshot.source !== "POSTGRESQL" || snapshot.policyVersion !== AUTHORIZATION_POLICY ||
+  if (snapshot.source !== "POSTGRESQL" || ![AUTHORIZATION_POLICY,PLATFORM_OPERATOR_POLICY].includes(snapshot.policyVersion) || snapshot.policyVersion===PLATFORM_OPERATOR_POLICY&&(!actor||!hasPlatformOperatorRole(actor)) ||
       !Number.isSafeInteger(now) || now < 0 || !actor || !validAuthorizationId(actor.institutionalUserId, 123) ||
       !["USER", "ADMIN", "SUPER_ADMIN"].includes(actor.role) || !Array.isArray(snapshot.relations)) {
     throw new Error("AUTHORIZATION_SNAPSHOT_INVALID");
@@ -48,7 +49,7 @@ export function validateAuthorizationSnapshot(snapshot: AuthorizationAuthoritySn
       relation: "ASSIGNED" as const,
       allowedActions: PROJECT_ACCESS_ACTIONS.filter(action => relation.allowedActions.includes(action)),
       revoked: date !== null, revokedAt: date?.toISOString() ?? null,
-      policyVersion: AUTHORIZATION_POLICY as typeof AUTHORIZATION_POLICY, source: "POSTGRESQL" as const,
+      policyVersion: snapshot.policyVersion, ...(snapshot.policyVersion===PLATFORM_OPERATOR_POLICY?{operatorRole:actor.role}:{}), source: "POSTGRESQL" as const,
     };
     return { ...value, synchronizedAt: now, expiresAt: now + AUTHORIZATION_LEASE_MS,
       revision: createHash("sha256").update(JSON.stringify(value)).digest("hex") };
@@ -64,4 +65,15 @@ export async function synchronizeInstitutionalAuthorization(
   const projections = validateAuthorizationSnapshot(snapshot, timestamp);
   await adapter.commit(snapshot.actor, projections, timestamp);
   return projections;
+}
+
+/** Role policy augments ordinary data actions; an explicit revocation remains authoritative. */
+export function operatorAuthorizationRelations(actor:InstitutionalActor,relations:ProjectAccessRelation[],projectIds:string[]):ProjectAccessRelation[]{
+ if(!hasPlatformOperatorRole(actor))throw Error('PLATFORM_OPERATOR_REQUIRED');
+ const merged=new Map(relations.map(row=>[row.projectId,row]));
+ for(const projectId of projectIds){const prior=merged.get(projectId);if(prior&&prior.revokedAt!==null)continue;
+  if(prior&&(prior.relation!=='ASSIGNED'||prior.institutionalUserId!==actor.institutionalUserId||!Array.isArray(prior.allowedActions)||prior.allowedActions.some(action=>!PROJECT_ACCESS_ACTIONS.includes(action))))throw Error('AUTHORIZATION_RELATION_INVALID');
+  merged.set(projectId,{projectId,institutionalUserId:actor.institutionalUserId,relation:'ASSIGNED',allowedActions:[...new Set([...(prior?.allowedActions||[]),'READ','WRITE','ANALYZE_SCINCE','GENERATE_REPORT'] as ProjectAccessRelation['allowedActions'])],revokedAt:null});
+ }
+ return [...merged.values()];
 }

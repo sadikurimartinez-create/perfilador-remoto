@@ -1,7 +1,9 @@
 import "server-only";
 import { createHash } from "crypto";
-import { canonicalSemanticValue } from "@/utils/institutionalDocumentSemanticIntegrity";
+import {canonicalJsonChunks} from '@/utils/canonicalJsonChunks';
+function semanticHash(value:unknown){const digest=createHash('sha256');for(const bytes of canonicalJsonChunks(value))digest.update(bytes);return digest.digest('hex');}
 import { getInstitutionalAdminDb, getInstitutionalAdminBucket } from "@/lib/firebaseAdmin";
+import {encodeInstitutionalReviewSnapshot} from './institutionalReportReviewSnapshot';
 import { isCompleteInstitutionalReportPackage, type InstitutionalReportPackageRepository, type InstitutionalReportPackageStorage,
   type InstitutionalReportPackageManifest, type InstitutionalReportArtifactKey, type InstitutionalReportPackageArtifact } from "./institutionalReportPackageService";
 export class AdminInstitutionalReportPackageRepository implements InstitutionalReportPackageRepository {
@@ -17,13 +19,16 @@ export class AdminInstitutionalReportPackageRepository implements InstitutionalR
       const version = ((await transaction.get(allocator)).data()?.lastVersion ?? 0) + 1;
       if (!Number.isSafeInteger(version) || version < 1) throw new Error("REPORT_PACKAGE_VERSION_INVALID");
       const manifest = create(version);
+      const reviewSnapshot=manifest.generationScope&&this.generationContext?encodeInstitutionalReviewSnapshot(projectId,packageId,version,this.generationContext):undefined;
       transaction.set(allocator, { lastVersion: version, updatedAt: manifest.createdAt });
       transaction.create(ref, manifest);
       if (this.generationContext) transaction.create(this.db.collection("projects").doc(projectId).collection("reportPackageInputs").doc(packageId), {
         packageId, projectId,
-        inputHash: createHash("sha256").update(canonicalSemanticValue(this.generationContext.institutionalReportInput)).digest("hex"),
-        modelHash: createHash("sha256").update(canonicalSemanticValue(this.generationContext.documentModel)).digest("hex"),
+        inputHash: semanticHash(this.generationContext.institutionalReportInput),
+        modelHash: semanticHash(this.generationContext.documentModel),
         sourceFingerprint: this.generationContext.sourceAuthority.sourceFingerprint,
+        ...(manifest.generationScope?{generationScope:manifest.generationScope}:{}),
+        ...(reviewSnapshot?{reviewSnapshot}:{}),
       });
       transaction.create(this.db.collection("audit_logs").doc(), { projectId, action: "REPORT_PACKAGE_RESERVED", packageId,
         actorUid: manifest.generatedBy.uid, timestamp: manifest.createdAt, source: "SERVER" });

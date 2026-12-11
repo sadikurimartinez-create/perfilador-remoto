@@ -61,6 +61,11 @@ export class CenapredProvider implements IProvider {
       }
 
       let data: any = null;
+      if(process.env.NODE_ENV==='production' && action!=='datos_abiertos')return {
+        provider:this.getId(),status:'error',timestamp:new Date().toISOString(),confidence:0,payload:null,latency:Date.now()-start,
+        metadata:{acquisitionStatus:'NOT_CONFIGURED',operationalMode:'NOT_CONFIGURED',recordsCount:0},
+        errors:['CENAPRED_OBSERVED_TERRITORIAL_SOURCE_NOT_CONFIGURED'],
+      };
       let confidence = 100;
       const seed = Math.abs(Math.sin(lat * lng)) * 10000;
 
@@ -87,6 +92,7 @@ export class CenapredProvider implements IProvider {
           const res = await fetch(url);
           if (res.ok) {
             const json = await res.json();
+            if(json?.success!==true||!Array.isArray(json.result?.resources))throw Error('CENAPRED_INVALID_CATALOG_RESPONSE');
             data = {
               source: "Datos Abiertos México",
               dataset_title: json?.result?.title || "Atlas Nacional de Riesgos",
@@ -102,6 +108,7 @@ export class CenapredProvider implements IProvider {
           errors.push(`Failed to fetch metadata from datos.gob.mx: ${e.message}`);
         }
 
+        if (!data && process.env.NODE_ENV==='production')throw new Error('CENAPRED_CATALOG_UNAVAILABLE');
         if (!data) {
           data = {
             source: "Datos Abiertos México (Fallback Catalog)",

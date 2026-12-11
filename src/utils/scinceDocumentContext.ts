@@ -1,3 +1,6 @@
+import {scinceReferenceTotals,formatScinceReferenceTotal,SCINCE_REFERENCE_TOTAL_METHOD} from './scinceReferenceTotals';
+import {scinceRecentMunicipalReferences} from './scinceRecentMunicipalReferences';
+import {scinceSociodemographicNotes} from "./scinceInstitutionalProfileTables";
 import type { ScinceCanonicalSnapshot, ScinceSnapshotFreshness } from "@/types/scinceCanonicalSnapshot";
 import type { InstitutionalReportInput } from "@/utils/institutionalReportPublicationContract";
 
@@ -31,18 +34,14 @@ const value = (v: string | number | null | undefined) => v == null ? "No disponi
 export function scinceDocumentSummary(context?: ScinceDocumentContext): string[] {
   if (context?.publicationStatus !== "PUBLISHABLE") return [];
   const s = context.snapshot;
-  if (s.multiunit) return [`Contexto sociodemográfico observado — INEGI SCINCE. Consulta sobre ${s.geographyBinding.geographyType === 'INDIVIDUAL' ? 'punto' : s.geographyBinding.geographyType === 'CORRIDOR' ? 'corredor' : 'área'}; ` +
-    `dataset ${s.multiunit.dataset.datasetId}, año ${s.multiunit.dataset.year}, versión ${s.multiunit.dataset.version}. ` +
-    (s.multiunit.scinceAnalysisArea ? `El perfil corresponde al entorno territorial definido por un radio de ${s.multiunit.scinceAnalysisArea.analysisRadiusMeters} metros, calculado para contener completamente ${s.geographyBinding.geographyType==='INDIVIDUAL'?'el punto':s.geographyBinding.geographyType==='CORRIDOR'?'el corredor':'el área poligonal'}. ` : '') +
-    `${s.multiunit.territorialUnits.length} unidades territoriales relacionadas. Las cifras son de cada unidad fuente completa; ` +
-    'no estiman población de intersecciones parciales. Unidades, indicadores, método y provenance en el Anexo Técnico.' +
-    (s.multiunit.officialBaseProfile2020 ? ` Perfil oficial INEGI 2020: dimensiones acreditadas ${Object.keys(s.multiunit.officialBaseProfile2020.profileDimensions).join(', ')}. Las derivaciones reproducibles se identifican por separado; no hay estimación actualizada. La información contextual no atribuye causalidad criminal a características de la población. ${s.multiunit.officialBaseProfile2020.methodologicalWarnings.join(' ')}` : '')];
+  if(s.multiunit){const m=s.multiunit,stats=new Map(scinceReferenceTotals(context).map(row=>[row.code,row]));return [`SCINCE — INEGI, Censo ${m.dataset.year}. Se consultaron ${m.territorialUnits.length} unidades territoriales relacionadas con el área de interés${m.scinceAnalysisArea?` de ${m.scinceAnalysisArea.analysisRadiusMeters} metros de radio`:''}. Los datos son censales y no constituyen una actualización al año de emisión.`,...['POBTOT','VIVPAR_HAB','PEA','PDER_SS','P15YM_SE'].flatMap(code=>{const row=stats.get(code);return row?[`SCINCE — ${row.label}, total de referencia: ${formatScinceReferenceTotal(row)}.`]:[]}), SCINCE_REFERENCE_TOTAL_METHOD,...scinceRecentMunicipalReferences(context).flatMap(r=>[r.note,...r.indicators.filter(i=>i.unit==='personas').map(i=>`EIC 2025 · municipio de ${r.name}: ${i.label}: ${i.value.toLocaleString('es-MX')}.`)])];}
+
   return [`Contexto sociodemográfico observado — INEGI SCINCE. Dataset: ${value(s.dataset.datasetId)}; ` +
     `año: ${value(s.dataset.year)}; versión: ${value(s.dataset.version)}. ` +
     `La unidad territorial consultada fue localizada a nivel ${value(s.territorialResolution.geographicLevel)}. ` +
     `Los indicadores demográficos disponibles corresponden al nivel ${value(s.territorialResolution.demographicGeographicLevel)}. ` +
     `Población: ${value(s.demographics?.populationTotal)}; viviendas: ${value(s.demographics?.housingTotal)}. ` +
-    "Detalle de variables, fuentes y limitaciones en el Anexo Técnico."];
+    "Detalle de variables, fuentes y limitaciones en la sección de fuentes y metodología."];
 }
 
 export function scinceDocumentFacts(context?: ScinceDocumentContext): Array<{ label: string; value: string }> {
@@ -51,30 +50,11 @@ export function scinceDocumentFacts(context?: ScinceDocumentContext): Array<{ la
   if (s.multiunit) {
     const m=s.multiunit;
     return [
-      {label:'Modalidad de consulta',value:s.geographyBinding.geographyType==='INDIVIDUAL'?'Entorno de un punto':s.geographyBinding.geographyType==='CORRIDOR'?'Consulta sobre corredor':'Consulta sobre área'},
-      {label:'Geometría origen',value:`${s.geographyBinding.geographyId} · ${s.geographyBinding.geographyFingerprint}`},
-      {label:'Dataset / año / versión',value:`${m.dataset.datasetId} / ${m.dataset.year} / ${m.dataset.version}`},
-      ...(m.scinceAnalysisArea ? [
-        {label:'Geometría canónica original',value:JSON.stringify(m.geometry)},
-        {label:'Área analítica SCINCE separada',value:JSON.stringify(m.scinceAnalysisArea)},
-        {label:'Perfil sociodemográfico oficial reproducible',value:JSON.stringify(m.officialBaseProfile)},
-        {label:'Estimación temporal',value:'No implementada; datos oficiales conservan su año censal'},
-      ] : []),
-      ...(m.officialBaseProfile2020 ? [
-        {label:'Dato oficial INEGI 2020',value:`Año 2020; catálogo ${m.officialBaseProfile2020.catalogVersion}; release ${m.officialBaseProfile2020.releaseId}; normalización ${m.officialBaseProfile2020.normalizationVersion}; fingerprint ${m.officialBaseProfile2020.observationSetFingerprint}`},
-        ...m.officialBaseProfile2020.rawIndicators.filter(i=>!['ENTIDAD','NOM_ENT','MUN','NOM_MUN','LOC','NOM_LOC','AGEB','MZA'].includes(i.variableCode)).map(i=>({label:`Oficial 2020: ${i.variableCode} · ${i.geographicLevel} ${i.sourceRowKey}`,value:`${i.typedValue===null?i.valueStatus:String(i.typedValue)}; estado ${i.valueStatus}; motivo ${i.nullReason ?? 'ninguno'}; fuente ${i.sourceReference}`})),
-        ...m.officialBaseProfile2020.derivedIndicators.map(i=>({label:`Derivación reproducible: ${i.name}`,value:JSON.stringify(i)})),
-        {label:'Metodología del perfil 2020',value:m.officialBaseProfile2020.methodologicalWarnings.join(' ')},
-      ] : []),
-      {label:'Proveedor / normalizador' ,value:`${m.source} / ${m.normalizer}`},
-      {label:'Fecha de adquisición (no observación censal)',value:m.queryTimestamp},
-      {label:'Método de agregación',value:m.aggregationMethod},
-      {label:'Fuente geográfica / SHA-256',value:`${m.dataset.provenance.geographySourceUrl} / ${m.dataset.provenance.geographySha256}`},
-      {label:'Fuente censal / SHA-256',value:`${m.dataset.provenance.censusSourceUrl} / ${m.dataset.provenance.censusSha256}`},
-      ...m.unitDetails.map(u=>({label:`Unidad ${u.unitType} ${u.inegiCode}`,value:`${u.intersectionType}; ${u.relation}; intersección ${u.coverageMetric.intersection} ${u.coverageMetric.measure}; proporción del análisis ${u.coverageMetric.analysisFraction}; referencia ${u.sourceReference}`})),
-      ...m.sourceRows.map(r=>({label:`Fila ${r.demographicGeographicLevel} ${r.sourceRowKey}`,value:r.usage==='ENUMERATION_ONLY'?'Sólo contacto: identidad sin cifras publicables':
-        `Cifras completas de la unidad: población ${value(r.demographics.populationTotal)}, viviendas ${value(r.demographics.housingTotal)}, habitadas ${value(r.demographics.inhabitedPrivateHousing)}, deshabitadas ${value(r.demographics.uninhabitedPrivateHousing)}; fuente ${r.observationId}`})),
-      ...m.aggregates.map(a=>({label:`Resumen de unidades completas seleccionadas: ${a.name}`,value:`${value(a.value)}; método ${a.method}; ${a.reason ?? ''}; fuentes ${a.sourceReferences.join(', ')}`})),
+      {label:'Fuente / año / versión',value:m.dataset.datasetId+' / '+m.dataset.year+' / '+m.dataset.version},
+      ...(m.officialBaseProfile2020 ? [{label:'Referencia de importación',value:m.officialBaseProfile2020.releaseId}] : []),
+      {label:'Unidades territoriales relacionadas',value:String(m.territorialUnits.length)},
+      {label:'Presentación de indicadores',value:SCINCE_REFERENCE_TOTAL_METHOD},
+      ...scinceSociodemographicNotes(context).map((value,index)=>({label:index===0?'Actualización':'Nota metodológica',value})),
     ];
   }
   return [

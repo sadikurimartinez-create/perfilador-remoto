@@ -1,7 +1,10 @@
+import {PERFILADOR_SCINCE_METHOD,validPerfiladorScinceArea} from './perfiladorScinceArea';
 import {createHash} from 'crypto';
+import {SCINCE_PINNED_REFERENCE_MAX_UNITS} from './scinceQueryCapacity';
 import {catalog, catalogFingerprint, NORMALIZATION_VERSION, normalizeRow} from '../lib/scinceCatalogCore.cjs';
 import {catalogIndicators} from './scinceOfficialProfile';
 import {aggregateScinceIndicators} from './scinceIndicatorAggregation';
+import {scinceSourceReferenceTotals} from './scinceReferenceTotals';
 import {readScinceCanonicalGeography} from './scinceQueryGeometry';
 import {fingerprintScinceCoverageGeography} from './scinceCanonicalCoverage';
 import {validateScinceCoverageGeometry} from './scinceCoveragePreconditions';
@@ -12,6 +15,7 @@ export const SCINCE_COMPACT_SCHEMA_VERSION = 'SCINCE_COMPACT_SNAPSHOT_V2';
 export const SCINCE_COMPACT_ENCODING_VERSION = 'SCINCE_RAW_COLUMN_VECTOR_V1';
 export const SCINCE_COMPACT_RAW_COLUMN_COUNT = 230;
 export const SCINCE_COMPACT_INDICATOR_COUNT = 222;
+export {SCINCE_PINNED_REFERENCE_MAX_UNITS} from './scinceQueryCapacity';
 const columns = catalog.variables.map(v => v.variableCode);
 const indicators = catalog.variables.filter(v => v.statisticalType !== 'IDENTIFIER');
 const relations = ['TOUCHES_ONLY','INTERIOR_INTERSECTION','ANALYSIS_COVERS_UNIT','UNIT_COVERS_ANALYSIS','EQUAL_FOOTPRINT'];
@@ -69,7 +73,7 @@ export function buildScinceReviewView(snapshot:ScinceCompactSnapshotV2):import('
     coverageSummary:{FULL_UNIT:0,PARTIAL_UNIT:0,TOUCHED_UNIT:0},aggregateIndicators:indicators.map((v,i)=>({code:v.variableCode,name:v.officialName,dimension:v.dimension,
       value:p.aggregateValues[i],status:p.aggregateStatuses[i],method:p.aggregateMethods[i],reasonCode:p.aggregateReasonCodes[i]})),
     derivedIndicators:p.derivedIndicators,limitations:p.limitations,provenanceSummary:s.sourceIdentity.provenance,freshness:s.freshness.status,
-    snapshotFingerprint:s.audit.contentFingerprint,reviewFingerprint:''};
+    snapshotFingerprint:s.audit.contentFingerprint,reviewFingerprint:'',...(p.referenceTotals?{referenceTotals:p.referenceTotals}:{})};
   s.territorialUnits.forEach(u=>view.coverageSummary[u.intersectionType]++);
   view.reviewFingerprint=fingerprintScinceReviewView(view);
   return view;
@@ -107,7 +111,7 @@ export function decodeScinceCompactObservation(o: ScinceCompactObservation) {
 }
 
 /** Same aggregation restrictions as the historical official profile; all 222 slots remain present. */
-export function buildScinceCompactProfile(observations: ScinceCompactObservation[], partition: ScinceCompactSnapshotV2['partitionEvidence'], limitations: string[]): Omit<ScinceCompactProfile,'profileFingerprint'> {
+export function buildScinceCompactProfile(observations: ScinceCompactObservation[], partition: ScinceCompactSnapshotV2['partitionEvidence'], limitations: string[],options:{referenceTotals?:boolean}={}): Omit<ScinceCompactProfile,'profileFingerprint'> {
   const selected=partition.selectedObservationIndexes.map(i=>observations[i]);
   const full=selected.length>0 && selected.every(o=>['ANALYSIS_COVERS_UNIT','EQUAL_FOOTPRINT'].includes(o.relationToAnalysis));
   const aggregates=aggregateScinceIndicators(catalogIndicators(selected.flatMap(decodeScinceCompactObservation)),
@@ -125,7 +129,13 @@ export function buildScinceCompactProfile(observations: ScinceCompactObservation
     if (methods[numeratorIndex]==='SUM_FULL_DISJOINT_UNITS' && methods[denominatorIndex]==='SUM_FULL_DISJOINT_UNITS' && n!==null && d!==null && d>0 && n<=d)
       derived.push({name:`${name}_SHARE`,value:100*n/d,numeratorIndex,denominatorIndex,formula:'100 * numerator / denominator',version:'SCINCE_COMPACT_DERIVATIONS_V1'});
   }
-  return {referenceYear:2020,aggregateValues:values,aggregateStatuses:values.map(v=>v===null?'NOT_AGGREGATED':'ADMISSIBLE'),
+  let referenceTotals:ScinceCompactProfile['referenceTotals'];
+  const levels=new Set(selected.map(o=>o.geographicLevel));
+  if(options.referenceTotals&&selected.length&&levels.size===1){const totals=new Map(scinceSourceReferenceTotals(selected.flatMap(decodeScinceCompactObservation),selected.map(o=>o.sourceRowKey),partition.sameLevel).map(row=>[row.code,row]));
+    referenceTotals={method:'CENSUS_UNIT_REFERENCE_TOTAL_V1',scope:'COMPLETE_INTERSECTING_SOURCE_UNITS',geographicLevel:selected[0].geographicLevel,unitCount:selected.length,
+      values:indicators.map(v=>totals.get(v.variableCode)?.total??null),availableUnits:indicators.map(v=>totals.get(v.variableCode)?.availableUnits??0),missingUnits:indicators.map(v=>totals.get(v.variableCode)?.missingUnits??selected.length)};
+  }
+  return {...(referenceTotals?{referenceTotals}:{}),referenceYear:2020,aggregateValues:values,aggregateStatuses:values.map(v=>v===null?'NOT_AGGREGATED':'ADMISSIBLE'),
     aggregateMethods:methods,aggregateReasonCodes:reasons,dimensions,derivedIndicators:derived,limitations:[...limitations],provenanceReference:'sourceIdentity.provenance'};
 }
 
@@ -135,7 +145,7 @@ export function validateScinceCompactSnapshotV2(value: unknown): {valid:true} | 
     stable(value);
     const s=value as ScinceCompactSnapshotV2;
     if (!exact(s,['schemaVersion','encodingVersion','projectBinding','geographyBinding','datasetIdentity','releaseIdentity','catalogIdentity','normalizationIdentity','sourceIdentity','analysisArea','topology','territorialUnits','observations','partitionEvidence','officialBaseProfile2020','selectedObservationSetFingerprint','ppcReview','freshness','audit']) ||
-      s.schemaVersion!==SCINCE_COMPACT_SCHEMA_VERSION || s.encodingVersion!==SCINCE_COMPACT_ENCODING_VERSION ||
+      s.schemaVersion!==SCINCE_COMPACT_SCHEMA_VERSION || ![SCINCE_COMPACT_ENCODING_VERSION,'SCINCE_PINNED_ROW_REFERENCES_V1'].includes(s.encodingVersion) ||
       columns.length!==230 || indicators.length!==222 || !exact(s.projectBinding,['projectId']) || !text(s.projectBinding.projectId)) return reject();
     const g=s.geographyBinding,d=s.datasetIdentity,r=s.releaseIdentity,c=s.catalogIdentity,p=s.sourceIdentity?.provenance;
     if (!exact(g,['geographyId','geographyType','geometry','geographyFingerprint','fingerprintVersion']) || !text(g.geographyId)) return reject();
@@ -153,16 +163,17 @@ export function validateScinceCompactSnapshotV2(value: unknown): {valid:true} | 
       ![p.geographySourceUrl,p.censusSourceUrl].every(v=>typeof v==='string' && /^https:\/\/www\.inegi\.org\.mx\//.test(v)) || !sha(p.geographySha256) || !sha(p.censusSha256) || !date(p.importedAt) || !date(p.completedAt)) return reject();
     const a=s.analysisArea;
     const expansion=origin.type==='INDIVIDUAL'?a.configuration.individualBaseRadiusMeters:origin.type==='CORRIDOR'?a.configuration.lineContextExpansionMeters:a.configuration.polygonContextExpansionMeters;
-    if (!exact(a,['version','center','coverageRadiusMeters','contextExpansionMeters','analysisRadiusMeters','constructionRadiusMeters','approximateAreaSquareMeters','geometryType','geometry','sourceGeometryRevision','sourceGeographyId','calculationMethod','centerMethod','projection','configuration','containmentVerified']) ||
+    if (a.calculationMethod===PERFILADOR_SCINCE_METHOD ? !validPerfiladorScinceArea(a,origin,fp) : (!exact(a,['version','center','coverageRadiusMeters','contextExpansionMeters','analysisRadiusMeters','constructionRadiusMeters','approximateAreaSquareMeters','geometryType','geometry','sourceGeometryRevision','sourceGeographyId','calculationMethod','centerMethod','projection','configuration','containmentVerified']) ||
       !exact(a.center,['lat','lng']) || !exact(a.configuration,['version','governanceReference','individualBaseRadiusMeters','lineContextExpansionMeters','polygonContextExpansionMeters']) ||
       a.version!=='SCINCE_ANALYSIS_AREA_V1' || a.sourceGeometryRevision!==fp || a.sourceGeographyId!==g.geographyId || a.geometryType!=='Polygon' ||
       a.calculationMethod!=='LOCAL_AEQD_WGS84_CIRCUMSCRIBED_128_V1' || a.centerMethod!==(origin.type==='INDIVIDUAL'?'SOURCE_POINT':origin.type==='CORRIDOR'?'METRIC_LINE_MIDPOINT':'METRIC_MINIMUM_BOUNDING_CIRCLE') ||
       !isValidScinceRadiusConfiguration(a.configuration) || a.containmentVerified!==true || !finite(a.center.lat,a.center.lng,a.coverageRadiusMeters,a.contextExpansionMeters,a.analysisRadiusMeters,a.constructionRadiusMeters,a.approximateAreaSquareMeters) ||
       Math.abs(a.center.lat)>80 || Math.abs(a.center.lng)>180 || a.coverageRadiusMeters<0 || a.analysisRadiusMeters<=0 || a.analysisRadiusMeters>100000 || a.approximateAreaSquareMeters<=0 || a.contextExpansionMeters!==expansion ||
       Math.abs(a.analysisRadiusMeters-a.coverageRadiusMeters-expansion)>1e-7 || Math.abs(a.constructionRadiusMeters-a.analysisRadiusMeters/Math.cos(Math.PI/128))>1e-7 ||
-      typeof a.projection!=='string' || !a.projection.startsWith('+proj=aeqd ') || origin.type==='INDIVIDUAL' && (a.coverageRadiusMeters!==0 || !equal(a.center,{lng:origin.geometry.coordinates[0],lat:origin.geometry.coordinates[1]}))) return reject();
+      typeof a.projection!=='string' || !a.projection.startsWith('+proj=aeqd ') || origin.type==='INDIVIDUAL' && (a.coverageRadiusMeters!==0 || !equal(a.center,{lng:origin.geometry.coordinates[0],lat:origin.geometry.coordinates[1]})))) return reject();
     if (!exact(s.topology,['crs','engine','engineVersion','isValid','isSimple','isEmpty','area']) || validateScinceCoverageGeometry({mode:'POLYGON',geometry:area.geometry,crs:4326,topology:{...s.topology,geometry:area.geometry}}).status!=='VALID') return reject();
-    if (!Array.isArray(s.territorialUnits) || !s.territorialUnits.length || s.territorialUnits.length>500 || !Array.isArray(s.observations) || s.observations.length>500) return reject();
+    const pinned=s.encodingVersion==='SCINCE_PINNED_ROW_REFERENCES_V1',maximum=pinned?SCINCE_PINNED_REFERENCE_MAX_UNITS:500;
+    if (!Array.isArray(s.territorialUnits) || !s.territorialUnits.length || s.territorialUnits.length>maximum || !Array.isArray(s.observations) || s.observations.length>maximum) return reject();
     const indexes=(v: any,limit: number) => Array.isArray(v) && v.every(i=>Number.isInteger(i) && i>=0 && i<limit) && new Set(v).size===v.length;
     const observationIds=new Set<string>();
     s.observations.forEach(o=>{
@@ -170,9 +181,10 @@ export function validateScinceCompactSnapshotV2(value: unknown): {valid:true} | 
       const pattern=o.geographicLevel==='AGEB'?/^\d{2}:\d{3}:\d{4}:[0-9A-Z]{4}$/:o.geographicLevel==='MANZANA'?/^\d{2}:\d{3}:\d{4}:[0-9A-Z]{4}:\d{3}$/:null;
       const id=`${o.geographicLevel}:${o.sourceRowKey}`;
       if (!pattern?.test(o.sourceRowKey) || o.geographicCode!==o.sourceRowKey.replace(/:/g,'') || observationIds.has(id) || !relations.includes(o.relationToAnalysis) ||
-        o.usage!==(o.relationToAnalysis==='TOUCHES_ONLY'?'ENUMERATION_ONLY':'FULL_SOURCE_UNIT_CONTEXT_ONLY') || o.observationFingerprint!==fingerprintScinceCompactObservation(o)) return reject();
+        o.usage!==(o.relationToAnalysis==='TOUCHES_ONLY'?'ENUMERATION_ONLY':'FULL_SOURCE_UNIT_CONTEXT_ONLY') || (pinned?!/^SCINCE_COMPACT_OBSERVATION_V1:[a-f0-9]{64}$/.test(o.observationFingerprint):o.observationFingerprint!==fingerprintScinceCompactObservation(o))) return reject();
       observationIds.add(id);
-      if (o.rawValues===null) {if(o.usage!=='ENUMERATION_ONLY')return reject();}
+      if (pinned&&o.rawValues!==null)return reject();
+      if (o.rawValues===null) {if(!pinned&&o.usage!=='ENUMERATION_ONLY')return reject();}
       else {
         decodeScinceCompactObservation(o);
         const raw=Object.fromEntries(columns.map((code,i)=>[code,o.rawValues![i]]));
@@ -204,11 +216,19 @@ export function validateScinceCompactSnapshotV2(value: unknown): {valid:true} | 
     const expectedIndexes=s.observations.flatMap((o,i)=>o.geographicLevel===selectedLevel && o.usage!=='ENUMERATION_ONLY'?[i]:[]);
     if (!equal(expectedIndexes,partition.selectedObservationIndexes) || s.selectedObservationSetFingerprint!==fingerprintScinceCompactSelectedObservationSet(s)) return reject();
     const profile=s.officialBaseProfile2020;
-    if (!exact(profile,['referenceYear','aggregateValues','aggregateStatuses','aggregateMethods','aggregateReasonCodes','dimensions','derivedIndicators','limitations','provenanceReference','profileFingerprint']) ||
+    if (!exact(profile,['referenceYear','aggregateValues','aggregateStatuses','aggregateMethods','aggregateReasonCodes','dimensions','derivedIndicators','limitations','provenanceReference','profileFingerprint',...(profile.referenceTotals===undefined?[]:['referenceTotals'])]) ||
       !['aggregateValues','aggregateStatuses','aggregateMethods','aggregateReasonCodes'].every(key=>Array.isArray((profile as any)[key]) && (profile as any)[key].length===222) ||
       !strings(profile.limitations) || !profile.limitations.length || profile.profileFingerprint!==fingerprintScinceCompactProfile(profile)) return reject();
     const {profileFingerprint:_,...profileContent}=profile;
-    if(!equal(profileContent,buildScinceCompactProfile(s.observations,partition,profile.limitations))) return reject();
+    const reference=profile.referenceTotals;
+    if(reference!==undefined&&(!exact(reference,['method','scope','geographicLevel','unitCount','values','availableUnits','missingUnits'])||reference.method!=='CENSUS_UNIT_REFERENCE_TOTAL_V1'||reference.scope!=='COMPLETE_INTERSECTING_SOURCE_UNITS'||reference.geographicLevel!==selectedLevel||reference.unitCount!==partition.selectedObservationIndexes.length||
+      !['values','availableUnits','missingUnits'].every(key=>Array.isArray((reference as any)[key])&&(reference as any)[key].length===222)||reference.values.some((value,i)=>{
+        const available=reference.availableUnits[i],missing=reference.missingUnits[i],variable=indicators[i];
+        return !Number.isSafeInteger(available)||available<0||available>reference.unitCount||!Number.isSafeInteger(missing)||missing!==reference.unitCount-available||
+          !(value===null||Number.isSafeInteger(value)&&value>=0&&available>0&&variable.statisticalType==='COUNT'&&variable.aggregationPolicy==='SUM_FULL_DISJOINT_SAME_LEVEL');
+      })))return reject();
+    // Reference snapshots are rehydrated and their profile is recomputed against the pinned SQL release at every server admission.
+    if(!pinned&&!equal(profileContent,buildScinceCompactProfile(s.observations,partition,profile.limitations,{referenceTotals:reference!==undefined}))) return reject();
     const audit=s.audit,review=s.ppcReview,fresh=s.freshness;
     if(!exact(audit,['acquiredAt','observedAt','contractVersion','materializerVersion','contentFingerprint']) || !date(audit.acquiredAt) || audit.observedAt!==null || audit.contractVersion!=='SCINCE_COMPACT_CONTRACT_V1' || audit.materializerVersion!=='SCINCE_COMPACT_CODEC_V1' ||
       audit.contentFingerprint!==fingerprintScinceCompactSnapshotV2(s) || !exact(review,['status','reviewedContentFingerprint','decision','institutionalUserId','incorporatedAt']) || review.reviewedContentFingerprint!==audit.contentFingerprint ||
@@ -227,6 +247,7 @@ export function createScinceCompactSnapshotV2(input: ScinceCompactSnapshotInput)
   const s={...clone,observations:clone.observations.map(o=>({...o,observationFingerprint:fingerprintScinceCompactObservation(o)})),
     officialBaseProfile2020:{...clone.officialBaseProfile2020,profileFingerprint:fingerprintScinceCompactProfile(clone.officialBaseProfile2020)},
     selectedObservationSetFingerprint:'',ppcReview:{...clone.ppcReview,reviewedContentFingerprint:''},audit:{...clone.audit,contentFingerprint:''}} as ScinceCompactSnapshotV2;
+  if(s.encodingVersion==='SCINCE_PINNED_ROW_REFERENCES_V1')s.observations=s.observations.map(o=>({...o,rawValues:null}));
   s.selectedObservationSetFingerprint=fingerprintScinceCompactSelectedObservationSet(s);
   s.audit.contentFingerprint=fingerprintScinceCompactSnapshotV2(s);
   s.ppcReview.reviewedContentFingerprint=s.audit.contentFingerprint;

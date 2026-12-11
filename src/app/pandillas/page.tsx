@@ -1,9 +1,12 @@
 "use client";
 
-import { PandillasUI } from "@/modules/pandillas/pandillas.ui";
+import { PandillasOrganizationMount } from "@/modules/pandillas/components/PandillasOrganizationMount";
 import Link from "next/link";
+import {useOrganizationIsolatedMount} from '@/modules/pandillas/organizationLayoutIsolatedUiContext';
 
 export default function PandillasPage() {
+  const isolated=useOrganizationIsolatedMount();
+  if(isolated)return <PandillasOrganizationMount {...isolated} />;
   return (
     <div className="w-full space-y-4">
       <header className="flex items-center justify-between">
@@ -14,7 +17,7 @@ export default function PandillasPage() {
         </p>
       </header>
 
-      <PandillasUI />
+      <PandillasOrganizationMount />
     </div>
   );
 }

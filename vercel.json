@@ -1,0 +1,12 @@
+{
+  "buildCommand": "node scripts/build-incidence-release.cjs",
+  "functions": {
+    "src/app/api/institutional/reports/route.ts": {
+      "maxDuration": 800
+    },
+    "src/app/api/institutional/document-classification/route.ts": {
+      "maxDuration": 180
+    }
+  },
+  "installCommand": "node scripts/install-locked-dependencies.cjs"
+}

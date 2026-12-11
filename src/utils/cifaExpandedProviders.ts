@@ -1,4 +1,5 @@
 import axios from "axios";
+import {waitForGdeltSlot,waitForPublicRetry,publicRetryDelay} from '@/lib/gdeltRequestTiming';
 import {
   classifyExternalFailure,
   classifyHttpFailure,
@@ -139,10 +140,6 @@ function providerHttpFailure(provider: PublicProviderId, status: number): Extern
   return classifyHttpFailure(status);
 }
 
-async function waitForRetry(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-}
-
 async function requestPublicProvider(
   provider: PublicProviderId,
   endpoint: string,
@@ -155,9 +152,12 @@ async function requestPublicProvider(
   let lastFailure: ExternalProviderError | null = null;
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if(provider.startsWith('GDELT_') && !await waitForGdeltSlot(startedAt+totalBudgetMs))
+      throw lastFailure??new ExternalProviderError({reason:'RATE_LIMITED',technicalCode:'GDELT_REQUEST_BUDGET_EXHAUSTED'});
     const elapsedBeforeAttempt = Date.now() - startedAt;
     const remainingMs = totalBudgetMs - elapsedBeforeAttempt;
     if (remainingMs <= 0) break;
+    let retryDelayMs=RETRY_DELAY_MS;
 
     try {
       const response = await axios.get(endpoint, {
@@ -173,6 +173,7 @@ async function requestPublicProvider(
       }
 
       const failure = providerHttpFailure(provider, response.status);
+      retryDelayMs=publicRetryDelay(response.headers?.['retry-after'],provider.startsWith('GDELT_')?5100:RETRY_DELAY_MS);
       lastFailure = failure;
       logProviderAttempt({
         provider,
@@ -182,7 +183,7 @@ async function requestPublicProvider(
         attempt,
       });
       const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, response.status)
-        && totalBudgetMs - elapsedMs > RETRY_DELAY_MS;
+        && totalBudgetMs - elapsedMs > retryDelayMs;
       if (!canRetry) throw failure;
     } catch (error) {
       const failure = classifyExternalFailure(error);
@@ -198,10 +199,10 @@ async function requestPublicProvider(
       }
       const elapsedMs = Date.now() - startedAt;
       const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, failure.failure.httpStatus)
-        && totalBudgetMs - elapsedMs > RETRY_DELAY_MS;
+        && totalBudgetMs - elapsedMs > retryDelayMs;
       if (!canRetry) throw failure;
     }
-    await waitForRetry();
+    await waitForPublicRetry(retryDelayMs);
   }
 
   throw lastFailure ?? new ExternalProviderError({ reason: "TIMEOUT", technicalCode: "REQUEST_BUDGET_EXHAUSTED" });

@@ -1,6 +1,8 @@
+import {geographicEvidenceCoordinates} from "@/utils/geographicEvidencePresentation";
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 import * as React from "react";
 import { useState } from "react";
-import { Marker, InfoWindow } from "@react-google-maps/api";
+import { Marker} from "@react-google-maps/api";
 
 interface FindingsLayerProps {
   visible: boolean;
@@ -34,8 +36,8 @@ export const FindingsLayer: React.FC<FindingsLayerProps> = ({
   return (
     <>
       {findings.map((f, idx) => {
-        const lat = f.coordenadas?.lat || f.coordsInfo?.lat || f.lat || 0;
-        const lng = f.coordenadas?.lng || f.coordsInfo?.lng || f.lng || 0;
+        const position=geographicEvidenceCoordinates(f)||geographicEvidenceCoordinates(f.coordsInfo);if(!position)return null;
+        const lat=position.lat,lng=position.lng;
         const category = f.categoria || "RUTA_ACCESO";
         const color = CATEGORY_COLORS[category] || "#e11d48"; // Rojo por defecto si no tiene categoría
 

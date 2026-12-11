@@ -47,6 +47,7 @@ function haversineMeters(
 }
 
 export async function GET() {
+  if(process.env.NODE_ENV==='production')return NextResponse.json({success:false,error:'CRIME_INCIDENCE_LOCAL_CORPUS_DISABLED',sourceStatus:'NOT_AVAILABLE',recordsAvailable:false},{status:503,headers:{'Cache-Control':'private, no-store'}});
   try {
     const root = process.cwd();
     const candidates = [

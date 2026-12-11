@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { getFirebaseApp, getAuthInstance } from "@/lib/firebase";
+import PublicSourceDiagnostics from '@/components/PublicSourceDiagnostics';
 
 function classifyProvider(id: string): string[] {
   const categories: string[] = [];
@@ -89,6 +90,7 @@ interface WmsCatalogEntry {
   testStatus?: "idle" | "testing" | "ok" | "error";
   testLatency?: number;
   testRecords?: number;
+  testAcquisition?: string;
   testError?: string;
   category?: string;
 }
@@ -111,15 +113,16 @@ export default function ConexionesPage() {
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
 
   // MSCE engine state
-  const [activeModule, setActiveModule] = useState<"pandillas" | "inundaciones" | "perfil">("inundaciones");
+  const [activeModule, setActiveModule] = useState<"pandillas" | "inundaciones" | "perfil">("perfil");
   const [msceReport, setMsceReport] = useState<any>(null);
   const [isMsceLoading, setIsMsceLoading] = useState(false);
 
   // Fetch providers catalog
-  const loadCatalog = async () => {
+  const loadCatalog = async (signal?:AbortSignal) => {
     setIsLoadingCatalog(true);
+    setProviders([]);
     try {
-      const res = await fetch("/api/providers/catalog");
+      const res = await fetch(`/api/providers/catalog?module=${activeModule}`,{signal});
       if (res.ok) {
         const json = await res.json();
         const list = (json.catalog || []).map((p: any) => ({
@@ -129,35 +132,34 @@ export default function ConexionesPage() {
         setProviders(list);
       }
     } catch (e) {
-      console.error("Error loading provider catalog:", e);
+      if(!signal?.aborted)console.error("Error loading provider catalog:", e);
     } finally {
-      setIsLoadingCatalog(false);
+      if(!signal?.aborted)setIsLoadingCatalog(false);
     }
   };
 
   // Fetch MSCE Correlation Report
-  const loadMsce = async (mod: "pandillas" | "inundaciones" | "perfil") => {
+  const loadMsce = async (mod: "pandillas" | "inundaciones" | "perfil",signal?:AbortSignal) => {
     setIsMsceLoading(true);
     try {
-      const res = await fetch(`/api/geoint/correlation?module=${mod}`);
+      const res = await fetch(`/api/geoint/correlation?module=${mod}`,{signal});
       if (res.ok) {
         const json = await res.json();
         setMsceReport(json);
       }
     } catch (e) {
-      console.error("Error loading MSCE report:", e);
+      if(!signal?.aborted)console.error("Error loading MSCE report:", e);
     } finally {
-      setIsMsceLoading(false);
+      if(!signal?.aborted)setIsMsceLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCatalog();
-    loadMsce(activeModule);
-  }, []);
-
-  useEffect(() => {
-    loadMsce(activeModule);
+    const controller=new AbortController();
+    setMsceReport(null);
+    loadCatalog(controller.signal);
+    loadMsce(activeModule,controller.signal);
+    return ()=>controller.abort();
   }, [activeModule]);
 
   // Test individual provider connection
@@ -167,19 +169,20 @@ export default function ConexionesPage() {
     );
 
     try {
-      const res = await fetch(`/api/providers/test?provider=${id}`);
+      const res = await fetch(`/api/providers/test?provider=${id}&module=${activeModule}`);
       const json = await res.json();
       const testResult = json.results?.[0];
 
       setProviders((prev) =>
         prev.map((p) => {
           if (p.id === id) {
-            if (res.ok && testResult) {
+            if (res.ok && testResult?.status === "ok") {
               return {
                 ...p,
                 testStatus: "ok",
                 testLatency: testResult.latency,
                 testRecords: testResult.recordsCount,
+                testAcquisition: testResult.acquisitionStatus,
                 testError: undefined,
               };
             } else {
@@ -306,8 +309,7 @@ export default function ConexionesPage() {
     try {
       const mapsKey =
         typeof process !== "undefined"
-          ? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
-            process.env.GOOGLE_MAPS_API_KEY
+          ? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
           : undefined;
       updateSensor(
         "maps",
@@ -320,22 +322,16 @@ export default function ConexionesPage() {
       updateSensor("maps", "error", "Fallo al verificar clave de Maps.");
     }
 
-    // Gemini API Key
-    try {
-      const geminiKey =
-        typeof process !== "undefined"
-          ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
-          : undefined;
-      updateSensor(
-        "gemini",
-        geminiKey && geminiKey.toString().trim().length > 0 ? "ok" : "error",
-        geminiKey
-          ? "Clave de Gemini API detectada y lista."
-          : "No se detecta GEMINI_API_KEY en el entorno."
-      );
-    } catch {
-      updateSensor("gemini", "error", "Fallo al verificar clave de Gemini.");
-    }
+    // Ask the existing server diagnostic for availability; never inspect a browser credential.
+    let current = true;
+    void fetch('/api/env-check', {cache: 'no-store'}).then(response => {
+      if (!response.ok) throw Error();
+      return response.json();
+    }).then(result => {
+      if (current) updateSensor('gemini', result?.env?.GEMINI_API_KEY === 'set' ? 'ok' : 'error',
+        result?.env?.GEMINI_API_KEY === 'set' ? 'Credencial configurada en el servidor; conexión aún no verificada.' : 'Credencial de servidor no configurada.');
+    }).catch(() => { if (current) updateSensor('gemini', 'error', 'No se pudo verificar la configuración del servidor.'); });
+    return () => { current = false; };
   }, []);
 
   const authorizeCamera = async () => {
@@ -525,6 +521,8 @@ export default function ConexionesPage() {
           )}
         </section>
 
+        {activeModule==='perfil'&&<PublicSourceDiagnostics/>}
+
         {/* SECTION 2: GRID OF LOCAL SENSORS & DYNAMIC REGISTRY */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
@@ -678,7 +676,7 @@ export default function ConexionesPage() {
                             {p.testStatus === "ok" && (
                               <div className="space-y-0.5">
                                 <span className="text-emerald-400 font-bold font-mono">{p.testLatency}ms</span>
-                                <p className="text-[9px] text-slate-500">{p.testRecords} reg. obtenidos</p>
+                                <p className="text-[9px] text-slate-500">{p.testAcquisition === 'CONNECTIVITY_ONLY' ? 'Sólo conectividad' : p.testAcquisition === 'SIMULATED' ? 'Datos simulados' : p.testAcquisition === 'UNVERIFIED' ? 'Adquisición sin comprobar' : `${p.testRecords} reg. obtenidos`}</p>
                               </div>
                             )}
                             {p.testStatus === "error" && (

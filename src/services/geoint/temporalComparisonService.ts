@@ -6,6 +6,7 @@ import {
   AnalystValidationStatus,
 } from "../../types/geointTemporalComparison";
 import { isSameLocation } from "../../utils/geoResolver";
+import { evidenceComparisonCompatibility, type ComparisonScene } from '@/utils/evidenceComparisonPolicy';
 import {
   GeointGovernanceStatus,
   buildGeointTraceabilityId,
@@ -43,6 +44,13 @@ export interface UniversalComparisonExecutionResult {
  * Almacén en memoria persistente local para entornos de ejecución / desarrollo y fallbacks
  */
 const inMemoryComparisonStore = new Map<string, TemporalComparisonRecord>();
+async function readTemporalImage(url:string, signal?: AbortSignal):Promise<string>{
+  const timeout = AbortSignal.timeout(15000);
+  const response=await fetch(url,{signal:signal ? AbortSignal.any([signal, timeout]) : timeout});
+  if(!response.ok)throw new Error('TEMPORAL_IMAGE_UNAVAILABLE');
+  const blob=await response.blob();if(!['image/jpeg','image/png'].includes(blob.type)||blob.size>8*1024*1024)throw new Error('TEMPORAL_IMAGE_INVALID');
+  return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('TEMPORAL_IMAGE_UNAVAILABLE'));reader.readAsDataURL(blob);});
+}
 
 /**
  * Mapea una comparación unificada hacia la estructura oficial de registro de persistencia ADR-019.8
@@ -81,6 +89,7 @@ export function buildTemporalComparisonRecord(
     spatialValidation: {
       compatible: comparison.spatialValidation.isCompatible,
       distanceMeters: comparison.spatialValidation.distanceMeters,
+      ...(comparison.spatialValidation.reason ? { reason: comparison.spatialValidation.reason } : {}),
     },
     temporalValidation: {
       valid: comparison.temporalValidation.isValid,
@@ -101,10 +110,11 @@ export function buildTemporalComparisonRecord(
  * Persiste el registro de comparación temporal en Firestore / API y almacén local (ADR-019.8)
  */
 export async function saveTemporalComparisonRecord(
-  record: TemporalComparisonRecord
+  record: TemporalComparisonRecord,
+  requireServer = false
 ): Promise<TemporalComparisonRecord> {
   // Guardar siempre en almacén local in-memory
-  inMemoryComparisonStore.set(record.id, record);
+  if (!requireServer) inMemoryComparisonStore.set(record.id, record);
 
   if (typeof window !== "undefined") {
     try {
@@ -115,8 +125,10 @@ export async function saveTemporalComparisonRecord(
       }).catch((err) => console.warn("[saveTemporalComparisonRecord] Muted POST error:", err));
       if (res && res.ok) {
         const data = await res.json();
-        if (data?.comparison) {
+        if (data?.comparison?.id === record.id && data.comparison.expedienteId === record.expedienteId) {
           inMemoryComparisonStore.set(data.comparison.id, data.comparison);
+          if(typeof window.dispatchEvent==="function")window.dispatchEvent(new CustomEvent("perfilador:ordered-source-ready",{detail:{projectId:data.comparison.expedienteId,stage:"clock"}}));
+
           return data.comparison;
         }
       }
@@ -125,6 +137,7 @@ export async function saveTemporalComparisonRecord(
     }
   }
 
+  if (requireServer) throw new Error('TEMPORAL_SAVE_NOT_CONFIRMED');
   return record;
 }
 
@@ -136,7 +149,8 @@ export async function updateComparisonValidationStatus(
   expedienteId: string,
   newStatus: AnalystValidationStatus,
   comments: string,
-  reviewerId: string
+  reviewerId: string,
+  requireServer = false
 ): Promise<TemporalComparisonRecord | null> {
   const normalizedReviewerId = typeof reviewerId === "string" ? reviewerId.trim() : "";
   const syntheticReviewerIds = new Set([
@@ -167,8 +181,11 @@ export async function updateComparisonValidationStatus(
       }).catch((err) => console.warn("[updateComparisonValidationStatus] Muted PATCH error:", err));
       if (res && res.ok) {
         const data = await res.json();
-        if (data?.comparison) {
+        if (data?.comparison?.id === comparisonId && data.comparison.expedienteId === expedienteId &&
+            normalizeGeointGovernanceStatus(data.comparison.analystValidation?.status) === normalizeGeointGovernanceStatus(newStatus) &&
+            data.comparison.analystValidation?.reviewerId && data.comparison.analystValidation?.reviewedAt) {
           inMemoryComparisonStore.set(data.comparison.id, data.comparison);
+          if(typeof window.dispatchEvent==="function")window.dispatchEvent(new CustomEvent("perfilador:ordered-source-ready",{detail:{projectId:data.comparison.expedienteId,stage:"clock"}}));
           return data.comparison;
         }
       }
@@ -177,7 +194,7 @@ export async function updateComparisonValidationStatus(
     }
   }
 
-  if (!existing) {
+  if (requireServer || !existing) {
     throw new Error("TEMPORAL_COMPARISON_NOT_AVAILABLE_FOR_VALIDATION");
   }
 
@@ -241,7 +258,11 @@ export async function compareTemporalEvidence(
   evidenceB: GeoEvidence,
   toleranceMeters: number = 50,
   comparisonType: ComparisonType = "TEMPORAL_VISUAL_DELTA",
-  analystId: string = "UNAVAILABLE"
+  analystId: string = "UNAVAILABLE",
+  analysisContext?: { hypothesis?: string; imageContext?: string },
+  previewSignal?: AbortSignal,
+  scene?: ComparisonScene,
+  options: { archive?: boolean } = {}
 ): Promise<UniversalComparisonExecutionResult> {
   if (!evidenceA || !evidenceB) {
     return {
@@ -252,7 +273,7 @@ export async function compareTemporalEvidence(
   }
 
   // 1. VALIDACIÓN ESPACIAL OBLIGATORIA (ADR-019.13)
-  const spatialCheck = isSameLocation(evidenceA, evidenceB, toleranceMeters);
+  const spatialCheck = evidenceComparisonCompatibility(evidenceA, evidenceB, toleranceMeters, scene);
 
   if (!spatialCheck.isCompatible) {
     return {
@@ -285,7 +306,10 @@ export async function compareTemporalEvidence(
     }
   }
 
-  const comparisonId = `cmp-univ-${Date.now()}`;
+  if (!evidenceA.expedienteId || evidenceA.expedienteId !== evidenceB.expedienteId) {
+    return {isSuccess:false,isSpatialBlocked:false,error:'TEMPORAL_PROJECT_SCOPE_INVALID'};
+  }
+  const comparisonId = `cmp-univ-${crypto.randomUUID()}`;
   const expedienteId = evidenceA.expedienteId || evidenceB.expedienteId || "EXP-2026";
   const traceabilityId = buildGeointTraceabilityId("trace-cmp", [
     expedienteId,
@@ -299,24 +323,47 @@ export async function compareTemporalEvidence(
   let structuralModifications: string[] = [];
   let riskDiscrepancies: string[] = [];
   let calibratedObservation = "";
+  let historyRecord: TemporalComparisonRecord | undefined;
+  let historyError: string | undefined;
+  const archive = options.archive ?? !previewSignal;
+  const sourceRef = (e: GeoEvidence) => ({id:e.id,traceabilityId:e.traceabilityId,sourceEvidenceId:e.sourceEvidenceId,
+    source:e.source,coordinates:e.coordinates,...(e.captureDate?{captureDate:e.captureDate}:{}),imageReference:e.imageReference});
+  const archiveRecord: TemporalComparisonRecord = {
+    id:comparisonId,expedienteId,traceabilityId,sourceEvidenceId,evidenceA:sourceRef(evidenceA),evidenceB:sourceRef(evidenceB),
+    spatialValidation:{compatible:true,distanceMeters:spatialCheck.distanceMeters,...(spatialCheck.reason?{reason:spatialCheck.reason}:{})},
+    temporalValidation:{valid:isTemporalValid,...(temporalDeltaDays!==undefined?{deltaDays:temporalDeltaDays}:{}),status:isTemporalValid?'VALID':'FECHA_NO_DISPONIBLE'},
+    analystValidation:{status:GeointGovernanceStatus.PENDING_REVIEW},createdAt:new Date().toISOString(),
+  };
 
   if (typeof window !== "undefined") {
     try {
+      const [primaryBase64,contextualBase64]=await Promise.all([readTemporalImage(evidenceA.imageReference, previewSignal),readTemporalImage(evidenceB.imageReference, previewSignal)]);
       const res = await fetch("/api/analyze-vision", {
         method: "POST",
+        signal: previewSignal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "TEMPORAL_COMPARISON",
+          analysisContext,
+          ...(archive ? {archiveRecord} : {}),
           primaryUrl: evidenceA.imageReference,
           contextualUrl: evidenceB.imageReference,
           primaryDate: dateAStr || "FECHA_NO_DISPONIBLE",
           contextualDate: dateBStr || "FECHA_NO_DISPONIBLE",
           expedienteId,
+            primaryBase64,
+            contextualBase64,
         }),
       });
 
+      const data = await res.json();
+      if(!res.ok)return {isSuccess:false,isSpatialBlocked:false,error:typeof data.error==='string'?data.error:'No se completó el análisis visual del reloj.'};
       if (res.ok) {
-        const data = await res.json();
+        if (data.isAiSuccess !== true) {
+          return { isSuccess: false, isSpatialBlocked: false, error: 'TEMPORAL_VISUAL_ANALYSIS_UNAVAILABLE' };
+        }
+        if (data.historyRecord?.id===comparisonId && data.historyRecord.expedienteId===expedienteId && data.historyRecord.analysisSnapshot?.result?.isAiSuccess===true) historyRecord=data.historyRecord;
+        if (archive && !historyRecord) historyError='TEMPORAL_HISTORY_NOT_CONFIRMED';
         calibratedObservation = data.calibratedObservation || "";
         observedChanges = Array.isArray(data.observedChanges) ? data.observedChanges : [];
         structuralModifications = Array.isArray(data.structuralModifications) ? data.structuralModifications : [];
@@ -327,24 +374,9 @@ export async function compareTemporalEvidence(
     }
   }
 
-  // Fallback de Calibración Gobernado sin alucinación de fechas
   if (!calibratedObservation) {
-    observedChanges = [
-      `Variación visual registrada entre la muestra A (${dateAStr || "FECHA_NO_DISPONIBLE"}) y la muestra B (${dateBStr || "FECHA_NO_DISPONIBLE"}).`,
-    ];
-    structuralModifications = [
-      "Modificación potencial de accesos o cerramientos perimetrales.",
-    ];
-    riskDiscrepancies = [
-      `Inconsistencia estructural dentro del radio de proximidad de ${spatialCheck.distanceMeters.toFixed(2)}m.`,
-    ];
-    calibratedObservation =
-      `Análisis comparativo forense GEOINT (ADR-019.13). Se evaluó Evidencia A [Fuente: ${evidenceA.source}, Fecha: ${dateAStr || "FECHA_NO_DISPONIBLE"}] ` +
-      `contra Evidencia B [Fuente: ${evidenceB.source}, Fecha: ${dateBStr || "FECHA_NO_DISPONIBLE"}]. ` +
-      `Distancia comprobada entre puntos: ${spatialCheck.distanceMeters.toFixed(2)}m (Dentro de la tolerancia de ${toleranceMeters}m). ` +
-      `Delta temporal registrado: ${temporalDeltaFormatted}. Se requiere convalidación humana de gabinete.`;
+    return { isSuccess: false, isSpatialBlocked: false, error: 'TEMPORAL_VISUAL_ANALYSIS_UNAVAILABLE' };
   }
-
   const comparison: UniversalEvidenceComparison = {
     comparisonId,
     expedienteId,
@@ -373,16 +405,17 @@ export async function compareTemporalEvidence(
       observedChanges,
       structuralModifications,
       riskDiscrepancies,
-      confidenceScore: 0.92,
+      confidenceScore: 0,
       calibratedObservation,
     },
     analystValidationStatus: GeointGovernanceStatus.PENDING_REVIEW,
   };
 
   // Crear y guardar el registro inicial de persistencia ADR-019.8 en estado PENDING_REVIEW
-  const persistenceRecord = buildTemporalComparisonRecord(comparison);
-  await saveTemporalComparisonRecord(persistenceRecord);
-  comparison.persistenceRecord = persistenceRecord;
+  comparison.persistenceRecord = historyRecord || buildTemporalComparisonRecord(comparison);
+  comparison.historySaved = Boolean(historyRecord);
+  if(comparison.historySaved&&typeof window!=="undefined"&&typeof window.dispatchEvent==="function")window.dispatchEvent(new CustomEvent("perfilador:ordered-source-ready",{detail:{projectId:expedienteId,stage:"clock"}}));
+  if (historyError) comparison.historyError=historyError;
 
   return {
     isSuccess: true,
@@ -432,6 +465,7 @@ export async function runTemporalComparison(
 
   if (typeof window !== "undefined") {
     try {
+      const [primaryBase64,contextualBase64]=await Promise.all([readTemporalImage(primaryUrl),readTemporalImage(contextualUrl)]);
       const res = await fetch("/api/analyze-vision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -439,6 +473,8 @@ export async function runTemporalComparison(
           mode: "TEMPORAL_COMPARISON",
           primaryUrl,
           contextualUrl,
+          primaryBase64,
+          contextualBase64,
           primaryDate: pDate,
           contextualDate: cDate,
           expedienteId,
@@ -455,7 +491,8 @@ export async function runTemporalComparison(
           observedChanges: Array.isArray(data.observedChanges) ? data.observedChanges : [],
           structuralModifications: Array.isArray(data.structuralModifications) ? data.structuralModifications : [],
           riskDiscrepancies: Array.isArray(data.riskDiscrepancies) ? data.riskDiscrepancies : [],
-          isAiSuccess: true,
+          isAiSuccess: data.isAiSuccess === true,
+          error: data.isAiSuccess === true ? undefined : "AI_RESPONSE_NOT_VERIFIED",
         };
       }
     } catch (err: any) {
@@ -470,15 +507,9 @@ export async function runTemporalComparison(
     calibratedObservation:
       `[PROCESAMIENTO CALIBRADO LOCAL] Comparación basada en evidencia A (${pDate}) y evidencia B (${cDate}). ` +
       `Delta temporal estimado: ${formattedDeltaFallback}. Se requiere convalidación de gabinete.`,
-    observedChanges: [
-      `Diferencia temporal registrada: ${formattedDeltaFallback}.`,
-    ],
-    structuralModifications: [
-      "Alteración potencial en accesos o cerramientos perimetrales.",
-    ],
-    riskDiscrepancies: [
-      "Divergencia estructural entre muestras.",
-    ],
+    observedChanges: [],
+    structuralModifications: [],
+    riskDiscrepancies: [],
     isAiSuccess: false,
     error: "AI_NO_RESPONSE: Respuesta HTTP no disponible. Fallback calibrado aplicado.",
   };

@@ -1,5 +1,6 @@
+import {PERFILADOR_SCINCE_METHOD,validPerfiladorScinceArea} from './perfiladorScinceArea';
 import 'server-only';
-import {isScinceCompactSnapshotV2} from './scinceCompactSnapshot';
+import {isScinceCompactSnapshotV2,SCINCE_PINNED_REFERENCE_MAX_UNITS} from './scinceCompactSnapshot';
 import type {ScinceCompactSnapshotV2} from '../types/scinceCompactSnapshot';
 import {catalogIndicators,isValidOfficialBaseProfile2020} from './scinceOfficialProfile';
 import {fingerprintScinceCanonicalPoint} from './scinceGeographyBinding';
@@ -28,7 +29,7 @@ export function isValidScinceMultiunit(value: unknown): value is ScinceMultiunit
     if (!m || m.schemaVersion !== 'SCINCE_PRODUCTIVE_COVERAGE_V2' || m.support !== 'PRODUCTIVE_UNIT_CONTEXT' ||
       m.source !== 'INEGI_CPV2020_LOCAL_POSTGIS' || m.normalizer !== 'SCINCE_MULTIUNIT_NORMALIZER_V1' ||
       !['REQUIRES_PPC_REVIEW','INCORPORATED'].includes(m.humanReviewStatus) || typeof m.queryTimestamp!=='string' || !Number.isFinite(Date.parse(m.queryTimestamp)) ||
-      m.aggregationMethod !== 'FULL_DISJOINT_SOURCE_UNITS_ONLY' || !m.territorialUnits.length || m.territorialUnits.length>500 ||
+      m.aggregationMethod !== 'FULL_DISJOINT_SOURCE_UNITS_ONLY' || !m.territorialUnits.length || m.territorialUnits.length>SCINCE_PINNED_REFERENCE_MAX_UNITS ||
       !m.methodologicalWarnings.length || !m.methodologicalWarnings.every(s=>typeof s==='string')) return false;
     const origin=readScinceCanonicalGeography(m.geometry);
     const a=m.scinceAnalysisArea;
@@ -37,7 +38,7 @@ export function isValidScinceMultiunit(value: unknown): value is ScinceMultiunit
     if (a) {
       const fp=origin.type==='INDIVIDUAL'?fingerprintScinceCanonicalPoint(origin):fingerprintScinceCoverageGeography(origin);
       const expansion=origin.type==='INDIVIDUAL'?a.configuration.individualBaseRadiusMeters:origin.type==='CORRIDOR'?a.configuration.lineContextExpansionMeters:a.configuration.polygonContextExpansionMeters;
-      if (a.version!=='SCINCE_ANALYSIS_AREA_V1' || a.calculationMethod!=='LOCAL_AEQD_WGS84_CIRCUMSCRIBED_128_V1' ||
+      if (a.calculationMethod===PERFILADOR_SCINCE_METHOD ? !validPerfiladorScinceArea(a,origin,fp) : (a.version!=='SCINCE_ANALYSIS_AREA_V1' || a.calculationMethod!=='LOCAL_AEQD_WGS84_CIRCUMSCRIBED_128_V1' ||
         a.centerMethod!==(origin.type==='INDIVIDUAL'?'SOURCE_POINT':origin.type==='CORRIDOR'?'METRIC_LINE_MIDPOINT':'METRIC_MINIMUM_BOUNDING_CIRCLE') ||
         !isValidScinceRadiusConfiguration(a.configuration) || a.sourceGeographyId!==origin.geographyId || a.sourceGeometryRevision!==fp ||
         a.geometryType!=='Polygon' || geography.geometry.type!=='Polygon' || a.containmentVerified!==true ||
@@ -46,7 +47,7 @@ export function isValidScinceMultiunit(value: unknown): value is ScinceMultiunit
         a.contextExpansionMeters!==expansion || Math.abs(a.analysisRadiusMeters-a.coverageRadiusMeters-expansion)>1e-7 ||
         Math.abs(a.constructionRadiusMeters-a.analysisRadiusMeters/Math.cos(Math.PI/128))>1e-7 ||
         origin.type==='INDIVIDUAL' && (a.coverageRadiusMeters!==0 || origin.geometry.type!=='Point' || a.center.lng!==origin.geometry.coordinates[0] || a.center.lat!==origin.geometry.coordinates[1]) ||
-        typeof a.projection!=='string' || !a.projection.startsWith('+proj=aeqd ')) return false;
+        typeof a.projection!=='string' || !a.projection.startsWith('+proj=aeqd '))) return false;
       if (!equal(m.geographyBinding,{geographyId:origin.geographyId,geographyType:origin.type,geographyFingerprint:fp})) return false;
     } else if (origin.type==='INDIVIDUAL' || m.rawScinceIndicators!==undefined || m.derivedSociodemographicProfile!==undefined || m.officialBaseProfile!==undefined || m.estimatedCurrentProfile!==undefined) return false;
     const base = buildScinceCanonicalCoverage({projectId:m.projectId,geography,crs:4326,

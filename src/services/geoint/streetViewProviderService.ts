@@ -1,6 +1,7 @@
 import { buildStreetViewUrl } from "@/lib/googleStreetView";
 
 export interface StreetViewPanoramaOptions {
+  signal?:AbortSignal;
   size?: string;
   fov?: number;
   pitch?: number;
@@ -29,11 +30,6 @@ export async function fetchStreetViewPanorama(
   options?: StreetViewPanoramaOptions
 ): Promise<StreetViewPanoramaResult> {
   try {
-    const apiKey =
-      process.env.GOOGLE_MAPS_API_KEY ??
-      process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ??
-      null;
-
     // Permitir mock in-memory para entorno de pruebas automatizadas (unit tests)
     const mockMap = (global as any).__MOCK_STREETVIEW_METADATA_MAP__;
     if (mockMap) {
@@ -70,24 +66,8 @@ export async function fetchStreetViewPanorama(
       }
     }
 
-    if (!apiKey) {
-      console.warn(`[streetViewProviderService] API Key ausente para lat: ${lat}, lng: ${lng}`);
-      return {
-        url: null,
-        dataUrl: null,
-        isAvailable: false,
-        panoramaLat: null,
-        panoramaLng: null,
-        panoramaId: null,
-        captureDate: "FECHA_NO_DISPONIBLE",
-        error: "NO_PANORAMA_METADATA: GOOGLE_MAPS_API_KEY ausente.",
-      };
-    }
-
-    // 1. Consultar Google Street View Metadata API con source=outdoor
-    const metadataUrl = `https://maps.googleapis.com/maps/api/streetview/metadata?location=${lat},${lng}&source=outdoor&key=${apiKey}`;
-    const metaRes = await fetch(metadataUrl);
-
+    const metadataUrl = `/api/streetview/metadata?${new URLSearchParams({lat:String(lat),lng:String(lng)})}`;
+    const metaRes = await fetch(metadataUrl, { signal: options?.signal?AbortSignal.any([options.signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000), cache: 'no-store' });
     if (!metaRes.ok) {
       return {
         url: null,
@@ -123,15 +103,15 @@ export async function fetchStreetViewPanorama(
     const realDate = metaData.date ? String(metaData.date) : "FECHA_NO_DISPONIBLE";
     const copyright = metaData.copyright || "© Google";
 
-    const staticUrl = buildStreetViewUrl(lat, lng, options);
+    const staticUrl = buildStreetViewUrl(realLat, realLng, { ...options, pano: realPanoId });
 
     // Intentar resolver la imagen a través del proxy local si aplica
     let dataUrl: string | null = null;
     if (staticUrl) {
       try {
-        const proxyUrl = `/api/proxy-image?url=${encodeURIComponent(staticUrl)}`;
-        const res = await fetch(proxyUrl);
-        if (res.ok) {
+        const proxyUrl = staticUrl;
+        const res = await fetch(proxyUrl,{signal:options?.signal?AbortSignal.any([options.signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)});
+        if (res.ok && (res.headers.get("content-type")||"").startsWith("image/")) {
           const blob = await res.blob();
           dataUrl = await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
@@ -169,3 +149,4 @@ export async function fetchStreetViewPanorama(
     };
   }
 }
+

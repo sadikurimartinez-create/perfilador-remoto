@@ -1,7 +1,7 @@
 export interface UnifiedGeoDataset {
   provider: string;
   dataType: "hydrology" | "meteorology" | "infrastructure" | "osint" | "demographic" | "satellite";
-  observed_at: string; // ISO date of actual real-world occurrence
+  observed_at: string | null; // null when the source has no publication time
   ingested_at: string; // ISO date of system collection
   geometry: {
     type: "Point" | "LineString" | "Polygon" | "MultiPolygon" | "RasterFootprint" | "Unknown";
@@ -45,7 +45,7 @@ export class GeoDataNormalizerEngine {
   ): UnifiedGeoDataset {
     const ingested_at = new Date().toISOString();
     let dataType: UnifiedGeoDataset["dataType"] = "infrastructure";
-    let observed_at = ingested_at;
+    let observed_at: string | null = ingested_at;
     let geomType: UnifiedGeoDataset["geometry"]["type"] = "Point";
     let geomCoords: any = [lng, lat];
     let spatialVal: number | null = null;
@@ -77,13 +77,17 @@ export class GeoDataNormalizerEngine {
         if (action === "places") {
           dataType = "infrastructure";
           payload = {
-            places: rawData?.results?.map((p: any) => ({
-              id: p.place_id || p.id,
-              name: p.name,
+            places: (Array.isArray(rawData?.results)?rawData.results:['escuelas','expendiosAlcohol','chatarrerasOTalleres','otros'].flatMap(key=>Array.isArray(rawData?.[key])?rawData[key]:[])).map((p: any) => ({
+              id: p.placeId || p.place_id || p.id,
+              name: p.nombre || p.name,
               rating: p.rating,
               types: p.types || [],
-              address: p.vicinity || p.formatted_address
-            })) || []
+              address: p.direccion || p.vicinity || p.formatted_address,
+              lat:p.lat ?? p.geometry?.location?.lat,lng:p.lng ?? p.geometry?.location?.lng,
+              reviews:p.reviews || [],reviewsStatus:p.reviewsStatus,
+              sourceReference:p.sourceReference,googleMapsUrl:p.googleMapsUrl,acquiredAt:p.acquiredAt
+            })),
+            acquisition:rawData?.acquisition,query:rawData?.query
           };
         } else if (action === "routes") {
           dataType = "infrastructure";
@@ -327,8 +331,23 @@ export class GeoDataNormalizerEngine {
         break;
 
 
-      case "telegram":
       case "x":
+        sourceName='X API v2 recent search';sourceUrl='https://api.x.com/2/tweets/search/recent';
+        license='X API Terms';sourceAuthority=15;dataType='osint';
+        observed_at=Array.isArray(rawData)&&rawData.length?rawData.map((post:any)=>post.created_at).filter((date:any)=>typeof date==='string'&&Number.isFinite(Date.parse(date))).sort().at(-1)??null:null;
+        temporalFreshness=observed_at?Math.max(5,Math.round(30-Math.min(25,(Date.now()-Date.parse(observed_at))/3600000*2))):0;
+        geomType='Unknown';geomCoords=null;spatialVal=null;spatialUnit='global';geospatialPrecision=0;
+        spatialDesc='Collection of posts: textual query is not a geographic observation. Per-post coordinates are preserved only when provided by X.';
+        payload={posts:Array.isArray(rawData)?rawData:[],acquisition:rawData?.acquisition};
+        confidenceNotes='Unverified social posts; publication time differs from acquisition. No map-center substitution.';
+        break;
+      case "telegram":
+        sourceName='Telegram Bot API delivered updates';sourceUrl='https://api.telegram.org/';license='Telegram API Terms';sourceAuthority=15;dataType='osint';
+        observed_at=Array.isArray(rawData)&&rawData.length?rawData.map((message:any)=>message.fecha).filter((date:any)=>typeof date==='string'&&Number.isFinite(Date.parse(date))).sort().at(-1)??null:null;
+        temporalFreshness=observed_at?Math.max(5,Math.round(30-Math.min(25,(Date.now()-Date.parse(observed_at))/3600000*2))):0;
+        geomType='Unknown';geomCoords=null;spatialVal=null;spatialUnit='global';geospatialPrecision=0;spatialDesc='Only bot-delivered groups/channels; no coordinates inferred from chat names.';
+        payload={messages:Array.isArray(rawData)?rawData:[],acquisition:rawData?.acquisition};confidenceNotes='Unverified received messages; authentication alone does not prove group reception.';
+        break;
       case "reddit":
         sourceName = `${providerId.toUpperCase()} Public Feed`;
         license = "OSINT Scraped Data";
@@ -343,7 +362,7 @@ export class GeoDataNormalizerEngine {
         observed_at = postTimestamp;
         
         // Freshness decay penalty for OSINT
-        const hoursAgo = (Date.now() - new Date(observed_at).getTime()) / 3600000;
+        const hoursAgo = (Date.now() - new Date(observed_at??ingested_at).getTime()) / 3600000;
         temporalFreshness = Math.max(5, Math.round(30 - Math.min(25, hoursAgo * 2))); // drops 2 pts per hour, max penalty of 25
 
         // Spatial precision penalty if no precise GPS coordinates exist
@@ -549,8 +568,13 @@ export class GeoDataNormalizerEngine {
         break;
 
 
-      case "telegram":
       case "x":
+        primarySource='X API v2 public posts';intermediary='Authenticated recent search';
+        transformations.push('Retain publication date, author ID, username when supplied, post ID and canonical source URL','Deduplicate post IDs; retain per-post geographic coordinates only if supplied by X','Collection geometry remains Unknown; no map-center substitution');
+        break;
+      case "telegram":
+        primarySource='Telegram Bot API delivered group/channel messages';intermediary='getUpdates without acknowledgements';transformations.push('Preserve source chat/message IDs, real publication time and public message URL when available','Deduplicate repeated updates; retain edited message lineage','Keep geometry Unknown unless the message itself supplies a location; no map-center substitution');
+        break;
       case "reddit":
         primarySource = `${providerId.toUpperCase()} Social Media Platform / Citizen Witness Reports`;
         intermediary = `${providerId.toUpperCase()} Developer API & Scraper Core`;

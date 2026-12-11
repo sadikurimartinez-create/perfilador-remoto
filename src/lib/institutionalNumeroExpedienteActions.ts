@@ -6,7 +6,7 @@ import { getPool } from "@/lib/db";
 import { buildNumeroExpedienteFields, resolvePerfiladorIniciales } from "@/utils/documentIdentity";
 
 export async function assignInstitutionalNumeroExpediente(projectId: string) {
-  const access = await authorizeInstitutionalProjectAccess({ projectId, action: "WRITE", sessionToken: cookies().get("ceipol_session")?.value });
+  const access = await authorizeInstitutionalProjectAccess({ projectId, action: "WRITE", sessionToken: (await cookies()).get("ceipol_session")?.value });
   if (!access.allowed) throw new Error(`PROJECT_FOLIO_ACCESS_DENIED:${access.code}`);
   const db = getInstitutionalAdminDb();
   const project = db.collection("projects").doc(access.projectId);
@@ -17,6 +17,8 @@ export async function assignInstitutionalNumeroExpediente(projectId: string) {
     const snapshot = await transaction.get(project);
     if (!snapshot.exists) throw new Error("PROJECT_NOT_FOUND");
     const data = snapshot.data()!;
+    if(typeof data.numeroExpediente==='string'&&/^[A-Z]{2,8}-\d{6}-\d{2,}-(?:Min|Per|Pan|Inu|Geo)$/.test(data.numeroExpediente))return {numeroExpediente:data.numeroExpediente,numeroExpedienteAsignadoAt:data.numeroExpedienteAsignadoAt,numeroExpedienteSequence:data.numeroExpedienteSequence,perfiladorIniciales:data.perfiladorIniciales,numeroExpedienteVersion:'UNIFIED_DOCUMENT_IDENTITY_V1'};
+    if(data.documentGovernance?.folio&&/^[A-Z]{2,8}-\d{6}-\d{2,}-(?:Min|Per|Pan|Inu|Geo)$/.test(data.documentGovernance.folio))return {numeroExpediente:data.documentGovernance.folio,numeroExpedienteAsignadoAt:Date.parse(data.documentGovernance.createdAt),numeroExpedienteSequence:data.documentGovernance.sequence,perfiladorIniciales:data.documentGovernance.initials,numeroExpedienteVersion:'UNIFIED_DOCUMENT_IDENTITY_V1'};
     if ((data.deleted !== undefined && data.deleted !== false) || data.estado === "ARCHIVADO" || data.status === "ARCHIVADO") throw new Error("PROJECT_FOLIO_INACCESSIBLE");
     if (typeof data.numeroExpediente === "string" && /^\d{8}-\d{4}-[A-ZÑ]{2,5}$/.test(data.numeroExpediente.trim().toLocaleUpperCase("es-MX"))) {
       return { numeroExpediente: data.numeroExpediente.trim(), numeroExpedienteAsignadoAt: data.numeroExpedienteAsignadoAt,

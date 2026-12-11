@@ -1,0 +1,24 @@
+'use strict';
+require('ts-node').register({transpileOnly:true,compilerOptions:{module:'CommonJS',moduleResolution:'Node'}});
+require('tsconfig-paths').register({baseUrl:process.cwd(),paths:{'@/*':['src/*']}});
+const Module=require('module'),load=Module._load;Module._load=function(id,...args){return id==='server-only'?{}:load.call(this,id,...args);};
+const assert=require('assert/strict'),XLSX=require('xlsx'),JSZip=require('jszip'),{createHash}=require('crypto');
+(async()=>{
+  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['fecha','incidente','folio'],['2026-01-15','SYNTHETIC_ONLY','SYNTHETIC-1']]),'Eventos');
+  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['codigo','etiqueta'],[1,'SYNTHETIC_REFERENCE']]),'Catalogo');
+  const zip=await JSZip.loadAsync(XLSX.write(book,{type:'buffer',bookType:'xlsx',compression:true})),entry=zip.file('xl/worksheets/sheet1.xml');
+  const xml=(await entry.async('string')).replace(/<dimension ref="[^"]*"\/>/,'<dimension ref="A1:AU1048576"/>').replace('</sheetData>',' '.repeat(21*1024*1024)+'<row r="1048576"><c r="AU1048576" s="0"/></row></sheetData>');
+  zip.file('xl/worksheets/sheet1.xml',xml);const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});assert(bytes.length<3*1024*1024);
+  const {extractAnalysisAttachment}=require('../src/modules/incidence-analysis/extraction.ts');
+  const source=await extractAnalysisAttachment({id:'capacity-probe',type:'XLSX',description:'Synthetic capacity fixture',purpose:'Verify sparse reading',role:'EVENTS',file:{name:'synthetic.xlsx',size:bytes.length,mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sha256:createHash('sha256').update(bytes).digest('hex')}},bytes,'2025-01-01','2026-10-30');
+  assert.equal(source.profile.received,1);assert.equal(source.rows.length,1);assert.equal(source.rows[0].date,'2026-01-15');assert.equal(source.rows[0].locator,'hoja:Eventos/fila:2');
+  console.log(JSON.stringify({status:'INCIDENCE_XLSX_CAPACITY_PROBE_PASSED',synthetic:true,expandedFixtureAbove20MB:true,virtualRows:1048576,events:1,institutionalRecordsRead:0,privateFilesIncluded:false}));
+  const inspection=await require('../src/modules/incidence-analysis/fileInspection.ts').inspectAnalysisFile('synthetic.xlsx',bytes),workflow=require('../src/modules/incidence-analysis/workflow.ts');
+  assert.equal(inspection.recommendedSheet,'Eventos');assert.equal(inspection.suggestedRole,'EVENTS');
+  const attachment=workflow.prepareAttachmentDefaults({id:'assisted-probe',type:'',description:'',purpose:'Verify assisted preparation',file:{name:'synthetic.xlsx',size:bytes.length,mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sha256:createHash('sha256').update(bytes).digest('hex')}},inspection);
+  assert.equal(attachment.sheetName,undefined);assert.equal(attachment.role,'EVENTS');assert.equal(attachment.coverageFrom,undefined);
+  const all=await require('../src/modules/incidence-analysis/workbookSources.ts').readWorkbookAnalysisSources(attachment,bytes,'2025-01-01','2026-10-30');
+  assert.equal(all.length,2);assert.equal(all.filter(s=>s.role==='EVENTS').length,1);assert.equal(all.filter(s=>s.role==='CONTEXT').length,1);
+  const input={...require('../src/modules/incidence-analysis/model.ts').emptyAnalysisInput(),objective:'Verify assisted preparation',from:'2025-01-01',to:'2026-10-30',usePlatformCorpus:false,attachments:[attachment],crossingInstructions:workflow.suggestedCrossing};assert.deepEqual(workflow.workflowIssues(input,{[attachment.id]:inspection}),[]);
+  console.log(JSON.stringify({status:'INCIDENCE_ASSISTED_FILE_PROBE_PASSED',synthetic:true,allPopulatedWorksheets:true,worksheetSources:all.length,completeCoverageInferred:false,personalDataSent:false}));
+})().catch(()=>{console.error(JSON.stringify({status:'INCIDENCE_XLSX_CAPACITY_PROBE_FAILED'}));process.exitCode=1;});

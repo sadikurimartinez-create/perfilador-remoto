@@ -108,7 +108,7 @@ export async function POST(req: Request) {
   try {
     if (req.headers.get('origin') !== new URL(req.url).origin || req.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({error:'PANDILLAS_ACCESS_DENIED'},{status:403});
     const body = await req.json();
-    const access = await authorizeInstitutionalProjectAccess({sessionToken:cookies().get('ceipol_session')?.value,projectId:body.projectId,action:'WRITE'});
+    const access = await authorizeInstitutionalProjectAccess({sessionToken:(await cookies()).get('ceipol_session')?.value,projectId:body.projectId,action:'WRITE'});
     if (!access.allowed) return NextResponse.json({error:'PANDILLAS_ACCESS_DENIED'},{status:403});
     const {
       nombre = "",
@@ -139,9 +139,11 @@ export async function POST(req: Request) {
 
     // 1. CARGAR Y PARSEAR EL DATASET LOCAL DESDE EXCEL (INVENTARIO PANDILLAS.xlsx)
     const csvRows: any[] = [];
+    let localDatasetStatus:'AVAILABLE'|'NOT_AVAILABLE'='NOT_AVAILABLE';
     let xlsxPath = path.join(process.cwd(), "INVENTARIO PANDILLAS.xlsx");
     
     try {
+      if(process.env.NODE_ENV==='production')throw new Error('LOCAL_DATASET_DISABLED_IN_PRODUCTION');
       let fileBuffer;
       try {
         fileBuffer = await fs.readFile(xlsxPath);
@@ -184,8 +186,9 @@ export async function POST(req: Request) {
         });
       }
       console.log(`[API Pandillas] XLSX cargado con éxito. Total registros: ${csvRows.length}`);
+      localDatasetStatus='AVAILABLE';
     } catch (err) {
-      console.warn("[API Pandillas] No se pudo leer el archivo XLSX. Continuando con datos vacíos.", err);
+      console.warn("[API Pandillas] Dataset local no disponible; no se infiere ausencia de integrantes ni de hechos.");
     }
 
     // 2. MATCH GEOGRÁFICO Y CORRELACIÓN DE DOMICILIOS
@@ -270,6 +273,7 @@ Fecha de Operación: ${todayStr}
 * Contexto y Notas del Investigador: ${contextoUsuario || "Sin anotaciones complementarias"}
 
 - Datos Semilla Localizados en el Dataset (Domicilios Pandillas.csv) para esta zona/búsqueda:
+Estado de disponibilidad del dataset local: ${localDatasetStatus}. NOT_AVAILABLE significa que no se consultó el corpus; no acredita ausencia de integrantes, domicilios o hechos. No atribuyas al dataset información obtenida de otras fuentes.
 ${JSON.stringify(seedAddresses, null, 2)}
 
 - Archivos Anexos Contextualizados:
@@ -364,6 +368,7 @@ Ejecuta un barrido inteligente OSINT mediante Google Search sobre la pandilla "$
         isAiGenerated: true,
         sweepStatus: isEmpty ? "EMPTY" : "SUCCESS",
         providerProvenance,
+        localDatasetStatus,
       });
     } else {
       console.warn("[API Pandillas] Los servicios de IA no están disponibles. El análisis queda NOT_READY.");
@@ -372,7 +377,8 @@ Ejecuta un barrido inteligente OSINT mediante Google Search sobre la pandilla "$
           error: "No fue posible generar un análisis gobernado de pandillas.",
           analysisReadiness: "NOT_READY",
           sweepStatus: "NOT_CONFIGURED",
-          isAiGenerated: false
+          isAiGenerated: false,
+          localDatasetStatus,
         },
         { status: 503 }
       );

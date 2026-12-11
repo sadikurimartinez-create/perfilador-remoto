@@ -1,9 +1,11 @@
+import { perfiladorAnalysisArea } from "@/utils/perfiladorAnalysisArea";
 import type { CifaSourceEnvelope } from "@/utils/cifaAcquisition";
 import { canonicalizeDenuePoisForInstitutionalAnalysis, type DenueCanonicalPoi } from "@/utils/denueCanonicalPoi";
 import type { CanonicalProjectGeography } from "@/utils/canonicalProjectGeography";
 import type { CrimeIncidenceExportContract } from "@/types/crimeIncidenceExportContract";
 import { makeFirestoreSafe } from "@/utils/firestoreSafe";
 import { canonicalizeCifaUrl } from "@/utils/cifaMultisourceDeduplication";
+import {canConfirmCifaObservedSource,isAdmissibleCifaRecordStatus} from './cifaObservedAdmission';
 
 export type PersistedDenuePoi = Omit<DenueCanonicalPoi, "raw"> & { distanceMeters: number | null };
 
@@ -16,7 +18,7 @@ export function prepareDenuePoisForProject(
     if (response.exito === false || (response.denueStatus && response.denueStatus !== "SUCCESS") ||
       (response.epistemicIntegrity?.acquisitionStatus && response.epistemicIntegrity.acquisitionStatus !== "ACQUIRED")) return [];
   }
-  return canonicalizeDenuePoisForInstitutionalAnalysis(data, options).institutionalPois.map(({ raw, ...poi }) => {
+  return canonicalizeDenuePoisForInstitutionalAnalysis(data, {...options,rectorArea:perfiladorAnalysisArea({canonicalGeography:options.canonicalGeography})??undefined}).institutionalPois.map(({ raw, ...poi }) => {
     const distance = Number(raw.distancia_m ?? raw.distanceMeters);
     return makeFirestoreSafe({
       ...poi,
@@ -68,6 +70,8 @@ export interface PersistedCifaFinding {
   snippet?: string;
   text?: string;
   publishedAt?: string;
+  spatialStatus?: 'TEXT_MATCH_NOT_GEOCODED'|'NOT_ESTABLISHED';
+  locationMatches?:string[];
   provenance: Record<string, unknown>;
   sourceObservations: Array<Record<string, unknown>>;
   epistemicIntegrity: Record<string, unknown>;
@@ -98,29 +102,32 @@ export function prepareCifaFindingsForProject(sources: CifaSourceEnvelope[]): Pe
   const findings: PersistedCifaFinding[] = [];
   const byId = new Map<string, PersistedCifaFinding>();
   for (const source of sources) {
-    if (source.acquisitionMode !== "OBSERVED" || source.acquisitionStatus !== "ACQUIRED" ||
-      source.semanticRole !== "SOURCE_FACT" || source.isSimulated !== false || source.applicable === false ||
+    if (!canConfirmCifaObservedSource(source) ||
       source.sourceKey === "apis_gubernamentales" || !source.acquiredAt) continue;
     for (const record of observedRecords(source.data)) {
       const integrity = record.epistemicIntegrity as Record<string, unknown> | undefined;
       if (record.isSimulated === true || record.acquisitionMode === "AI_GENERATED" ||
-        (record.acquisitionStatus && record.acquisitionStatus !== "ACQUIRED") ||
+        !isAdmissibleCifaRecordStatus(record.acquisitionStatus,source.acquisitionStatus) ||
         integrity?.acquisitionMode === "AI_GENERATED" || integrity?.isSimulated === true ||
-        (integrity?.acquisitionStatus && integrity.acquisitionStatus !== "ACQUIRED") ||
+        !isAdmissibleCifaRecordStatus(integrity?.acquisitionStatus,source.acquisitionStatus) ||
         (integrity?.semanticRole && integrity.semanticRole !== "SOURCE_FACT")) continue;
       const title = stringField(record.title ?? record.titular);
       const snippet = stringField(record.snippet);
       const content = stringField(record.text ?? record.content ?? record.description);
       if (!title && !snippet && !content) continue;
-      const directUrl = stringField(record.link ?? record.url ?? record.permalink);
+      const directUrl = stringField(record.link ?? record.url ?? record.permalink ?? record.sourceUrl);
       const sourceUrl = directUrl ?? stringField(record.sourceUrl) ?? source.sourceUrl;
       const nativeId = stringField(record.id ?? record.sourceEvidenceId ?? record.traceabilityId);
       const id = directUrl ? `url:${canonicalizeCifaUrl(directUrl) || directUrl}` :
         `${source.providerId}:${nativeId || `${title || ""}|${content || snippet || ""}`}`;
       const observedAt = stringField(record.observedAt) ?? source.acquiredAt;
+      const spatialStatus:NonNullable<PersistedCifaFinding['spatialStatus']>=record.spatialStatus==='TEXT_MATCH_NOT_GEOCODED'?'TEXT_MATCH_NOT_GEOCODED':'NOT_ESTABLISHED';
+      const locationMatches=Array.isArray(record.locationMatches)?record.locationMatches.filter((v):v is string=>typeof v==='string').slice(0,20).map(v=>v.slice(0,200)):[];
       const sourceObservation = makeFirestoreSafe({
         providerId: source.providerId, providerName: source.providerName,
         sourceType: source.sourceType, sourceReference: source.sourceReference,
+        collectionAcquisitionStatus:source.acquisitionStatus,
+        spatialStatus,locationMatches,
         sourceUrl: sourceUrl ?? null, query: source.query,
         observedAt, acquiredAt: source.acquiredAt,
       });
@@ -139,17 +146,22 @@ export function prepareCifaFindingsForProject(sources: CifaSourceEnvelope[]): Pe
         acquisitionStatus: "ACQUIRED" as const, semanticRole: "SOURCE_FACT" as const,
         isSimulated: false as const, title, snippet, text: content,
         publishedAt: stringField(record.publishedAt ?? record.date),
+        spatialStatus,locationMatches,
         provenance: {
           providerId: source.providerId, providerName: source.providerName,
           sourceId: source.sourceId, sourceReference: source.sourceReference,
           rawSourceReference: source.rawSourceReference, sourceUrl: sourceUrl ?? null,
           query: source.query, requestedAt: source.requestedAt, acquiredAt: source.acquiredAt,
+          collectionAcquisitionStatus:source.acquisitionStatus,
+          spatialStatus,locationMatches,
         },
         sourceObservations: [sourceObservation],
         epistemicIntegrity: {
           sourceId: source.sourceId, providerId: source.providerId, providerName: source.providerName,
           sourceType: source.sourceType, acquisitionMode: "OBSERVED", acquisitionStatus: "ACQUIRED",
           semanticRole: "SOURCE_FACT", validationStatus: "UNREVIEWED", isSimulated: false,
+          collectionAcquisitionStatus:source.acquisitionStatus,
+          spatialStatus,locationMatches,
           observedAt, acquiredAt: source.acquiredAt, sourceReference: source.sourceReference,
           rawSourceReference: source.rawSourceReference, sourceUrl: sourceUrl ?? null, query: source.query,
         },

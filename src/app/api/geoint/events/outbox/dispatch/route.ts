@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== new URL(request.url).origin || request.headers.get("sec-fetch-site") === "cross-site") return NextResponse.json({ error: "INVALID_ORIGIN" }, { status: 403 });
   try {
-    const sessionToken = cookies().get("ceipol_session")?.value;
+    const sessionToken = (await cookies()).get("ceipol_session")?.value;
     const actor = await resolveInstitutionalSessionIdentity(sessionToken);
     if (!["ADMIN", "SUPER_ADMIN"].includes(actor.role)) return NextResponse.json({ error: "ADMINISTRATIVE_OPERATION_REQUIRED" }, { status: 403 });
     const grants = await getPool().query("SELECT project_id FROM public.institutional_project_access WHERE institutional_user_id = $1 AND revoked_at IS NULL AND relation = 'ASSIGNED' AND 'WRITE' = ANY(allowed_actions)", [actor.institutionalUserId]);

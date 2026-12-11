@@ -2,6 +2,7 @@ import { IProvider, ProviderResponse, HealthCheckResult } from "./baseProvider";
 import { GeoDataNormalizerEngine } from "./geoNormalizer";
 import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
 import { searchReddit } from "@/utils/socialProviders";
+import { classifyExternalFailure } from '@/utils/externalProviderError';
 
 function hasRedditBearer(): boolean {
   return Boolean((process.env.PGP_REDDIT_BEARER_TOKEN || process.env.REDDIT_BEARER_TOKEN)?.trim());
@@ -96,7 +97,7 @@ export class RedditProvider implements IProvider {
         confidence: normalized.confidence.score,
         payload: normalized,
         latency: Date.now() - start,
-        metadata: { version: "2.1.0" },
+        metadata: { version: "2.1.0",acquisitionStatus:data.length?'ACQUIRED':'NO_DATA',recordsCount:data.length },
         ...provenance
       };
     } catch (err: any) {
@@ -143,7 +144,7 @@ export class RedditProvider implements IProvider {
         latencyMs: Date.now() - start,
         details: err.message || String(err),
         timestamp: new Date().toISOString(),
-        authenticationStatus: "invalid",
+        authenticationStatus: ['AUTH_FAILED','ACCESS_RESTRICTED'].includes(classifyExternalFailure(err).failure.reason)?'invalid':'unknown',
         availability: 0
       };
     }

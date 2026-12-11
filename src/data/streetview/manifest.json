@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "INEGI_STREET_VIEW_ROADS_V1",
+  "referenceYear": 2020,
+  "sourceUrl": "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/889463807469/01_aguascalientes.zip",
+  "sourceZipSha256": "744058229ebe6990140471605633926611b709476c85ba378892a55be0d169b7",
+  "layer": "01e",
+  "featureCount": 60084,
+  "partitions": [
+    {
+      "municipality": "01001",
+      "name": "roads-01001-2020.json.gz",
+      "featureCount": 33744,
+      "bbox": [
+        -102.52189461,
+        21.67126633,
+        -102.06763597,
+        22.05432902
+      ],
+      "bytes": 1055917,
+      "sha256": "3806de585e98fa4e05042c972250876d9bd60ebfc7c1e42ca9f6d5b600110e91"
+    },
+    {
+      "municipality": "01002",
+      "name": "roads-01002-2020.json.gz",
+      "featureCount": 4455,
+      "bbox": [
+        -102.20996386,
+        21.98209926,
+        -101.86421817,
+        22.29957385
+      ],
+      "bytes": 234342,
+      "sha256": "f8b33737451d7f0da3935f08d31b279ecd7220d9bfbfb69f528e11b0ebc3bd39"
+    },
+    {
+      "municipality": "01003",
+      "name": "roads-01003-2020.json.gz",
+      "featureCount": 4376,
+      "bbox": [
+        -102.8476075,
+        21.77127922,
+        -102.61501842,
+        22.05044095
+      ],
+      "bytes": 169467,
+      "sha256": "0c2af0948482932399deb04959be4e4b15bee20cc91a526cb1cc27a2ee2751b9"
+    },
+    {
+      "municipality": "01004",
+      "name": "roads-01004-2020.json.gz",
+      "featureCount": 1111,
+      "bbox": [
+        -102.33175285,
+        22.31377255,
+        -102.24913709,
+        22.44575843
+      ],
+      "bytes": 44569,
+      "sha256": "db78c6bd48dce335e2a2a851deb39ed5846d5eab84523a561c5abbe5fc7a554c"
+    },
+    {
+      "municipality": "01005",
+      "name": "roads-01005-2020.json.gz",
+      "featureCount": 6057,
+      "bbox": [
+        -102.55491462,
+        21.84438709,
+        -102.26992735,
+        22.02850158
+      ],
+      "bytes": 228956,
+      "sha256": "a6d3fac100d864aeac200aeb83995fc8aee80067416e01040ed0fd0b15c7b03d"
+    },
+    {
+      "municipality": "01006",
+      "name": "roads-01006-2020.json.gz",
+      "featureCount": 1972,
+      "bbox": [
+        -102.34554554,
+        22.0479306,
+        -102.19371087,
+        22.17324092
+      ],
+      "bytes": 65085,
+      "sha256": "4358a252b8c31d61bbdfea680fff8c3f25a2b3c270f830bdf695f84dd7a4f8af"
+    },
+    {
+      "municipality": "01007",
+      "name": "roads-01007-2020.json.gz",
+      "featureCount": 2210,
+      "bbox": [
+        -102.42006515,
+        22.14053437,
+        -102.2012261,
+        22.36679573
+      ],
+      "bytes": 73844,
+      "sha256": "0dba79c86cf8235333a2658d66136e92e307d3817608b53cb776dce129a7df13"
+    },
+    {
+      "municipality": "01008",
+      "name": "roads-01008-2020.json.gz",
+      "featureCount": 1022,
+      "bbox": [
+        -102.56111285,
+        22.08968546,
+        -102.39377737,
+        22.23447585
+      ],
+      "bytes": 44926,
+      "sha256": "f30ab3d54d08056759b60c5054b89f1c55c3f3be512c77d93141577b86260f29"
+    },
+    {
+      "municipality": "01009",
+      "name": "roads-01009-2020.json.gz",
+      "featureCount": 1490,
+      "bbox": [
+        -102.25942908,
+        22.16130175,
+        -102.13228629,
+        22.31931155
+      ],
+      "bytes": 59419,
+      "sha256": "f2027eb9d4b982c6f55cdbfcd4e76a361b1b9b648dfd6d666bafb5075a19fe86"
+    },
+    {
+      "municipality": "01010",
+      "name": "roads-01010-2020.json.gz",
+      "featureCount": 1288,
+      "bbox": [
+        -102.16981858,
+        21.80578007,
+        -101.94158729,
+        22.02805838
+      ],
+      "bytes": 51111,
+      "sha256": "985ac7c2a8b54db0d5dc523474f916d5ad9b456fb4ad05bd2bab630a5593cc16"
+    },
+    {
+      "municipality": "01011",
+      "name": "roads-01011-2020.json.gz",
+      "featureCount": 2359,
+      "bbox": [
+        -102.30329382,
+        21.9518298,
+        -102.14355155,
+        22.08810358
+      ],
+      "bytes": 83691,
+      "sha256": "3063fd6130d4a771e2daf71a46fa383d7b903927e967fdedd5e4effd28cde749"
+    }
+  ]
+}

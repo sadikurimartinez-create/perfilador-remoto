@@ -164,6 +164,18 @@ export function SweepIntegrationModal() {
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 max-h-40 overflow-y-auto text-[11px] font-mono text-slate-300 leading-relaxed whitespace-pre-wrap select-all">
                 {activeSweepForModal.data}
               </div>
+              {activeSweepForModal.perfiladorResult?.kind === "STREET_VIEW" &&
+                Array.isArray(activeSweepForModal.perfiladorResult.result.sectors) && (
+                  <div className="max-h-48 overflow-auto space-y-2 text-xs text-slate-300">
+                    {activeSweepForModal.perfiladorResult.result.sectors.flatMap((sector: any) =>
+                      sector.observations.map((observation: any) => <div key={observation.panoId}>
+                        <p>Panorámica {observation.panoId} · {observation.date || "fecha no disponible"}</p>
+                        {observation.captures.filter((capture: any) => String(capture.reference).startsWith("/api/proxy-image?"))
+                          .map((capture: any) => <a key={capture.heading} href={capture.reference} target="_blank"
+                            rel="noreferrer" className="mr-3 text-sky-300 underline">Vista {capture.heading}°</a>)}
+                      </div>))}
+                  </div>
+                )}
             </div>
 
             {/* Actions Panel */}
@@ -187,7 +199,7 @@ export function SweepIntegrationModal() {
                 loading={isSubmitting}
                 className="flex-1"
               >
-                {activeSweepForModal.type === "Directa" ? "✔ Confirmar integración" : "✔ Integrar a la Hipótesis"}
+                {activeSweepForModal.perfiladorResult ? "Aprobar para el informe" : activeSweepForModal.type === "Directa" ? "✔ Confirmar integración" : "✔ Integrar a la Hipótesis"}
               </CEIPOLButton>
             </div>
           </div>

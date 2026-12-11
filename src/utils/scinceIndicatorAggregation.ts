@@ -2,9 +2,11 @@ import type { ScinceAggregate, ScinceIndicator } from '../types/scinceMultiunit'
 
 /** Eligibility is measured by the trusted resolver, not inferred from area fractions. */
 export function aggregateScinceIndicators(rows: ScinceIndicator[], proof: { fullUnits: boolean; sameLevel: boolean; disjointInteriors: boolean }): ScinceAggregate[] {
-  const names = [...new Set(rows.map(row => row.name))].sort();
+  const grouped=new Map<string,ScinceIndicator[]>();
+  for(const row of rows){const group=grouped.get(row.name);if(group)group.push(row);else grouped.set(row.name,[row]);}
+  const names = [...grouped.keys()].sort();
   return names.map(name => {
-    const selected = rows.filter(row => row.name === name);
+    const selected = grouped.get(name)!;
     const first = selected[0];
     const sourceReferences = selected.map(row => row.sourceReference);
     const base = { name, kind: first.kind, sourceReferences };

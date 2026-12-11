@@ -1,5 +1,6 @@
 import { excludePrivateDossierData } from './dossierPrivateAddress';
 import { saveInstitutionalGang, deleteInstitutionalGang } from "@/lib/institutionalGangActions";
+import { createPandillasMasterInCustody } from '@/lib/pandillasCustodyActions';
 import { listInstitutionalPandillasLegacyView } from "@/lib/institutionalPandillasReadActions";
 import { GangEntity, FusionResult } from "./pandillas.mapper";
 import type { NominalTerritoryRequest, NominalTerritoryPreparationResult } from '@/services/institutionalGangBoundary';
@@ -80,17 +81,25 @@ export class PandillasService {
   static saveGang(gang: GangEntity, username: string, territoryRequest: NominalTerritoryRequest): Promise<string | NominalTerritoryPreparationResult>;
   static async saveGang(gang: GangEntity, _username: string, territoryRequest?: NominalTerritoryRequest): Promise<string | NominalTerritoryPreparationResult> {
     const result = territoryRequest === undefined ? await saveInstitutionalGang(gang) : await saveInstitutionalGang(gang,undefined,territoryRequest);
+    if(typeof result==='object'&&result!==null&&'mutationStatus' in result)throw new Error(result.code);
     if(territoryRequest===undefined && typeof result!=='string') throw new Error('PANDILLAS_UNEXPECTED_PREPARATION');
     return result;
   }
-  static async saveExistingGangWithVersion(gang: GangEntity, expectedUpdatedAt: number | null): Promise<string> {
+  static async saveExistingGangWithVersion(gang: GangEntity, expectedUpdatedAt: number | null, influenceSelection?:import('./pandillasInfluenceSelection').InfluenceChoice): Promise<string> {
     if (!gang?.id?.trim()) throw new Error('PANDILLAS_TARGET_ID_REQUIRED');
     if (gang.id.trim().startsWith('static-gang-')) throw new Error('PANDILLAS_STATIC_TARGET_FORBIDDEN');
     if (expectedUpdatedAt !== null && (typeof expectedUpdatedAt !== 'number' || !Number.isFinite(expectedUpdatedAt))) {
       throw new Error('PANDILLAS_EXPECTED_VERSION_REQUIRED');
     }
-    const result=await saveInstitutionalGang(gang, { requireExisting: true, checkVersion: true, expectedUpdatedAt });
+    const result=await saveInstitutionalGang(gang, { requireExisting: true, checkVersion: true, expectedUpdatedAt,...(influenceSelection?{influenceSelection}:{}) });
+    if(typeof result==='object'&&result!==null&&'mutationStatus' in result)throw new Error(result.code);
     if(typeof result!=='string') throw new Error('PANDILLAS_UNEXPECTED_PREPARATION');
+    return result;
+  }
+  static async saveNewGangInCustody(gang: GangEntity, custodyProjectId: string, operationId: string, influenceSelection?:import('./pandillasInfluenceSelection').InfluenceChoice): Promise<string> {
+    const result=await createPandillasMasterInCustody({ data: {...gang}, custodyProjectId, operationId,...(influenceSelection?{influenceSelection}:{}) });
+    if(typeof result==='object'&&result!==null&&'mutationStatus' in result)throw Error(result.code);
+    if(typeof result!=='string'||result!==operationId)throw Error('PANDILLAS_CREATION_UNCONFIRMED');
     return result;
   }
   static async getAllGangs(): Promise<GangEntity[]> { return listInstitutionalPandillasLegacyView(); }

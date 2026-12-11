@@ -1,6 +1,6 @@
 import "server-only";
-import { createHash } from "crypto";
-import { canonicalSemanticValue } from "@/utils/institutionalDocumentSemanticIntegrity";
+import {assertInstitutionalCertificationRole} from './institutionalCertificationRolePolicy';
+import {assertInstitutionalDecisionSnapshot} from './institutionalReportDecisionSnapshot';
 import { getInstitutionalAdminDb } from "@/lib/firebaseAdmin";
 import { AdminInstitutionalReportPackageRepository } from "./institutionalReportAdminRepository";
 import { AdminInstitutionalCertificationRepository, AdminInstitutionalPublicationRepository } from "./institutionalReportDecisionAdminRepository";
@@ -9,7 +9,8 @@ import { InstitutionalReportPublicationService } from "./institutionalReportPubl
 import { isCompleteInstitutionalReportPackage } from "./institutionalReportPackageService";
 import type { InstitutionalActor } from "@/types/institutionalProjectAccess";
 
-export async function executeInstitutionalReportDecision(operation: string, input: any, actor: InstitutionalActor, projectId: string, sourceFingerprint?: string) {
+export async function executeInstitutionalReportDecision(operation: string, input: any, actor: InstitutionalActor, projectId: string, sourceFingerprint?: string,resolveSelectedSourceFingerprint?:()=>Promise<string>) {
+  assertInstitutionalCertificationRole(operation,actor);
   const identity = { id: actor.institutionalUserId, uid: `user:${actor.institutionalUserId}`,
     displayName: actor.username, role: actor.role };
   const certifications = new AdminInstitutionalCertificationRepository();
@@ -37,9 +38,8 @@ export async function executeInstitutionalReportDecision(operation: string, inpu
       (!input.documentArtifactHash || artifact.sha256 === input.documentArtifactHash)));
   if (!manifest) throw new Error("REPORT_DECISION_SERVER_PACKAGE_REQUIRED");
   const seals = (await getInstitutionalAdminDb().collection("projects").doc(projectId).collection("reportPackageInputs").doc(manifest.packageId).get()).data();
-  const hash = (value: unknown) => createHash("sha256").update(canonicalSemanticValue(value)).digest("hex");
-  if (!seals || seals.projectId !== projectId || (sourceFingerprint !== undefined && seals.sourceFingerprint !== sourceFingerprint) || seals.inputHash !== hash(input.institutionalReportInput) ||
-      seals.modelHash !== hash(input.institutionalDocumentModel)) throw new Error("REPORT_DECISION_SNAPSHOT_MISMATCH");
+  const selectedSourceFingerprint=manifest.generationScope&&resolveSelectedSourceFingerprint?await resolveSelectedSourceFingerprint():undefined;
+  assertInstitutionalDecisionSnapshot(manifest,seals,input,projectId,sourceFingerprint,selectedSourceFingerprint);
   const artifact = Object.values(manifest.artifacts).find(item => item?.storagePath === input.documentArtifactReference)!;
   // Generation is a fact of the complete immutable server package, never a browser label.
   const trusted = { ...input, projectId, documentArtifactHash: artifact.sha256,

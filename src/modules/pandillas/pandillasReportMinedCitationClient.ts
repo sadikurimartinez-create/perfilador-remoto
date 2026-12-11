@@ -1,0 +1,6 @@
+export async function requestMinedCitationDraft(projectId:string,version:number,runId:string,taskIndex:number,citationIds:string[],signal:AbortSignal):Promise<string>{
+ const selected=[...citationIds].sort();const r=await fetch('/api/pandillas/report-mined-citation-draft',{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId,expectedVersion:version,runId,taskIndex,citationIds:selected})});
+ const body=await r.json(),d=body?.draft;
+ if(!r.ok)throw Error('No se pudo componer. Se requieren GENERATE_REPORT y acceso vigente a las fuentes.');
+ if(!d||d.schemaVersion!=='PANDILLAS_CITATION_DOCUMENT_DRAFT_V1'||d.projectId!==projectId||d.draftVersion!==version||d.runId!==runId||d.taskIndex!==taskIndex||JSON.stringify(d.citationIds)!==JSON.stringify(selected)||d.certified!==false||d.published!==false||d.publicationAllowed!==false||d.reviewStatus!=='PENDING_REVIEW'||typeof d.renderedText!=='string'||d.renderedText.length>30000||d.documentPackage?.certification!==null||d.documentPackage?.canonicalChapters?.CAP_09_ANEXOS_TECNICOS?.contentText!==d.renderedText)throw Error('Borrador de citas no verificable.');return d.renderedText;
+}

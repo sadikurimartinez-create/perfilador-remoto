@@ -75,6 +75,34 @@ export function getDefaultWhatsappGroups(): MonitoredWhatsappGroup[] {
   return [];
 }
 
+
+export function describeReliabilityCode(code: WaSourceReliability): string {
+  switch (code) {
+    case "A":
+      return "A — Confiabilidad alta";
+    case "B":
+      return "B — Usual";
+    case "C":
+      return "C — Limitada";
+    case "X":
+      return "X — No evaluable";
+  }
+}
+
+export function describeHandlingCode(code: WaHandlingCode): string {
+  switch (code) {
+    case 1:
+      return "1 — Seguridad pública";
+    case 2:
+      return "2 — Gubernamental sanitizado";
+    case 3:
+      return "3 — Interinstitucional / convenio";
+    case 4:
+      return "4 — Unidad";
+    case 5:
+      return "5 — Autorización expresa";
+  }
+}
 export function loadWhatsappGroups(): MonitoredWhatsappGroup[] {
   if (typeof window === "undefined") return getDefaultWhatsappGroups();
   try {
@@ -206,79 +234,15 @@ export function deleteWhatsappGroup(existing: MonitoredWhatsappGroup[], groupId:
   return next;
 }
 
-export async function probeWhatsappGroupMonitor(
-  existing: MonitoredWhatsappGroup[],
-  groupId?: string
-): Promise<{ groups: MonitoredWhatsappGroup[]; bridgeReachable: boolean; checkedAt: string }> {
-  const checkedAt = new Date().toISOString();
-  let bridgeReachable = false;
-
-  try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch("/api/expedientes/health", {
-      method: "GET",
-      signal: controller.signal,
-      cache: "no-store",
-    }).catch(() => null);
-    window.clearTimeout(timer);
-    bridgeReachable = Boolean(resp && resp.ok);
-  } catch {
-    bridgeReachable = false;
-  }
-
-  const next = existing.map((group) => {
-    if (groupId && group.id !== groupId) return group;
-    if (group.status !== "ACTIVO") {
-      return {
-        ...group,
-        monitorHealth: "PAUSADO" as WaGroupMonitorHealth,
-        lastCheckedAt: checkedAt,
-        updatedAt: checkedAt,
-      };
-    }
-    const nextHealth: WaGroupMonitorHealth = group.lastActivityAt
-      ? "EN_LINEA"
-      : bridgeReachable
-        ? "SIN_ACTIVIDAD_RECIENTE"
-        : "BRECHA_ENLACE";
-
-    return {
-      ...group,
-      monitorHealth: nextHealth,
-      lastCheckedAt: checkedAt,
-      updatedAt: checkedAt,
-    };
-  });
-
-  saveWhatsappGroups(next);
-  return { groups: next, bridgeReachable, checkedAt };
-}
-
-export function describeHandlingCode(code: WaHandlingCode): string {
-  switch (code) {
-    case 1:
-      return "Código 1 · Corporaciones de seguridad estatal y municipal";
-    case 2:
-      return "Código 2 · Dependencias no policiales (versión sanitizada)";
-    case 3:
-      return "Código 3 · Instancias federales / interinstitucionales";
-    case 4:
-      return "Código 4 · Uso exclusivo de la unidad emisora";
-    case 5:
-      return "Código 5 · Difusión condicionada con autorización expresa";
-  }
-}
-
-export function describeReliabilityCode(rel: WaSourceReliability): string {
-  switch (rel) {
-    case "A":
-      return "A · Confiabilidad completa / sin duda de autenticidad";
-    case "B":
-      return "B · Usualmente confiable en la mayoría de los casos";
-    case "C":
-      return "C · Confiabilidad limitada / antecedentes irregulares";
-    case "X":
-      return "X · Confiabilidad no calificable por origen";
-  }
+export async function probeWhatsappGroupMonitor(existing:MonitoredWhatsappGroup[],targetGroupId?:string):Promise<{groups:MonitoredWhatsappGroup[];summary:string;hasGap:boolean;bridgeReachable:boolean}>{
+ try{
+  const catalog=await fetch('/api/whatsapp-grupos',{cache:'no-store'});if(!catalog.ok)throw Error('CATALOG_UNAVAILABLE');
+  const current=await catalog.json();const groups=current.groups as MonitoredWhatsappGroup[];
+  const requested=existing.find(g=>g.id===targetGroupId);
+  const target=targetGroupId?groups.find(g=>g.id===targetGroupId||g.groupRef===requested?.groupRef):undefined;
+  if(targetGroupId&&!target)throw Error('GROUP_NOT_AUTHORIZED');
+  const response=await fetch('/api/whatsapp-grupos/sync',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({requestId:crypto.randomUUID(),...(target?{groupIds:[target.id]}:{})})});
+  if(!response.ok)throw Error('SWEEP_UNAVAILABLE');const result=await response.json();saveWhatsappGroups(result.groups);
+  return {groups:result.groups,summary:result.jobs.length+' comprobación(es) encolada(s); los contadores corresponden al catálogo operativo.',hasGap:false,bridgeReachable:true};
+ }catch{return {groups:existing,summary:'No fue posible consultar el monitoreo operativo. Actualiza la sesión e inténtalo de nuevo.',hasGap:true,bridgeReachable:false};}
 }

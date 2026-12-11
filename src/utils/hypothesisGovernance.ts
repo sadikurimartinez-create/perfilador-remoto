@@ -1,3 +1,4 @@
+import {isAnalysisObjective,type AnalysisObjective} from '@/types/analysisObjective';
 import type { AiAnalyticalOutput } from "@/utils/aiAnalysisGovernance";
 import type { CanonicalHumanValidationStatus } from "@/utils/humanValidationPolicy";
 import { applyHumanValidationAction } from "@/utils/humanValidationPolicy";
@@ -168,11 +169,13 @@ export function reviseHumanHypothesis(current: CanonicalProjectHypothesis, input
   authorId?: string | null;
   updatedAt?: string | null;
   sourceAiOutputId?: string | null;
+  links?: Pick<CanonicalProjectHypothesis, "supportingEvidenceIds" | "supportingFindingIds" | "contradictingEvidenceIds" | "contradictingFindingIds">;
 }): CanonicalProjectHypothesis {
   const version = current.version + 1;
   const updatedAt = input.updatedAt ?? new Date().toISOString();
   const next: CanonicalProjectHypothesis = {
     ...current,
+    ...input.links,
     hypothesisId: buildHypothesisId(current.projectId, version, input.text),
     text: normalizeText(input.text),
     authorType: "HUMAN",
@@ -297,7 +300,15 @@ export function canProceedWithInstitutionalAnalysis(input: any): {
   hypothesisRequirementSatisfied: boolean;
   reason: string;
   hypothesisId?: string;
+  objectiveId?:string;
+  purposeKind?:'ANALYSIS_OBJECTIVE'|'LEGACY_HYPOTHESIS';
 } {
+  if(input?.analysisObjectiveStatus==='UNAVAILABLE')return {allowed:false,hypothesisRequirementSatisfied:false,reason:'ANALYSIS_OBJECTIVE_NOT_VERIFIED'};
+  if(input?.analysisObjective){
+    const valid=isAnalysisObjective(input.analysisObjective,input.id||input.projectId);
+    return {allowed:valid,hypothesisRequirementSatisfied:valid,reason:valid?'HUMAN_ANALYSIS_OBJECTIVE_ESTABLISHED':'ANALYSIS_OBJECTIVE_RECORD_INVALID',
+      ...(valid?{objectiveId:input.analysisObjective.id,purposeKind:'ANALYSIS_OBJECTIVE' as const}:{})};
+  }
   const hypothesis = input?.canonicalHypothesis || input;
   const allowed = Boolean(
     hypothesis &&
@@ -312,7 +323,33 @@ export function canProceedWithInstitutionalAnalysis(input: any): {
   };
 }
 
-export function buildReportChapter0Hypothesis(project: any) {
+export function getInstitutionalAnalysisPurpose(project:any){
+  if(project?.analysisObjectiveStatus==='UNAVAILABLE'||(project?.analysisObjective&&!isAnalysisObjective(project.analysisObjective,project.id||project.projectId)))return null;
+  if(isAnalysisObjective(project?.analysisObjective,project?.id||project?.projectId)){
+    const goal:AnalysisObjective=project.analysisObjective;
+    return {kind:'ANALYSIS_OBJECTIVE' as const,id:goal.id,text:goal.text,version:goal.version,authorId:goal.authorId,createdAt:goal.createdAt,contentSha256:goal.contentSha256};
+  }
+  const hypothesis=adaptLegacyProjectHypothesis(project);
+  return hypothesis&&canProceedWithInstitutionalAnalysis({canonicalHypothesis:hypothesis}).allowed?
+    {kind:'LEGACY_HYPOTHESIS' as const,id:hypothesis.hypothesisId,text:hypothesis.text,version:hypothesis.version,authorId:hypothesis.authorId,createdAt:hypothesis.createdAt}:null;
+}
+
+export interface InstitutionalAnalysisPurposeChapter{
+ title:string;initialHypothesis:string;currentHypothesis:string;hypothesisId?:string;geographyId?:string|null;
+ status?:HypothesisStatus;validationStatus:CanonicalHumanValidationStatus;supportStatus:HypothesisSupportStatus;
+ supportingEvidenceIds?:string[];supportingFindingIds?:string[];contradictingEvidenceIds?:string[];contradictingFindingIds?:string[];
+ aiSuggestions:Array<AiAnalyticalOutput&{representation:string}>;versions:HypothesisVersion[];
+ purposeKind?:'ANALYSIS_OBJECTIVE';purposeStatus?:'ESTABLISHED';objectiveId?:string;objectiveVersion?:number;objective?:AnalysisObjective;representation?:string;
+}
+export function buildReportChapter0Hypothesis(project: any):InstitutionalAnalysisPurposeChapter {
+  if(isAnalysisObjective(project?.analysisObjective,project?.id||project?.projectId)){
+    const goal:AnalysisObjective=project.analysisObjective;
+    return {title:'CAPÍTULO 0 - OBJETIVO DEL ANÁLISIS',purposeKind:'ANALYSIS_OBJECTIVE' as const,objectiveId:goal.id,objectiveVersion:goal.version,
+      geographyId:goal.geographyId,initialHypothesis:goal.text,currentHypothesis:goal.text,purposeStatus:'ESTABLISHED' as const,
+      validationStatus:'UNREVIEWED' as CanonicalHumanValidationStatus,supportStatus:'INSUFFICIENT_DATA' as HypothesisSupportStatus,
+      supportingEvidenceIds:[] as string[],supportingFindingIds:[] as string[],contradictingEvidenceIds:[] as string[],contradictingFindingIds:[] as string[],aiSuggestions:[],versions:[],
+      objective:goal,representation:'HUMAN_ANALYSIS_OBJECTIVE; NOT AN EVIDENTIARY CONCLUSION'};
+  }
   const hypothesis = adaptLegacyProjectHypothesis(project);
   if (!hypothesis || hypothesis.authorType !== "HUMAN") {
     return {
@@ -347,6 +384,11 @@ export function buildReportChapter0Hypothesis(project: any) {
 }
 
 export function getReportReadyHypothesisInput(project: any) {
+  if(project?.analysisObjective||project?.analysisObjectiveStatus==='UNAVAILABLE'){
+    const gate=canProceedWithInstitutionalAnalysis(project);
+    return {hypothesisRequirementSatisfied:gate.allowed,hypothesisStatus:gate.allowed?'FORMULATED' as const:'DRAFT' as const,
+      hypothesisId:undefined,objectiveId:gate.objectiveId,purposeKind:'ANALYSIS_OBJECTIVE' as const,validationStatus:'UNREVIEWED' as CanonicalHumanValidationStatus};
+  }
   const canonicalHypothesis = adaptLegacyProjectHypothesis(project);
   const gate = canProceedWithInstitutionalAnalysis({ canonicalHypothesis });
   return {

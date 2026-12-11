@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import type * as GeoJSON from "geojson";
 import { getPool } from "@/lib/db";
 import type { EpistemicIntegrityMetadata } from "@/types/epistemicIntegrity";
 

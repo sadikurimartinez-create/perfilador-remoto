@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const finding = await executeInstitutionalGeointEntity(cookies().get("ceipol_session")?.value,
+    const finding = await executeInstitutionalGeointEntity((await cookies()).get("ceipol_session")?.value,
       {projectId:expedienteId,kind:'STREETVIEW',operation:'SAVE',id:body.id||body.captureId,data:body});
 
     return NextResponse.json(

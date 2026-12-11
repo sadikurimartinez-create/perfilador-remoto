@@ -14,11 +14,10 @@ function streetViewPatchStatus(message: string): number {
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string; captureId: string } }
+  context: { params: Promise<{ id: string; captureId: string }> }
 ) {
   try {
-    const expedienteId = params.id;
-    const captureId = params.captureId;
+    const { id: expedienteId, captureId } = await context.params;
 
     if (!expedienteId || !captureId) {
       return NextResponse.json(
@@ -40,7 +39,7 @@ export async function PATCH(
       );
     }
 
-    await executeInstitutionalGeointEntity(cookies().get("ceipol_session")?.value,
+    await executeInstitutionalGeointEntity((await cookies()).get("ceipol_session")?.value,
       {projectId:expedienteId,kind:'STREETVIEW',operation:'UPDATE',id:captureId,data:{estado,validationComment}});
     const success=true;
 

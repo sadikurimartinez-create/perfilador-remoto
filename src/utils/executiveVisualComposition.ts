@@ -262,8 +262,10 @@ function classifyVisualType(item: any): ExecutiveSecondaryVisualType | "MAP" {
   if (raw.includes("CONVERGENCE") || raw.includes("MULTISOURCE") || raw.includes("MULTIFUENTE")) return "MULTISOURCE_CONVERGENCE";
   if (raw.includes("TREND") || raw.includes("TENDENCIA")) return "TREND_VISUAL";
   if (raw.includes("PROSPECT") || raw.includes("ESCENARIO")) return "PROSPECTIVE_SCENARIO";
-  if (raw.includes("CHART") || raw.includes("GRAPH") || raw.includes("GRAF")) return "STATISTICAL_CHART";
+  // PHOTOGRAPH and INFOGRAPHIC contain GRAPH; recognize their explicit types first.
+  if (raw === "FIELD_PHOTOGRAPH") return "FIELD_PHOTOGRAPH";
   if (raw.includes("INFOGRAPH") || raw.includes("INFOGRAF")) return "INFOGRAPHIC";
+  if (raw.includes("CHART") || raw.includes("GRAPH") || raw.includes("GRAF")) return "STATISTICAL_CHART";
   if (raw.includes("STREET_VIEW") || provenance.includes("STREET_VIEW")) return "STREET_VIEW_CAPTURE";
   if (raw.includes("FIELD_PHOTO") || provenance.includes("FIELD_PHOTO") || provenance.includes("FIELD_CAPTURE")) return "FIELD_PHOTOGRAPH";
   if (raw.includes("PHOTO") || raw.includes("EVIDENCE") || title.includes("FOTOGRAF")) return "EVIDENCE_IMAGE";
@@ -295,6 +297,14 @@ function headlineFromFinding(findings: ExecutiveFinding[], relatedIds: string[])
 }
 
 function duplicateKey(candidate: Candidate): string {
+  // An approved temporal pair reserves each dated view in its comparison.
+  // The same raster may also be cited independently as field evidence; that
+  // does not replace either dated view or its separate review provenance.
+  if (candidate.kind === "INPUT_VISUAL_PRODUCT" && candidate.visualType === "TEMPORAL_COMPARISON" &&
+      candidate.chartKind === "APPROVED_TEMPORAL_CAPTURE" && candidate.authorizedCitation &&
+      ["ELIGIBLE", "ELIGIBLE_WITH_DISCLOSURE"].includes(candidate.publicationEligibility || "")) {
+    return `approved-temporal-capture:${candidate.id}:${candidate.reference}`;
+  }
   if (
     candidate.visualType === "STATISTICAL_CHART" &&
     clean(candidate.chartKind)
@@ -641,6 +651,11 @@ function validateCandidate(
 
   if (!hasRelation) return "NO_EXECUTIVE_RELATION";
 
+  // Explicit document citations outrank diversity preferences. Traceability,
+  // usable references and duplicate checks still apply.
+  if (candidate.authorizedCitation === true &&
+      ['EVIDENCE_IMAGE', 'FIELD_PHOTOGRAPH', 'STREET_VIEW_CAPTURE', 'TEMPORAL_COMPARISON'].includes(candidate.visualType)) return null;
+
   const sameType = selected.filter(
     (item) => item.visualType === candidate.visualType
   );
@@ -776,7 +791,8 @@ export function buildExecutiveVisualComposition(
       excludedItems.push({ itemId: candidate.id, itemType: candidate.visualType, reasonCode: reason, reason: exclusionReason(reason) });
       continue;
     }
-    if (selected.length >= secondaryBudget) {
+    // Explicit document citations reserve their verified assets beyond the ordinary editorial budget.
+    if (selected.length >= secondaryBudget && !candidate.authorizedCitation) {
       excludedItems.push({ itemId: candidate.id, itemType: candidate.visualType, reasonCode: "VISUAL_BUDGET_EXCEEDED", reason: exclusionReason("VISUAL_BUDGET_EXCEEDED") });
       continue;
     }

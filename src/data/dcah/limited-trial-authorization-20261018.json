@@ -1,0 +1,23 @@
+{
+ "schemaVersion":"DCAH_LIMITED_TRIAL_AUTHORIZATION_V1",
+ "decisionReference":"dcah-limited-trial-20261018-01",
+ "recordedAtUtc":"2026-10-18T17:41:44Z",
+ "authorizationBasis":"EXPLICIT_USER_CONFIRMATION_IN_TASK",
+ "responsibleDeclared":{"name":"Sadi Kuri","role":"Admin"},
+ "projectId":"UIwlMmZotIAOsAWmNEH2",
+ "datasetVersionId":"dcah-2025-01-f97573fe50a0-eb0a67b6ece0",
+ "sourcePackageSha256":"f97573fe50a02254aa2ac781bfeba875ac6309cf4e89c4c1933e1a21e8b969a6",
+ "scope":"LIMITED_TRIAL_ONLY",
+ "allowedSources":["scince","denue"],
+ "maximumGangsPerRun":1,
+ "maximumSourcesPerRun":1,
+ "automaticExecutionAuthorized":false,
+ "paidProviderQueriesAuthorized":false,
+ "finalReportIncorporationAuthorized":false,
+ "certificationAuthorized":false,
+ "excludedCvegeos":["0100502450001","0100700010003"],
+ "territories":[
+  {"gangId":"cec8c3bd-ffd9-4e2b-a18d-73ae268aa9b5","colonyName":"INSURGENTES","cvegeo":"0100100010088","municipalityCode":"001","visualDecisionReference":"visual-colony-confirmation-20261018-0100100010088","geometryFingerprint":"1be912c9b3a3780e40c990639356cc6be52b29ff8df0c59f12fba1f856369f39","center":{"lat":21.8507045139016,"lng":-102.30956678575275},"radiusMeters":1145},
+  {"gangId":"075db154-0f20-428c-a459-8963ea8514f7","colonyName":"RODOLFO LANDEROS GALLEGOS","cvegeo":"0100100010174","municipalityCode":"001","visualDecisionReference":"visual-colony-confirmation-20261018-0100100010174","geometryFingerprint":"6a9bf493ab35ca2ce1dd2d8b2919f25ce522438e9be4d4aa928ee516aff5c05d","center":{"lat":21.901547435559767,"lng":-102.25281609199006},"radiusMeters":832}
+ ]
+}

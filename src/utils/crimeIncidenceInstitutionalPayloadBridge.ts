@@ -5,6 +5,7 @@ import { buildCrimeIncidenceInstitutionalVisualSpecifications } from "@/utils/cr
 import { materializeCrimeIncidenceInstitutionalCharts } from "@/utils/crimeIncidenceInstitutionalChartMaterializer";
 import { buildCrimeIncidenceInstitutionalVisualProducts } from "@/utils/crimeIncidenceInstitutionalVisualAdapter";
 import { prepareCrimeIncidenceContractForProject } from "@/utils/institutionalStructuredPersistence";
+import {isSharedIncidenceReportSchema,SHARED_INCIDENCE_REPORT_SCHEMA,assertSharedIncidenceReportSnapshot} from './sharedIncidenceReportSnapshot';
 
 export const CRIME_INCIDENCE_PAYLOAD_BRIDGE_VERSION = "1.0";
 
@@ -103,6 +104,10 @@ export async function enrichInstitutionalPayloadWithCrimeIncidenceVisuals(
   );
 
   if (!snapshot) return payload;
+  if(isSharedIncidenceReportSchema(snapshot?.schemaVersion)){
+    assertSharedIncidenceReportSnapshot(snapshot,payload.canonicalGeography);
+    if(snapshot.expedienteId!==(payload.projectId||payload.expedienteId||payload.id))throw Error('SHARED_INCIDENCE_REPORT_INVALID');
+  }
   if (snapshot.productClassification !== "DESCRIPTIVE_ANALYTICAL_PRODUCT" || snapshot.analyticalLevel !== "DESCRIPTIVE" ||
     snapshot.queryReference?.status !== "EXECUTED" || snapshot.queryReference?.admission?.accepted !== true) {
     throw new Error("CRIME_INCIDENCE_VISUAL_SNAPSHOT_NOT_ADMITTED");

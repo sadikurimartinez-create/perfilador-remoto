@@ -1,7 +1,12 @@
+import {PERFILADOR_REPORT_MODEL as GEMINI_MODEL,PERFILADOR_REPORT_FALLBACK_MODEL as GEMINI_FALLBACK_MODEL} from '@/services/perfiladorReportModel';
+import {prepareWa5ReportSource as prepareWa5SourceWithDependencies,wa5AnalyticalPrompt} from '@/services/wa5Curation';
+import {PERFILADOR_AI_SYSTEM_INSTRUCTION,PERFILADOR_AI_POLICY} from '@/services/perfiladorAiGovernance';
+import {projectPandillasChapterContext} from '@/modules/pandillas/perfiladorChapterContext';
+import {resolvePerfiladorPandillasReportBindings} from '@/services/perfiladorPandillasCrossService';
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { GoogleGenAI } from "@google/genai";
-import { GCP_PROJECT_ID, GEMINI_MODEL, GEMINI_FALLBACK_MODEL, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from "@/lib/geminiEnv";
+import { GCP_PROJECT_ID, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from "@/lib/geminiEnv";
 import {
   ReportContext,
   ExecutiveSummaryPrompt,
@@ -23,6 +28,11 @@ import { HIEValidationVectorAdapter } from "@/utils/analyticalConsistencyEngine/
 import { TerritorialContextEngine } from "@/utils/territorialContextEngine";
 import { HypothesisIntelligenceEngine } from "@/utils/hypothesisIntelligenceEngine";
 import { authorizeTrustedProjectHypothesis } from "@/utils/trustedProjectHypothesisAuthority.server";
+import { requireConfirmedIntelligenceTasking } from '@/services/institutionalIntelligenceTasking';
+import { projectTaskingToWa, taskingAnalyticalProjection, taskingCanonical } from '@/utils/intelligenceTasking';
+import { buildWa5Tasking, wa5Client, wa5Gap } from '@/services/wa5Client';
+import { runLivePerfiladorWa5V1 } from '@/services/perfiladorWa5V1Integration';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { CartographicIntelligenceEngine } from "@/utils/cartographicIntelligenceEngine";
 import { VisualEvidenceEngine } from "@/utils/visualEvidenceEngine";
 import { TerritorialIntelligenceEngine } from "@/utils/territorialIntelligenceEngine";
@@ -82,38 +92,8 @@ function simplifySweeps(sweeps: any[]): any[] {
   }));
 }
 
-function simplifyGangReport(gangData: any): any {
-  if (!gangData) return "Sin reporte de pandilla vinculado.";
-  if (typeof gangData === "string") return gangData.slice(0, 1500);
-  if (typeof gangData === "object") {
-    const simplified: any = {};
-    if (gangData.name || gangData.nombre) simplified.nombre = gangData.name || gangData.nombre;
-    if (gangData.type || gangData.tipo) simplified.tipo = gangData.type || gangData.tipo;
-    if (gangData.riskLevel || gangData.nivelRiesgo) simplified.nivelRiesgo = gangData.riskLevel || gangData.nivelRiesgo;
-    if (gangData.territory || gangData.territorio) simplified.territorio = gangData.territory || gangData.territorio;
-    if (gangData.summary || gangData.resumen) simplified.resumen = gangData.summary || gangData.resumen;
-    
-    const members = gangData.members || gangData.integrantes || gangData.aliasList || [];
-    if (Array.isArray(members)) {
-      simplified.integrantes = members.slice(0, 10).map((m: any) => {
-        if (typeof m === "string") return m.slice(0, 100);
-        return {
-          alias: m.alias || m.name || m.nombre || "",
-          role: m.role || m.rol || m.rank || "",
-          notes: typeof m.notes === "string" ? m.notes.slice(0, 150) : ""
-        };
-      });
-    }
-    
-    if (gangData.activities || gangData.actividades) {
-      simplified.actividades = typeof gangData.activities === "string" 
-        ? gangData.activities.slice(0, 300) 
-        : gangData.activities || gangData.actividades;
-    }
-    return simplified;
-  }
-  return JSON.stringify(gangData).slice(0, 1500);
-}
+const simplifyGangReport = projectPandillasChapterContext;
+
 
 function stableTextId(value: unknown): string | null {
   if (typeof value === "string" && value.trim()) return value.trim();
@@ -225,9 +205,9 @@ function buildGenerateProfileOutputTrace(input: {
     outputType: outputTypeForChapter(input.chapter),
     provider: input.provider,
     model: input.model,
-    prompt: input.prompt,
+    prompt: JSON.stringify({systemInstruction:PERFILADOR_AI_SYSTEM_INSTRUCTION,prompt:input.prompt}),
     promptId,
-    promptVersion: GENERATE_PROFILE_PROMPT_VERSION,
+    promptVersion: GENERATE_PROFILE_PROMPT_VERSION+":"+PERFILADOR_AI_POLICY,
     inputIds,
     sourceReferences: [
       "src/app/api/generate-profile/route.ts",
@@ -243,11 +223,12 @@ function buildGenerateProfileOutputTrace(input: {
 }
 
 async function callGeminiRestApi(prompt: string, modelName: string, apiKey: string): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
+      systemInstruction: {parts:[{text:PERFILADOR_AI_SYSTEM_INSTRUCTION}]},
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.15 }
     })
@@ -276,22 +257,25 @@ class GeminiRestPreStreamHttpError extends Error {
   }
 }
 
+const taskingGenerationContext = new AsyncLocalStorage<() => Promise<void>>();
 async function streamGeminiRestApi(
   prompt: string,
   modelName: string,
   apiKey: string,
   onChunk: (text: string) => void
 ): Promise<void> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent`;
 
   let response: Response | null = null;
 
   for (let attempt = 1; attempt <= GENERATE_PROFILE_PROVIDER_MAX_ATTEMPTS; attempt += 1) {
+    await taskingGenerationContext.getStore()?.();
     response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        systemInstruction: {parts:[{text:PERFILADOR_AI_SYSTEM_INSTRUCTION}]},
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.15 }
       })
     });
@@ -371,7 +355,9 @@ async function streamGeminiRestApiWithFailover(
   apiKey: string,
   onChunk: (text: string) => void,
   onModelAttempt: (modelName: string) => void,
+  checkpoint?: () => Promise<void>,
 ): Promise<string> {
+  return taskingGenerationContext.run(checkpoint ?? (async () => {}), async () => {
   try {
     onModelAttempt(primaryModel);
     await streamGeminiRestApi(prompt, primaryModel, apiKey, onChunk);
@@ -397,14 +383,18 @@ async function streamGeminiRestApiWithFailover(
     await streamGeminiRestApi(prompt, fallbackModel, apiKey, onChunk);
     return fallbackModel;
   }
+  });
 }
 
+function waTaskingMatchesConfirmed(legacy: unknown, expected: unknown): boolean {
+  try { return taskingCanonical(buildWa5Tasking(legacy)) === taskingCanonical(buildWa5Tasking(expected)); } catch { return false; }
+}
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const safeBody = { ...body };
     const projectId = typeof safeBody.projectId === "string" ? safeBody.projectId.trim() : "";
-    const sessionToken = cookies().get("ceipol_session")?.value;
+    const sessionToken = (await cookies()).get("ceipol_session")?.value;
     const hypothesisAuthority = await authorizeTrustedProjectHypothesis({
       projectId,
       sessionToken,
@@ -420,7 +410,48 @@ export async function POST(req: Request) {
         { status: hypothesisAuthority.status }
       );
     }
+    // Only persisted, current human tasking is authoritative, before other source reads or external calls.
+    let confirmedTasking: Awaited<ReturnType<typeof requireConfirmedIntelligenceTasking>>;
+    try {
+      confirmedTasking = await requireConfirmedIntelligenceTasking(projectId, sessionToken);
+      safeBody.intelligenceTasking = taskingAnalyticalProjection(confirmedTasking);
+    } catch {
+      return NextResponse.json({ error: 'TASKING_CONFIRMED_CURRENT_REQUIRED', code: 'TASKING_CONFIRMED_CURRENT_REQUIRED', message: 'Confirma el encargo con pregunta, geografía y audiencia vigentes antes de generar el perfil.' }, { status: 422 });
+    }
+    const assertTaskingCurrent = async () => {
+      const fresh = await requireConfirmedIntelligenceTasking(projectId, sessionToken);
+      if (fresh.content_sha256 !== confirmedTasking.content_sha256) throw Error('TASKING_CHANGED_DURING_GENERATION');
+    };
+    // Explicit V1 entry returns before the legacy chapter path. One WA read, one governed
+    // multisource package and one exploitation attempt; existing chapter callers keep their contract.
+    if (safeBody.wa5InstitutionalV1 === true) {
+      const result = await runLivePerfiladorWa5V1(projectId, sessionToken, async request => {
+        await assertTaskingCurrent();
+        const prompt = `${request.system}\n\n${request.data}`;
+        let responseText: string;
+        const apiKey = process.env.GEMINI_API_KEY?.trim();
+        if (apiKey) responseText = await callGeminiRestApi(prompt, GEMINI_MODEL, apiKey);
+        else if (GCP_PRIVATE_KEY?.trim() && GCP_CLIENT_EMAIL?.trim() && GCP_PROJECT_ID?.trim()) {
+          const model = new GoogleGenAI({ vertexai: true, project: GCP_PROJECT_ID, location: 'global',
+            googleAuthOptions: { credentials: { client_email: GCP_CLIENT_EMAIL, private_key: GCP_PRIVATE_KEY.replace(/\\n/g, '\n') } } });
+          const response = await model.models.generateContent({ model: GEMINI_MODEL,
+            contents: [{ role: 'user', parts: [{ text: request.data }] }],
+            config: { systemInstruction: request.system, temperature: 0.15, responseMimeType: 'application/json' } });
+          responseText = response.text ?? '';
+        } else throw Error('EXPLOITATION_TRANSPORT_NOT_CONFIGURED');
+        await assertTaskingCurrent();
+        return JSON.parse(responseText.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim());
+      });
+      return NextResponse.json(result, { status: result.status === 'GAP' ? 409 : 200,
+        headers: { 'Cache-Control': 'no-store' } });
+    }
     safeBody.canonicalHypothesis = hypothesisAuthority.canonicalHypothesis;
+    safeBody.analysisObjective=hypothesisAuthority.analysisObjective;
+    safeBody.analysisPurpose=hypothesisAuthority.analysisPurpose;
+    if(hypothesisAuthority.analysisPurpose)safeBody.analysisContext=hypothesisAuthority.analysisPurpose.text;
+    if(hypothesisAuthority.analysisObjective){delete safeBody.hipotesisPrincipal;delete safeBody.hipotesis;delete safeBody.hypothesisLifecycle;delete safeBody.hypothesisLedger;}
+    const persistedPandillas = await resolvePerfiladorPandillasReportBindings({...hypothesisAuthority.project,id:projectId}, sessionToken);
+    safeBody.linkedGangReport = persistedPandillas.perfiladorPandillasCross || persistedPandillas.linkedGangReport || null;
 
     const projectName = safeBody.projectName || "EXPEDIENTE TÁCTICO INDETERMINADO";
     // ADR-020.34: preserve missing spatial context as UNKNOWN.
@@ -552,7 +583,7 @@ export async function POST(req: Request) {
 
     // Instanciar HIE únicamente para el Capítulo 2 (chapter === 3)
     let hieData: any = null;
-    if (chapter === 3) {
+    if (chapter === 3 && !hypothesisAuthority.analysisObjective) {
       hieData = HypothesisIntelligenceEngine.build({
         tceData,
         sieData,
@@ -709,6 +740,21 @@ export async function POST(req: Request) {
       osintEngineData: simplifyOsintData(safeBody.osintEngineData)
     });
 
+    // Server-authorized WA tasking only. Technical backing never enters ctx/safeBody or the prompt.
+    await assertTaskingCurrent();
+    const expectedWaTasking = projectTaskingToWa(confirmedTasking);
+    // Request-local adapter preserves the public one-argument source boundary.
+    async function prepareWa5ReportSource(input: Parameters<typeof prepareWa5SourceWithDependencies>[0]) {
+      return prepareWa5SourceWithDependencies(input,{client:async(tasking,options,signal)=>{
+        if(!waTaskingMatchesConfirmed(tasking,expectedWaTasking))return wa5Gap('TASKING_CHANGED');
+        await assertTaskingCurrent();
+        return wa5Client(tasking,options,signal);
+      }});
+    }
+    const wa5Source=waTaskingMatchesConfirmed(hypothesisAuthority.project.intelligenceTasking,expectedWaTasking)
+      ? await prepareWa5ReportSource({projectId,sessionToken,signal:req.signal})
+      : { status:'API_UNAVAILABLE' as const,bundle:{schema:'CLEAN_ANALYTICAL_BUNDLE_V1' as const,tasking:expectedWaTasking,quantitative_summaries:{},curated_evidence:[],intelligence_gaps:[{code:'TASKING_CHANGED',source:'WA5',message:'El encargo del enlace WA no coincide con el encargo institucional confirmado; no se consultó ni se acredita ausencia de antecedentes.'}],technical_annex_ref:null} };
+
     // 3. Obtener el prompt del capítulo específico
     let sectionPrompt = "";
     if (chapter === 1) {
@@ -763,6 +809,7 @@ Escribe el informe siguiendo exactamente esta sección:
 ## ${chapter}. ${currentChapterLabel}
 
 ${sectionPrompt}
+${wa5AnalyticalPrompt(wa5Source)}
 
 Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE esta sección en Markdown, sin agregar explicaciones previas ni encerrarlo en bloques de código triple comilla (\`\`\`).
 `.trim();
@@ -778,9 +825,10 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
     console.log(`------------------------------------------------------\n`);
 
     // 5. Llamada a VertexAI (Gemini) en modo Streaming
-    const useVertexAI = !!GCP_PRIVATE_KEY && GCP_PRIVATE_KEY.trim() !== "";
+    const useVertexAI = !process.env.GEMINI_API_KEY?.trim() && !!GCP_PRIVATE_KEY && GCP_PRIVATE_KEY.trim() !== "";
     let streamingResp: any = null;
     
+    await assertTaskingCurrent();
     if (useVertexAI) {
       try {
         const authOptions = {
@@ -798,7 +846,7 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
         const stream = await vertexAI.models.generateContentStream({
           model: GEMINI_MODEL,
           contents: [{ role: "user", parts: [{ text: systemPrompt }] }],
-          config: { temperature: 0.15 }
+          config: { temperature: 0.15, systemInstruction:PERFILADOR_AI_SYSTEM_INSTRUCTION }
         });
         streamingResp = { stream };
       } catch (vertexInitErr: any) {
@@ -880,7 +928,7 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
 
           } else {
             // Fallback to REST API
-            const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
+            const apiKey = process.env.GEMINI_API_KEY || "";
             if (!apiKey) {
               throw new Error("No se configuró la variable GEMINI_API_KEY ni credenciales válidas de Vertex AI.");
             }
@@ -888,6 +936,7 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
             console.log("[api/generate-profile] Calling Gemini REST API with Streaming Fallback...");
             let isFirstChunk = true;
             let totalLength = 0;
+            await assertTaskingCurrent();
             generationModel = await streamGeminiRestApiWithFailover(
               systemPrompt,
               GEMINI_MODEL,
@@ -910,6 +959,7 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
               (modelName) => {
                 generationModel = modelName;
               },
+              assertTaskingCurrent,
             );
 
             console.log(`\n[AI RESPONSE] ----------------------------------------`);
@@ -923,6 +973,7 @@ Escribe la salida en formato Markdown limpio. Devuelve ÚNICA Y EXCLUSIVAMENTE e
             throw new Error("INVALID_PROVIDER_RESPONSE_EMPTY_MARKDOWN");
           }
 
+          await assertTaskingCurrent();
           terminalEvent = buildGenerateProfileCompleteEvent(accumulatedText);
           generationStatus = terminalEvent.status;
         } catch (e: any) {

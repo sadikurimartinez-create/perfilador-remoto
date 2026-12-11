@@ -11,6 +11,7 @@ import BaseMapLayer from "./layers/BaseMapLayer";
 import RectorGeometryLayer from "./layers/RectorGeometryLayer";
 import PoiLayer from "./layers/PoiLayer";
 import PhotoEvidenceLayer from "./layers/PhotoEvidenceLayer";
+import {groupMapImages} from '@/utils/perfiladorMapImages';
 import StreetViewManualLayer from "./layers/StreetViewManualLayer";
 import StreetViewAutomaticLayer from "./layers/StreetViewAutomaticLayer";
 import FindingsLayer from "./layers/FindingsLayer";
@@ -33,6 +34,7 @@ interface ProfessionalGeoMapProps {
     lineCoords?: { lat: number; lng: number }[];
     center?: { lat: number; lng: number };
     hasCoordinates?: boolean;
+    radiusKm?: number;
   };
   pois?: any[];
   photographs?: any[];
@@ -125,6 +127,7 @@ export function ProfessionalGeoMap({
   // Inicialización del gestor reactivo de capas
   const layerManager = useMemo(() => new MapLayerManager(), []);
   const [layers, setLayers] = useState<MapLayersState>(layerManager.getState());
+  const photoVertexOrders = useMemo(()=>layers.photos?groupMapImages(photographs,geografiaRectora).flatMap(group=>group.vertexOrder?[group.vertexOrder]:[]):[],[layers.photos,photographs,geografiaRectora]);
   const [forceFallback, setForceFallback] = useState(false);
   const [selectedMarkerForCone, setSelectedMarkerForCone] = useState<any | null>(null);
   const [mapInstance, setMapInstance] = useState<google.maps.Map | null>(null);
@@ -183,6 +186,11 @@ export function ProfessionalGeoMap({
   useEffect(() => {
     if (!mapInstance || !geografiaRectora?.hasCoordinates || typeof google === "undefined") return;
 
+    if(geografiaRectora.center && geografiaRectora.radiusKm){
+      const bounds=new google.maps.Circle({center:geografiaRectora.center,radius:geografiaRectora.radiusKm*1000}).getBounds();
+      if(bounds)mapInstance.fitBounds(bounds,40);
+      return;
+    }
     const boundsPoints = geografiaRectora.polygonCoords?.length
       ? geografiaRectora.polygonCoords
       : geografiaRectora.lineCoords?.length
@@ -333,7 +341,7 @@ export function ProfessionalGeoMap({
               onChange={() => layerManager.toggleLayer("photos")}
               className="rounded border-slate-800 text-cyan-500 focus:ring-cyan-500 bg-slate-900 w-4 h-4"
             />
-            <span>Fotografías de Campo</span>
+            <span>Imágenes del expediente</span>
           </label>
           <label className="flex items-center gap-2.5 cursor-pointer">
             <input
@@ -371,6 +379,7 @@ export function ProfessionalGeoMap({
             />
             <span className="text-cyan-400 font-bold">Conos Visuales Street View</span>
           </label>
+          {(geografiaRectora?.polygonCoords?.length??0)>=3&&<p className="text-[10px] text-slate-400">V1, V2… corresponden al mismo número en Imágenes de la geografía.</p>}
         </div>
       </div>}
 
@@ -388,7 +397,7 @@ export function ProfessionalGeoMap({
       >
         <BaseMapLayer />
         
-        <RectorGeometryLayer visible={layers.rectorGeometry} geografiaRectora={geografiaRectora} />
+        <RectorGeometryLayer visible={layers.rectorGeometry} geografiaRectora={geografiaRectora} photoVertexOrders={photoVertexOrders} />
 
         <CrimeIncidenceLayer
           visible={crimeIncidents.length > 0}
@@ -448,7 +457,7 @@ export function ProfessionalGeoMap({
         
         <PoiLayer visible={layers.pois} pois={pois} selectedPoiId={selectedPoiId} onPoiSelect={onPoiSelect} />
         
-        <PhotoEvidenceLayer visible={layers.photos} photographs={photographs} />
+        <PhotoEvidenceLayer visible={layers.photos} photographs={photographs} geografiaRectora={geografiaRectora} />
         
         <StreetViewManualLayer
           visible={layers.streetViewManual}

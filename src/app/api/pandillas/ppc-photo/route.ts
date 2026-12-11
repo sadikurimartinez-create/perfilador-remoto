@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   if ([...query.keys()].some(key => !['projectId', 'documentId'].includes(key)) || ['projectId', 'documentId'].some(key => query.getAll(key).length !== 1)) return NextResponse.json({ error: 'INVALID_SCOPE' }, { status: 400, headers });
   const projectId = query.get('projectId')!, documentId = query.get('documentId')!;
   try { photoId(projectId); photoId(documentId); } catch { return NextResponse.json({ error: 'INVALID_SCOPE' }, { status: 400, headers }); }
-  try { return NextResponse.json(await readInstitutionalR4PpcPhoto(cookies().get('ceipol_session')?.value, projectId, documentId), { headers }); }
+  try { return NextResponse.json(await readInstitutionalR4PpcPhoto((await cookies()).get('ceipol_session')?.value, projectId, documentId), { headers }); }
   catch (error) {
     const code = error instanceof ProjectAccessError ? error.code : null;
     const status = code === 'PROJECT_ACCESS_UNAUTHENTICATED' || code === 'PROJECT_ACCESS_IDENTITY_NOT_FOUND' ? 401 : code && code !== 'PROJECT_ACCESS_UNAVAILABLE' ? 403 : 503;

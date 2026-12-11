@@ -18,7 +18,7 @@ function failure(error: unknown) {
 
 export async function GET(request: NextRequest) {
   try {
-    await resolveInstitutionalSessionIdentity(cookies().get('ceipol_session')?.value);
+    await resolveInstitutionalSessionIdentity((await cookies()).get('ceipol_session')?.value);
     const query = request.nextUrl.searchParams;
     const allowed = ['municipalityCode', 'limit', 'afterCvegeo'];
     if ([...query.keys()].some(key => !allowed.includes(key) || query.getAll(key).length !== 1))

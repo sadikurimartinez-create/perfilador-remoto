@@ -52,6 +52,7 @@ export interface StreetViewFinding {
   fov?: number;
   estado:
     GeointGovernanceStatusValue;
+  requiresContext?:boolean;contextoUsuario?:string;contextualizedAt?:string;streetViewMetadata?:{panoId?:string;captureDate?:string;panoramaLat?:number;panoramaLng?:number};
   descripcion?: string;
   observaciones_visual?: string;
   fechaCreacion?: string;
@@ -205,6 +206,9 @@ export function normalizeStreetViewFindingForPersistence(
     fov: Number(data.fov || 90),
     estado: normalizedStatus,
     descripcion: data.descripcion || "",
+    ...(typeof data.requiresContext==='boolean'?{requiresContext:data.requiresContext}:{}),
+    ...(data.contextoUsuario?{contextoUsuario:data.contextoUsuario}:{}),...(data.contextualizedAt?{contextualizedAt:data.contextualizedAt}:{}),
+    ...(data.streetViewMetadata?{streetViewMetadata:data.streetViewMetadata}:{}),
     observaciones_visual: data.observaciones_visual || "",
     fechaCreacion,
     usuarioRevision: data.usuarioRevision || "",

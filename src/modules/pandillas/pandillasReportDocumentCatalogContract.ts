@@ -1,0 +1,10 @@
+import {reportContextId} from './pandillasReportDraftContract';
+import type {ReportSelectedDocument} from './pandillasReportDocumentSelectionContract';
+export interface ReportDocumentCatalogItem extends ReportSelectedDocument{name:string;format:'TXT'|'DOCX'|'PDF';bytes:number}
+export interface ReportDocumentCatalogView{schemaVersion:'PANDILLAS_DOCUMENT_CATALOG_V1';projectId:string;draftVersion:number;items:ReportDocumentCatalogItem[];moreAvailable:boolean;skippedRegistrations:number;selectionOrder:'BOUNDED_SAMPLE_NOT_LATEST';byteAvailability:'NOT_VERIFIED';analysisPerformed:false}
+export function parseReportDocumentCatalog(value:unknown,projectId:string,version:number):ReportDocumentCatalogView{
+ const v=value as ReportDocumentCatalogView,fail=():never=>{throw Error('REPORT_DOCUMENT_CATALOG_INVALID');};
+ if(!v||Object.keys(v).sort().join(',')!=='analysisPerformed,byteAvailability,draftVersion,items,moreAvailable,projectId,schemaVersion,selectionOrder,skippedRegistrations'||v.schemaVersion!=='PANDILLAS_DOCUMENT_CATALOG_V1'||v.projectId!==projectId||!reportContextId(projectId)||v.draftVersion!==version||!Number.isSafeInteger(version)||version<1||typeof v.moreAvailable!=='boolean'||!Number.isSafeInteger(v.skippedRegistrations)||v.skippedRegistrations<0||v.skippedRegistrations>25||v.selectionOrder!=='BOUNDED_SAMPLE_NOT_LATEST'||v.byteAvailability!=='NOT_VERIFIED'||v.analysisPerformed!==false||!Array.isArray(v.items)||v.items.length>25)fail();
+ if(v.items.some(i=>!i||Object.keys(i).sort().join(',')!=='bytes,documentId,format,name,revision,sha256'||typeof i.documentId!=='string'||!/^[a-f0-9]{64}$/.test(i.documentId)||!reportContextId(i.revision)||typeof i.sha256!=='string'||!/^[a-f0-9]{64}$/.test(i.sha256)||typeof i.name!=='string'||!i.name.trim()||i.name.length>180||/[\\/\u0000-\u001f\u007f]/.test(i.name)||!['TXT','DOCX','PDF'].includes(i.format)||!Number.isSafeInteger(i.bytes)||i.bytes<1||i.bytes>5*1024*1024)||new Set(v.items.map(i=>i.documentId)).size!==v.items.length||v.items.length+v.skippedRegistrations>25)fail();
+ return {...v,items:v.items.map(i=>({...i}))};
+}

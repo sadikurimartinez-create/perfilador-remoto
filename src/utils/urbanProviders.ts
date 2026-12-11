@@ -2,10 +2,10 @@ import axios from 'axios';
 import { ExternalProviderError, classifyExternalFailure, invalidProviderResponse } from './externalProviderError';
 
 const GOOGLE_KEY =
-  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.PGP_GOOGLE_BROWSER_KEY || process.env.PGP_GOOGLE_SERVER_KEY || "";
+  process.env.GOOGLE_MAPS_API_KEY || process.env.PGP_GOOGLE_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.PGP_GOOGLE_BROWSER_KEY || "";
 
 const DEFAULT_OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-const ALTERNATE_OVERPASS_URL = 'https://overpass.kumi.systems/api/interpreter';
+const ALTERNATE_OVERPASS_URL = 'https://overpass.private.coffee/api/interpreter';
 
 export function getOverpassEndpoints(): [string, string] {
   const configured = process.env.PGP_OVERPASS_URL ||
@@ -99,14 +99,17 @@ export const searchGooglePlaces =
 export const searchOverpass =
   async (
     lat: number,
-    lng: number
+    lng: number,
+    radiusMeters: number = 500
   ) => {
+    if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||
+      !Number.isFinite(radiusMeters)||radiusMeters<1||radiusMeters>5000)throw new ExternalProviderError({reason:'INVALID_REQUEST',technicalCode:'OVERPASS_INVALID_AREA'});
 
     const query = `[out:json][timeout:12];
 (
-  node[amenity](around:500,${lat},${lng});
-  way[amenity](around:500,${lat},${lng});
-  relation[amenity](around:500,${lat},${lng});
+  node[amenity](around:${radiusMeters},${lat},${lng});
+  way[amenity](around:${radiusMeters},${lat},${lng});
+  relation[amenity](around:${radiusMeters},${lat},${lng});
     );
 out center;`;
     const body = new URLSearchParams({ data: query }).toString();
@@ -122,6 +125,7 @@ out center;`;
           },
           timeout: 15_000,
         });
+        if(response.data?.remark)throw new ExternalProviderError({reason:'PROVIDER_UNAVAILABLE',technicalCode:'OVERPASS_QUERY_INCOMPLETE'});
         if (!Array.isArray(response.data?.elements)) throw invalidProviderResponse();
         return response.data.elements;
       } catch (error) {

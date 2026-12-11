@@ -1,0 +1,4 @@
+export const PLATFORM_NAME = 'Ecosistema de Inteligencia y Geointeligencia Operativa EIGO';
+export const PLATFORM_SHORT_NAME = 'EIGO';
+export const INSTITUTION_NAME = 'CENTRO DE ESTUDIOS EN SEGURIDAD PÚBLICA Y POLÍTICA CRIMINAL';
+export const SECRETARIAT_NAME = 'SECRETARÍA DE SEGURIDAD PÚBLICA DEL ESTADO.';

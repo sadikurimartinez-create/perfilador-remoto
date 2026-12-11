@@ -10,7 +10,7 @@ import { TemporalComparisonPersistenceService, type TemporalPersistencePort } fr
 import { normalizeGeointGovernanceStatus, GeointGovernanceStatus } from "@/types/geointGovernance";
 import type { TemporalComparisonRecord } from "@/types/geointTemporalComparison";
 
-type Dependencies = { authorize: typeof authorizeInstitutionalProjectAccess; database: () => Firestore };
+type Dependencies = { authorize: typeof authorizeInstitutionalProjectAccess; database: () => Firestore; trustedAnalysisSnapshot?: TemporalComparisonRecord['analysisSnapshot'] };
 function semantic(record: any) {
   const { updatedAt, createdAt, ...content } = record;
   return canonicalSemanticValue({ ...content, analystValidation: { ...content.analystValidation, reviewedAt: null } });
@@ -72,8 +72,9 @@ export async function executeInstitutionalTemporal(input: { session: unknown; pr
   if (input.operation === 'SAVE') {
     const record = input.record;
     if (!record || record.expedienteId !== projectId || typeof record.traceabilityId !== 'string' || !record.traceabilityId || !record.sourceEvidenceId || !record.evidenceA?.id || !record.evidenceB?.id || JSON.stringify(record).length > 1000000) throw new Error('TEMPORAL_PAYLOAD_INVALID');
+    if (record.analysisSnapshot && !overrides.trustedAnalysisSnapshot) throw new Error('TEMPORAL_SERVER_ANALYSIS_REQUIRED');
     // Creation is observation; only the separate authenticated review can promote it.
-    const normalized = { ...record, analystValidation: { status: GeointGovernanceStatus.PENDING_REVIEW, reviewerId: actor } };
+    const normalized = { ...record, ...(overrides.trustedAnalysisSnapshot ? {analysisSnapshot: overrides.trustedAnalysisSnapshot} : {}), analystValidation: { status: GeointGovernanceStatus.PENDING_REVIEW, reviewerId: actor } };
     return TemporalComparisonPersistenceService.saveTemporalComparison(projectId, normalized, port);
   }
   const status = normalizeGeointGovernanceStatus(input.status);

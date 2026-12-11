@@ -3,10 +3,11 @@ import {aggregateScinceIndicators} from './scinceIndicatorAggregation';
 import {isDeepStrictEqual} from 'util';
 import type {ScinceMultiunitObservation} from '../types/scinceMultiunit';
 import type {OfficialBaseProfile2020,ScinceTypedObservation,ScinceNormalizationRelease,ScinceDerivedIndicator} from '../types/scinceCatalog';
+const variablesByCode=new Map(catalog.variables.map(v=>[v.variableCode,v] as const));
 
 export function catalogIndicators(observations:ScinceTypedObservation[]):ScinceMultiunitObservation['indicators'] {
   return observations.flatMap(o=>{
-    const v=catalog.variables.find(v=>v.variableCode===o.variableCode);
+    const v=variablesByCode.get(o.variableCode);
     if(!v||v.statisticalType==='IDENTIFIER')return [];
     return [{name:v.variableCode,kind:v.statisticalType,value:o.typedValue,sourceReference:o.sourceReference,
       observationId:o.sourceReference,universe:`${o.geographicLevel}:${v.variableCode}:${v.universe}`}];
@@ -19,7 +20,7 @@ export function buildOfficialBaseProfile2020(m:ScinceMultiunitObservation,releas
   const aggregates=aggregateScinceIndicators(catalogIndicators(observations).filter(i=>selected.includes(i.observationId)),
     {fullUnits:full&&selected.length>0,sameLevel:m.partitionEvidence.sameLevel,disjointInteriors:m.partitionEvidence.disjointInteriors});
   const profileDimensions:OfficialBaseProfile2020['profileDimensions']={};
-  for(const o of observations) {const v=catalog.variables.find(v=>v.variableCode===o.variableCode)!;
+  for(const o of observations) {const v=variablesByCode.get(o.variableCode)!;
     if(v.statisticalType==='IDENTIFIER')continue;
     const codes=profileDimensions[v.dimension] ?? (profileDimensions[v.dimension]=[]);if(!codes.includes(v.variableCode))codes.push(v.variableCode);
   }

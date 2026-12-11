@@ -1,4 +1,5 @@
 import 'server-only';
+import {assertPandillasCustodyLifecycle} from '@/modules/pandillas/pandillasDedicatedCustody';
 import { createHash } from 'crypto';
 import { getInstitutionalAdminBucket } from '@/lib/firebaseAdmin';
 import { canonicalSemanticValue } from '@/utils/institutionalDocumentSemanticIntegrity';
@@ -24,6 +25,7 @@ export async function executeProjectPurge(input:any,actor:any,db:any,digest:stri
  await db.runTransaction(async(tx:any)=>{
   const parent=db.doc(`projects/${input.projectId}`);const project=await tx.get(parent);const intent=await tx.get(intentRef);
   if(!project.exists)throw new Error('LIFECYCLE_PROJECT_NOT_FOUND');
+  assertPandillasCustodyLifecycle(project.data(),'PURGE');
   if(input.trashId){const trash=await tx.get(db.doc(`trash/${input.trashId}`));const data=trash.data();if(!data||data.projectId!==input.projectId||data.originalPath!==parent.path||data.originalId!==input.projectId||!Number.isSafeInteger(data.expiresAt)||deps.now()<data.expiresAt)throw new Error('LIFECYCLE_RETENTION_GATE');}
   else if(project.data().estado!=='ARCHIVADO'||!Number.isSafeInteger(project.data().archivedAt)||deps.now()<project.data().archivedAt+7*86400000)throw new Error('LIFECYCLE_RETENTION_GATE');
   if(intent.exists){if(intent.data().digest!==digest || fingerprint(intent.data().plan)!==fingerprint(plan))throw new Error('LIFECYCLE_RETRY_CONFLICT');return;}

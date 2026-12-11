@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "INEGI_OFFICIAL_ROADS_V1",
+  "scope": "PUBLIC_ADDRESS_REFERENCE_ONLY",
+  "institution": "INEGI",
+  "items": [
+    {
+      "municipalityCode": "001",
+      "file": "001.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/001",
+      "downloadedAt": "2026-10-20T03:38:50.168Z",
+      "sourceFeatures": 38683,
+      "roads": 38683,
+      "sha256": "6269dce5de474ac4cbd6659e467bb1e1f656e26740b6861444571092d7fa0bc9",
+      "uncompressedSha256": "36fbf398e21b23d1d2b8793fcd1fafb4fadf3fdbc16c0227ba327fb727ee9a00",
+      "bytes": 1273050
+    },
+    {
+      "municipalityCode": "002",
+      "file": "002.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/002",
+      "downloadedAt": "2026-10-20T03:38:44.148Z",
+      "sourceFeatures": 4930,
+      "roads": 4930,
+      "sha256": "8077bddc137dea5548f969ef7d5e150c4c56054138383c54d7df0e3eba01c708",
+      "uncompressedSha256": "dd5f64028379e2a08d00aeef9cf68812e6e2551cd644cdf8985a20cba373def2",
+      "bytes": 204735
+    },
+    {
+      "municipalityCode": "003",
+      "file": "003.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/003",
+      "downloadedAt": "2026-10-20T03:38:43.263Z",
+      "sourceFeatures": 4926,
+      "roads": 4926,
+      "sha256": "5792cdba63f9ca64ddc2b67447c2214dfbd6c580e027ee7476d34f238abec723",
+      "uncompressedSha256": "67f7cec1fbc3317fcc252637d84e464a407b363cd00b33aaee33ccbf1cba0707",
+      "bytes": 170020
+    },
+    {
+      "municipalityCode": "004",
+      "file": "004.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/004",
+      "downloadedAt": "2026-10-20T03:38:51.825Z",
+      "sourceFeatures": 1188,
+      "roads": 1188,
+      "sha256": "aa380e75d8a9d8f6b897e875ab8c43603cf94383857f54754f0e97c93d0b064b",
+      "uncompressedSha256": "2aa24652af26ae7f37fbc4d179ff83b465261f105156c99baed461a414d7197e",
+      "bytes": 41862
+    },
+    {
+      "municipalityCode": "005",
+      "file": "005.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/005",
+      "downloadedAt": "2026-10-20T03:38:54.894Z",
+      "sourceFeatures": 7165,
+      "roads": 7165,
+      "sha256": "96d9a6895f7d0b7414957e51ba0691e89f9b85404e381f9242a5625bdbd45e49",
+      "uncompressedSha256": "6c6b68f995054dc1e2ddceb2930289c10e507edb23e26e245348e93404dab03b",
+      "bytes": 243098
+    },
+    {
+      "municipalityCode": "006",
+      "file": "006.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/006",
+      "downloadedAt": "2026-10-20T03:38:51.576Z",
+      "sourceFeatures": 2170,
+      "roads": 2170,
+      "sha256": "dd1539355b1529503a307423b811e1b46edffa72d81e4b878bf81abd3c79f14f",
+      "uncompressedSha256": "2c3324998b61408c4ee8f7b1de51925dab95c68b515fb38665df55416b9a3f79",
+      "bytes": 67686
+    },
+    {
+      "municipalityCode": "007",
+      "file": "007.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/007",
+      "downloadedAt": "2026-10-20T03:38:56.338Z",
+      "sourceFeatures": 2556,
+      "roads": 2556,
+      "sha256": "7dda94b21182f29fcbc07613703feba128bfb29a9f5dd5f08f5963118e05ef73",
+      "uncompressedSha256": "4bc98ef18ebdc521904613fd9ad583bccc5eac5407b9dec11c2d8c78592e7143",
+      "bytes": 79593
+    },
+    {
+      "municipalityCode": "008",
+      "file": "008.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/008",
+      "downloadedAt": "2026-10-20T03:38:56.409Z",
+      "sourceFeatures": 1273,
+      "roads": 1273,
+      "sha256": "7c033adbe58e2438f6c3c9e0b3d73053d67693d1097422a4eac9523b6925012d",
+      "uncompressedSha256": "b09e1fbcdb4ea1eff3b44819d7c1041287982eba54fd6875b85362f431be4b5e",
+      "bytes": 46446
+    },
+    {
+      "municipalityCode": "009",
+      "file": "009.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/009",
+      "downloadedAt": "2026-10-20T03:38:56.262Z",
+      "sourceFeatures": 1677,
+      "roads": 1677,
+      "sha256": "8cd23f1c1583092f4bf01e2da88fffc6352315990674f2ecb4a6ecb01b248dae",
+      "uncompressedSha256": "ef2d06ffc19bb9c0db59924b347d57eececb6b55b64e9c9522c3dc45b2acc52d",
+      "bytes": 51223
+    },
+    {
+      "municipalityCode": "010",
+      "file": "010.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/010",
+      "downloadedAt": "2026-10-20T03:38:57.655Z",
+      "sourceFeatures": 1460,
+      "roads": 1460,
+      "sha256": "0774984b8d8f020e328ac948b0f67df5b994c59bed83721d960912d3b419f97d",
+      "uncompressedSha256": "600f1065100bdd8aaee6c525f6f185d911252ff8c1faf4bdcc81e29f0336a2e1",
+      "bytes": 43151
+    },
+    {
+      "municipalityCode": "011",
+      "file": "011.json.gz",
+      "source": "https://gaia.inegi.org.mx/wscatgeo/v2/geo/vialidades/01/011",
+      "downloadedAt": "2026-10-20T03:38:58.746Z",
+      "sourceFeatures": 2856,
+      "roads": 2856,
+      "sha256": "43157c690af54dadaf36b7199cb649d6b294a52c0ee6f9231c72fe2a7f6f594f",
+      "uncompressedSha256": "5a72aa3c3c46b36c79be5b00cdde939d9db8254b3a28383744456e1055417fb9",
+      "bytes": 95796
+    }
+  ]
+}

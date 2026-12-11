@@ -1,3 +1,4 @@
+import {evaluateHumanValidation} from './humanValidationPolicy';
 import type {
   InstitutionalReportInput,
   PublicationExclusion,
@@ -19,10 +20,10 @@ export const EXECUTIVE_GEOINT_LIMITS = {
   executiveFindings: 5,
 } as const;
 
-export type ExecutivePriority = "INMEDIATA" | "CORTO_PLAZO" | "SEGUIMIENTO";
+export type ExecutivePriority = "INMEDIATA" | "CORTO_PLAZO" | "SEGUIMIENTO" | "POR_VALORAR";
 export type ExecutiveConfidenceLabel = "ALTO" | "MEDIO" | "BAJO" | "NO DISPONIBLE";
 export type ExecutiveSupportLevel = "ALTO" | "MEDIO" | "BAJO" | "INSUFICIENTE" |
-  "SOPORTADA" | "PARCIALMENTE SOPORTADA" | "CONTRADICHA";
+  "SOPORTADA" | "PARCIALMENTE SOPORTADA" | "CONTRADICHA" | "PENDIENTE DE VALIDACIÓN";
 
 export interface ExecutiveGeointReportBuildContext {
   documentIdentity?: {
@@ -85,6 +86,7 @@ export interface ExecutiveFinding {
   interpretation: string;
   implication: string;
   governedAction?: string;
+  governedPriority?:ExecutivePriority;
   confidence: ExecutiveConfidenceLabel;
   limitations: string[];
   traceabilityIds: string[];
@@ -355,6 +357,7 @@ function predictiveGeographyType(type: CanonicalProjectGeography["type"] | null 
 function institutionalLabel(value: unknown): string {
   const text = clean(value).toUpperCase();
   const labels: Record<string, string> = {
+    INDIVIDUAL:"Punto individual", CORRIDOR:"Corredor territorial", POLYGON:"Polígono territorial",
     APPROVED: "APROBADO",
     PENDING_REVIEW: "PENDIENTE DE REVISION",
     STALE: "VIGENCIA VENCIDA",
@@ -480,7 +483,9 @@ function buildIdentity(input: InstitutionalReportInput, context: ExecutiveGeoint
 
 function buildFindings(input: InstitutionalReportInput): ExecutiveFinding[] {
   const grouped = new Map<string, any[]>();
-  const admittedFindings = input.findings.filter(isAdmitted);
+  const admittedFindings = [...input.findings, ...input.temporalComparisons.filter(item =>
+    item.status === "APPROVED_EVIDENCE" && Array.isArray(item.temporalReportCaptures) && item.temporalReportCaptures.length === 2
+  )].filter(isAdmitted);
   admittedFindings.forEach((finding, index) => {
     const id = itemId(finding, `finding-${index + 1}`);
     grouped.set(id, [...(grouped.get(id) || []), finding]);
@@ -523,6 +528,7 @@ function buildFindings(input: InstitutionalReportInput): ExecutiveFinding[] {
       interpretation: visible(firstText(primary?.interpretation, primary?.analysis, primary?.analisis, "Interpretacion no disponible en el insumo institucional.")),
       implication: visible(firstText(primary?.implication, primary?.impacto, "Implicacion no disponible; requiere decision humana.")),
       ...(action ? { governedAction: visible(action) } : {}),
+      ...(evaluateHumanValidation(primary).isInstitutionalApproval&&['INMEDIATA','CORTO_PLAZO','SEGUIMIENTO'].includes(primary?.priority??primary?.prioridad)?{governedPriority:primary.priority??primary.prioridad}:{}),
       confidence: /HARDCODED|SYNTHETIC|LEGACY/i.test(String(primary?.confidenceSource || primary?.acquisitionMode || "")) ||
         (Number(primary?.confidence) === 85 && !primary?.confidenceSource)
         ? "NO DISPONIBLE" : confidenceLabel(primary?.confidence ?? primary?.confidenceLevel ?? primary?.nivelConfianza),
@@ -556,16 +562,19 @@ function buildKeyEvidence(input: InstitutionalReportInput, findings: ExecutiveFi
       (traces.length ? 25 : 0) +
       (visual ? 20 : 0) +
       (candidate.type === "VISUAL_CANDIDATE" ? 10 : 0) +
+      (candidate.item?.kind === "APPROVED_TEMPORAL_CAPTURE" ? 60 : 0) +
       Math.max(0, 4 - index);
     return { ...candidate, index, score };
   }).sort((a, b) => b.score - a.score || a.index - b.index);
 
   const seen = new Set<string>();
+  const seenVisualReferences = new Set<string>();
   const selected: typeof scored = [];
   for (const candidate of scored) {
     const id = itemId(candidate.item, `${candidate.type}-${candidate.index + 1}`);
-    if (seen.has(id)) continue;
-    seen.add(id);
+    const reference=firstText(candidate.item?.dataUrl,candidate.item?.imageUrl,candidate.item?.previewUrl,candidate.item?.url,candidate.item?.assetRef);
+    if (seen.has(id)||reference&&seenVisualReferences.has(reference)) continue;
+    seen.add(id);if(reference)seenVisualReferences.add(reference);
     selected.push(candidate);
     if (selected.length >= EXECUTIVE_GEOINT_LIMITS.evidenciasClave) break;
   }
@@ -583,7 +592,7 @@ function buildKeyEvidence(input: InstitutionalReportInput, findings: ExecutiveFi
     return {
       evidenceId: itemId(item, `evidence-${index + 1}`),
       title: visible(firstText(item?.title, item?.titulo, item?.caption,
-        `${governanceStatus === "KEY" ? "Evidencia clave" : "Evidencia disponible"} ${index + 1}`)),
+          governanceStatus === "KEY" ? "Evidencia clave" : "Evidencia disponible")),
       summary: contentRole === "INSTRUCTION" ? summaryFallback : visible(visibleSummary(item, summaryFallback)),
       visualReference,
       evidenceReferences: evidenceIds(item),
@@ -634,8 +643,8 @@ function buildMultisourceAnalysis(input: InstitutionalReportInput): ExecutiveMul
     contradicciones: visibleList(result.contradictions.map(editorial)),
     fuentesIndependientes: visibleList(result.independentSources.map((_id, index) => `Fuente con origen independiente documentado ${index + 1}`)),
     dependenciasParciales: visibleList(result.sourceDependencies.filter(item => !item.countsAsIndependentCorroboration).map(item => `Relación entre referencias documentadas: ${institutionalLabel(item.dependencyType)}.`)),
-    brechasInformacion: visibleList(result.limitations.map(editorial)),
-    nivelSoporte: result.supportStatus === "SUPPORTED" ? "SOPORTADA" : result.supportStatus === "PARTIALLY_SUPPORTED"
+    brechasInformacion: visibleList(dedupe(result.limitations.map(editorial)).filter(line=>!/^La fuente /.test(line)&&!/reparados por la ingesta|clasificación metodológica local|no garantiza dato/i.test(line)).slice(0,4)),
+    nivelSoporte: result.humanValidationStatus === "PENDING_REVIEW" && result.supportStatus !== "INSUFFICIENT_DATA" ? "PENDIENTE DE VALIDACIÓN" : result.supportStatus === "SUPPORTED" ? "SOPORTADA" : result.supportStatus === "PARTIALLY_SUPPORTED"
       ? "PARCIALMENTE SOPORTADA" : result.supportStatus === "CONTRADICTED" ? "CONTRADICHA" : "INSUFICIENTE",
     traceabilityIds: dedupe(result.correlation.results.flatMap(item => item.supportingTraceabilityIds || [])),
     technicalMetadata: {
@@ -697,11 +706,11 @@ function buildProspectiveAnalysis(input: InstitutionalReportInput, context: Exec
 }
 
 function buildDecisionImplications(findings: ExecutiveFinding[], prospective: ExecutiveProspectiveAnalysis): ExecutiveDecisionImplication[] {
-  const fromFindings = findings.map((finding, index): ExecutiveDecisionImplication => ({
+  const fromFindings = findings.filter(finding=>!!finding.governedAction).map((finding): ExecutiveDecisionImplication => ({
     hallazgoRelacionado: finding.title,
     implicacion: finding.implication,
     accionSugerida: finding.governedAction || "ACCION SUGERIDA NO DISPONIBLE EN EL INSUMO INSTITUCIONAL",
-    prioridad: index === 0 ? "INMEDIATA" : index <= 2 ? "CORTO_PLAZO" : "SEGUIMIENTO",
+    prioridad: finding.governedPriority || "POR_VALORAR",
     fundamento: finding.summary,
     limitaciones: finding.limitations,
     traceabilityIds: finding.traceabilityIds,

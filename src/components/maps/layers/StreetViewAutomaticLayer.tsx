@@ -1,6 +1,8 @@
+import {geographicEvidenceCoordinates} from "@/utils/geographicEvidencePresentation";
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 import * as React from "react";
 import { useState } from "react";
-import { Marker, InfoWindow } from "@react-google-maps/api";
+import { Marker} from "@react-google-maps/api";
 
 interface StreetViewAutomaticLayerProps {
   visible: boolean;
@@ -33,14 +35,14 @@ export const StreetViewAutomaticLayer: React.FC<StreetViewAutomaticLayerProps> =
 
   // Filtrar para mostrar únicamente capturas en estado PENDIENTE_REVISION o sin estado definido
   const pendingCaptures = streetViewAutomatic.filter(
-    (sv) => sv.estado_revision === "PENDIENTE_REVISION" || !sv.estado_revision
+    (sv) => sv.estado_revision === "PENDIENTE_REVISION" || sv.estado_revision === "PENDING_REVIEW" || !sv.estado_revision
   );
 
   return (
     <>
       {pendingCaptures.map((sv, idx) => {
-        const svLat = sv.lat || (sv.streetViewMetadata?.panoramaLat) || 0;
-        const svLng = sv.lng || (sv.streetViewMetadata?.panoramaLng) || 0;
+        const position=geographicEvidenceCoordinates(sv)||geographicEvidenceCoordinates(sv.streetViewMetadata&&{lat:sv.streetViewMetadata.panoramaLat,lng:sv.streetViewMetadata.panoramaLng});if(!position)return null;
+        const svLat=position.lat,svLng=position.lng;
         const category = sv.streetViewCategory || "vulnerabilidad_fisica";
         const color = CATEGORY_COLORS[category] || "#06b6d4";
 
@@ -79,7 +81,7 @@ export const StreetViewAutomaticLayer: React.FC<StreetViewAutomaticLayerProps> =
                     Barrido: {category.replace("_", " ")}
                   </h4>
                   <p className="text-[9px] text-slate-500 font-mono">Orientación (HDG): {sv.streetViewMetadata?.heading || 0}°</p>
-                  <p className="text-[9px] text-slate-500 font-mono">Estado: <span className="font-bold text-emerald-600">APROBADO</span></p>
+                  <p className="text-[9px] text-slate-500 font-mono">Estado: <span className="font-bold text-emerald-600">PENDIENTE DE REVISIÓN</span></p>
                   {sv.comentario && <p className="text-[9px] text-slate-600 mt-1 text-center italic">"{sv.comentario}"</p>}
                 </div>
               </InfoWindow>

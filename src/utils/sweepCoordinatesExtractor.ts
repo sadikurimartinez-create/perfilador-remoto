@@ -5,6 +5,11 @@ export interface SweepCoordinates {
   source: string;
 }
 
+function validSweepCoordinatePair(lat:unknown,lng:unknown):{lat:number;lng:number}|null{
+  const numeric=(v:unknown)=>typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
+  const a=numeric(lat),b=numeric(lng);return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180?{lat:a,lng:b}:null;
+}
+
 /**
  * Función aislada y robusta encargada de extraer coordenadas geográficas de un barrido OSINT.
  * Responsabilidad:
@@ -20,30 +25,16 @@ export function extractSweepCoordinates(sweep: any): SweepCoordinates {
   const source = sweep.engine || sweep.source || "UNKNOWN";
 
   // 1. Campos numéricos estructurados de nivel superior
-  if (typeof sweep.lat === "number" && typeof sweep.lng === "number") {
-    return { hasCoordinates: true, lat: sweep.lat, lng: sweep.lng, source };
-  }
-  if (sweep.latitude !== undefined && sweep.longitude !== undefined) {
-    const latNum = Number(sweep.latitude);
-    const lngNum = Number(sweep.longitude);
-    if (!isNaN(latNum) && !isNaN(lngNum)) {
-      return { hasCoordinates: true, lat: latNum, lng: lngNum, source };
-    }
-  }
+  const direct=validSweepCoordinatePair(sweep.lat,sweep.lng)??validSweepCoordinatePair(sweep.latitude,sweep.longitude);
+  if(direct)return {hasCoordinates:true,...direct,source};
 
   // 2. Objeto de datos estructurado interno
   if (sweep.data) {
     if (typeof sweep.data === "object") {
-      const lat = sweep.data.lat ?? sweep.data.latitude ?? sweep.data.gpsLat;
-      const lng = sweep.data.lng ?? sweep.data.longitude ?? sweep.data.gpsLng;
-      if (typeof lat === "number" && typeof lng === "number") {
-        return { hasCoordinates: true, lat, lng, source };
-      }
-      const latNum = Number(lat);
-      const lngNum = Number(lng);
-      if (!isNaN(latNum) && !isNaN(lngNum) && lat !== null && lng !== null) {
-        return { hasCoordinates: true, lat: latNum, lng: lngNum, source };
-      }
+      const pair=validSweepCoordinatePair(sweep.data.lat,sweep.data.lng)
+        ??validSweepCoordinatePair(sweep.data.latitude,sweep.data.longitude)
+        ??validSweepCoordinatePair(sweep.data.gpsLat,sweep.data.gpsLng);
+      if(pair)return {hasCoordinates:true,...pair,source};
     }
   }
 

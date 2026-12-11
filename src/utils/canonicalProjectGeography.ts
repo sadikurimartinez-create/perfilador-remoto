@@ -1,3 +1,4 @@
+import { spatialCorridorGeography } from "./linearSpatialPath";
 export type CanonicalGeographyType = "INDIVIDUAL" | "CORRIDOR" | "POLYGON";
 
 export type CanonicalGeographySource =
@@ -487,7 +488,7 @@ export function rehydrateCanonicalProjectGeography(geography: CanonicalProjectGe
         ? "PARTIAL"
         : structuralStatus;
   const validationLimitations = deriveValidationLimitations(geography.type, points, validationStatus);
-  return {
+  return spatialCorridorGeography({
     ...geography,
     validationStatus,
     limitations: Array.from(new Set([...(geography.limitations || []), ...validationLimitations])),
@@ -496,7 +497,7 @@ export function rehydrateCanonicalProjectGeography(geography: CanonicalProjectGe
       bounds: deriveBounds(points),
       closedRing: geography.type === "POLYGON",
     }),
-  };
+  });
 }
 
 export function adaptLegacyProjectGeography(project: {

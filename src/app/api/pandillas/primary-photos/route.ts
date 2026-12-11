@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const projectId = query.get('projectId')!, gangId = query.get('gangId')!;
   try { photoId(projectId); photoId(gangId); } catch { return respond({ error: 'INVALID_SCOPE' }, 400); }
   try {
-    return respond(await resolveGangPrimaryPhotoUrls(cookies().get('ceipol_session')?.value, { projectId, gangId }));
+    return respond(await resolveGangPrimaryPhotoUrls((await cookies()).get('ceipol_session')?.value, { projectId, gangId }));
   } catch (error) {
     const code = error instanceof ProjectAccessError ? error.code : null;
     const status = code === 'PROJECT_ACCESS_UNAUTHENTICATED' || code === 'PROJECT_ACCESS_IDENTITY_NOT_FOUND' ? 401

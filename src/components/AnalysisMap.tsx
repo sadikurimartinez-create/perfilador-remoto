@@ -1,7 +1,9 @@
 "use client";
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Circle, GoogleMap, Marker, Polygon, Polyline, OverlayView, useJsApiLoader, InfoWindow } from "@react-google-maps/api";
+import { perfiladorAnalysisArea, rectorDistance } from "@/utils/perfiladorAnalysisArea";
+import { Circle, GoogleMap, Marker, Polygon, Polyline, OverlayView, useJsApiLoader} from "@react-google-maps/api";
 import {ScinceAnalysisAreaLayer} from "./maps/layers/ScinceAnalysisAreaLayer";
 import { PhotoEvidenceLayer } from "./maps/layers/PhotoEvidenceLayer";
 import { useProject } from "@/context/ProjectContext";
@@ -465,11 +467,12 @@ export function AnalysisMap({
     [canonicalGeography]
   );
 
+  const rectorArea = useMemo(()=>perfiladorAnalysisArea({canonicalGeography}),[canonicalGeography]);
   const activeGeographyType = canonicalGeography?.type || (geometryType === "lineal" ? "CORRIDOR" : geometryType === "poligono" ? "POLYGON" : "INDIVIDUAL");
 
   const center = useMemo(() => {
-    if (canonicalViewport.center) {
-      return canonicalViewport.center;
+    if (rectorArea) {
+      return rectorArea.center;
     }
 
     const activeCoords: { lat: number; lng: number }[] = [];
@@ -486,9 +489,10 @@ export function AnalysisMap({
     const lat = activeCoords.reduce((a, p) => a + p.lat, 0) / activeCoords.length;
     const lng = activeCoords.reduce((a, p) => a + p.lng, 0) / activeCoords.length;
     return { lat, lng };
-  }, [canonicalViewport, isPreliminary, analysisPolygon, manualPois]);
+  }, [rectorArea, canonicalViewport, isPreliminary, analysisPolygon, manualPois]);
 
   const isPointInActiveGeography = useCallback((point: { lat: number; lng: number }): boolean => {
+    if (rectorArea) return rectorDistance(rectorArea.center,point)<=rectorArea.radiusMeters;
     if (isPreliminary && analysisPolygon && analysisPolygon.length >= 3) {
       return isPointInPolygon(point, analysisPolygon);
     }
@@ -506,7 +510,7 @@ export function AnalysisMap({
     }
     
     return true;
-  }, [isPreliminary, analysisPolygon, activeGeographyType, canonicalCoordinates, canonicalViewport.center, center, analysisRadius]);
+  }, [rectorArea, isPreliminary, analysisPolygon, activeGeographyType, canonicalCoordinates, canonicalViewport.center, center, analysisRadius]);
 
   const crimesWithCoords = useMemo(() => {
     const raw = (analysisResult?.historicalCrimes ?? []).filter((c) => hasValidCoords(c)) as Array<{ lat: number; lng: number; tipoDelito: string }>;
@@ -655,10 +659,11 @@ export function AnalysisMap({
   useEffect(() => {
     if (!mapRef.current || !mapReady || typeof window === "undefined" || !(window as any).google?.maps || boundsPoints.length === 0) return;
     const g = (window as any).google;
+    if(rectorArea){const circleBounds=new g.maps.Circle({center:rectorArea.center,radius:rectorArea.radiusMeters}).getBounds();if(circleBounds){mapRef.current.fitBounds(circleBounds,40);return;}}
     const bounds = new g.maps.LatLngBounds();
     boundsPoints.forEach((pt) => bounds.extend(new g.maps.LatLng(pt.lat, pt.lng)));
     mapRef.current.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 });
-  }, [mapReady, boundsPoints]);
+  }, [mapReady, boundsPoints, rectorArea]);
 
   useEffect(() => {
     if (viewMode !== "MOBILITY" && viewMode !== "PREDICTIVE") return;
@@ -866,7 +871,7 @@ export function AnalysisMap({
           {showAreas && activeLayers.buffer && (
             <Circle
               center={center}
-              radius={analysisRadius}
+              radius={rectorArea?.radiusMeters ?? analysisRadius}
               options={{
                 fillColor: "#06b6d4",
                 fillOpacity: 0.05,

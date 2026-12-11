@@ -1,4 +1,5 @@
 import "server-only";
+import {decodeScinceAnalysisFromStorage} from '@/utils/scinceSnapshotStorage';
 import {randomUUID} from 'crypto';
 import {logReportDiagnostic} from './scinceContextMaterializationService';
 import {getCurrentScinceRelease} from '../lib/scinceObservationRepository';
@@ -20,7 +21,7 @@ export interface ScincePersistedDocumentSource {
   status?: unknown;
   estado?: unknown;
   canonicalGeography?: unknown;
-  iaAnalysis?: { scinceCanonicalSnapshot?: unknown; scinceDemographics?: unknown; scinceCanonicalIncorporation?: { decision?: unknown; incorporatedBy?: {institutionalUserId?: unknown; username?: unknown}; incorporatedAt?: unknown } };
+  iaAnalysis?: { scinceQueryConfiguration?: unknown; scinceCanonicalSnapshot?: unknown; scinceDemographics?: unknown; scinceCanonicalIncorporation?: { decision?: unknown; incorporatedBy?: {institutionalUserId?: unknown; username?: unknown}; incorporatedAt?: unknown } };
 }
 type Dependencies = {
   authorize: typeof authorizeInstitutionalProjectAccess;
@@ -68,6 +69,7 @@ export async function resolveScinceDocumentPublication(input: {
     if (!project || project.id !== access.projectId || (project.deleted !== undefined && project.deleted !== false) ||
       project.status === "ARCHIVADO" || project.estado === "ARCHIVADO")
       return excludedScinceDocumentContext("INVALID", "SCINCE_DOCUMENT_PROJECT_UNAVAILABLE");
+    if(project.iaAnalysis)project.iaAnalysis=await decodeScinceAnalysisFromStorage(project.iaAnalysis);
     const snapshot = project.iaAnalysis?.scinceCanonicalSnapshot;
     if ((snapshot as any)?.schemaVersion==='SCINCE_COMPACT_SNAPSHOT_V2') {
       if(!isScinceCompactSnapshotV2(snapshot))return excludedScinceDocumentContext('INVALID','SCINCE_DOCUMENT_COMPACT_INVALID');
@@ -81,7 +83,7 @@ export async function resolveScinceDocumentPublication(input: {
       const binding={snapshot,currentNormalizationRelease:release,expectedProjectId:access.projectId,currentCanonicalGeography:current};
       const fresh=evaluateScinceSnapshotFreshness(binding);
       if(fresh.territorialFreshness!=='CURRENT')return excludedScinceDocumentContext(fresh.territorialFreshness,fresh.reason);
-      if(snapshot.freshness.status!=='CURRENT' || !scinceRadiusConfigurationMatches(snapshot.analysisArea.configuration))
+      if(snapshot.freshness.status!=='CURRENT' || !scinceRadiusConfigurationMatches(snapshot.analysisArea.configuration,project))
         return excludedScinceDocumentContext('STALE','SCINCE_DOCUMENT_STALE_OR_RADIUS_CHANGED');
       if(evaluateScinceSnapshotFreshness({...binding,currentCanonicalGeography:input.reportGeography}).territorialFreshness!=='CURRENT')
         return excludedScinceDocumentContext('STALE','SCINCE_DOCUMENT_REPORT_GEOGRAPHY_CHANGED');
@@ -101,7 +103,7 @@ export async function resolveScinceDocumentPublication(input: {
         typeof review.incorporatedBy?.institutionalUserId!=="string" || !review.incorporatedBy.institutionalUserId.trim() ||
         typeof review.incorporatedAt!=="string" || !Number.isFinite(Date.parse(review.incorporatedAt))) return excludedScinceDocumentContext("INVALID","SCINCE_DOCUMENT_HUMAN_REVIEW_REQUIRED");
     }
-    if ((snapshot as any)?.multiunit?.scinceAnalysisArea && !scinceRadiusConfigurationMatches((snapshot as any).multiunit.scinceAnalysisArea.configuration))
+    if ((snapshot as any)?.multiunit?.scinceAnalysisArea && !scinceRadiusConfigurationMatches((snapshot as any).multiunit.scinceAnalysisArea.configuration,project))
       return excludedScinceDocumentContext('STALE','SCINCE_RADIUS_CONFIGURATION_CHANGED');
     const current = canonical(project.canonicalGeography);
     const datasetId=isValidScinceCanonicalSnapshot(snapshot) ? snapshot.dataset.datasetId : null;

@@ -56,6 +56,7 @@ export function assertInstitutionalReportKind(reportKind: unknown): asserts repo
 }
 
 export interface InstitutionalExportAuthorizationOptions {
+  documentScopeId?:string;
   exportMode?: ReportExportMode;
   institutionalReportInput?: InstitutionalReportInput | null;
   traceabilityGate?: InstitutionalReportInput["traceabilityGate"] | null;
@@ -177,6 +178,7 @@ export async function generatePdfProgrammatic(
   options: InstitutionalExportAuthorizationOptions = {}
 ) {
   assertInstitutionalPdfAuthorization(options);
+  const documentGovernance=typeof window!=='undefined'?await(await import('@/utils/documentGovernanceClient')).prepareGovernedDocument(options.documentScopeId||(options.institutionalReportInput as any)?.projectId||'',(await import('@/utils/governBrowserReport')).currentDocumentModule()):undefined;
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const logoSsp = await loadPublicImageAsDataUrl('/logos/logo-ssp.png');
@@ -507,6 +509,10 @@ export async function generatePdfProgrammatic(
     .find((page) => page.mode === "cover")
     ?.bullets?.find((bullet) => bullet.startsWith("Expediente:"))
     ?.replace(/^Expediente:\s*/i, "");
+  if(typeof window!=='undefined'){
+    const {governBrowserReport,downloadGovernedReport}=await import('@/utils/governBrowserReport');
+    const governed=await governBrowserReport(doc.output('blob'),options.documentScopeId||(options.institutionalReportInput as any)?.projectId||'',briefing.title,documentGovernance?.module,documentGovernance);downloadGovernedReport(governed);return;
+  }
   doc.save("BORRADOR_" + buildNumeroExpedienteFilename({
     numeroExpediente: briefing.fileNumber,
     projectName: coverExpediente || briefing.title,
@@ -1146,6 +1152,7 @@ export class ReportEngineKernelClass {
           }
           if (exportMode !== "INSTITUTIONAL" && (format === "PDF" || format === "ALL")) {
             await generatePdfProgrammatic(this.context.briefing, {
+              documentScopeId:this.context.project.id,
               exportMode,
               institutionalReportInput: this.context.editorialPayload?.institutionalReportInput || null,
               certificationGateResult: this.context.editorialPayload?.certificationGateResult || null,

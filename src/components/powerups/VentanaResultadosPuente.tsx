@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 
 export interface PowerUpExecutionResultData {
+  executionReference?: string;
+  executionVersion?: string;
   insumoId: string;
   insumoName: string;
   insumoText: string;
@@ -13,7 +15,7 @@ export interface PowerUpExecutionResultData {
   detectedObjects: string[];
   detectedPlaces: string[];
   detectedActivities: string[];
-  riskLevel: "Bajo" | "Medio" | "Alto";
+  riskLevel: "Bajo" | "Medio" | "Alto" | "No evaluado";
   analysisPerformed: string;
   userValidation: {
     searchRadius?: number;
@@ -65,6 +67,8 @@ export function VentanaResultadosPuente({
       : riskLevel === "Medio"
       ? "text-amber-400 bg-amber-950/40 border-amber-500/30"
       : "text-emerald-400 bg-emerald-950/40 border-emerald-500/30";
+
+  if (!data.executionReference || data.executionVersion !== "PERFILADOR_ASSISTANT_V1") return <p className="my-3 rounded border border-amber-600 p-3 text-sm text-amber-200">Resultado anterior sin ejecución verificable. No se incorpora al informe. Vuelva a ejecutar el asistente con el insumo original.</p>;
 
   return (
     <div className={`w-full rounded-xl border border-slate-800 bg-slate-950 p-4 shadow-2xl transition-all duration-300 hover:border-indigo-500/40 ${

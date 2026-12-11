@@ -1,0 +1,23 @@
+import type {createPandillasReportFindingSupportReviewService,FindingClaimField,SupportReviewDecision} from '@/services/pandillasReportFindingSupportReviewService';
+import {parseReviewedInputRefs,type ReviewedInputRef} from './pandillasReportReviewedInputContract';
+export type FindingSupportContext=Awaited<ReturnType<ReturnType<typeof createPandillasReportFindingSupportReviewService>['prepare']>>;
+export type FindingSupportReviewReceipt=Awaited<ReturnType<ReturnType<typeof createPandillasReportFindingSupportReviewService>['save']>>;
+export type FindingSupportReviewView=Awaited<ReturnType<ReturnType<typeof createPandillasReportFindingSupportReviewService>['read']>>;
+export type {FindingClaimField,SupportReviewDecision};
+const digest=(s:unknown)=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+async function request(body:unknown,signal:AbortSignal){const r=await fetch('/api/pandillas/report-finding-support-review',{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),value=await r.json();if(!r.ok)throw Error('No se pudo confirmar la revisión del soporte.');return value;}
+export async function prepareFindingSupportReview(projectId:string,version:number,references:ReviewedInputRef[],findingId:string,claimField:FindingClaimField,signal:AbortSignal):Promise<FindingSupportContext>{
+ const refs=parseReviewedInputRefs(references),c=(await request({action:'PREPARE',projectId,expectedVersion:version,references:refs,findingId,claimField},signal))?.context;
+ if(!c||c.schemaVersion!=='PANDILLAS_FINDING_SUPPORT_CONTEXT_V1'||c.projectId!==projectId||c.draftVersion!==version||c.findingId!==findingId||c.claimField!==claimField||JSON.stringify(c.references)!==JSON.stringify(refs)||typeof c.actorId!=='string'||!c.actorId||typeof c.claim!=='string'||!c.claim.trim()||c.claim.length>6000||!digest(c.fingerprint)||!digest(c.sourceFingerprint)||!digest(c.draftSnapshotHash)||c.independentEvents!==null||c.publicationAllowed!==false||!Array.isArray(c.supports)||!c.supports.length||c.supports.length>10)throw Error('Contexto de revisión no verificable.');
+ for(const s of c.supports){parseReviewedInputRefs([s.reference]);if(s.reference.source==='STREETVIEW_FINDING'||!refs.some(r=>r.source===s.reference.source&&r.id===s.reference.id)||!digest(s.sha256)||typeof s.generation!=='string'||!/^[1-9][0-9]{0,29}$/.test(s.generation)||typeof s.declaredEvidenceId!=='string'||!s.declaredEvidenceId)throw Error('Soporte de revisión no verificable.');}
+ if(c.distinctVerifiedByteHashes!==new Set(c.supports.map((s:any)=>s.sha256)).size)throw Error('Contexto de revisión no verificable.');return c;
+}
+export async function saveFindingSupportReview(c:FindingSupportContext,operationId:string,decision:SupportReviewDecision,note:string,originalsConsulted:boolean,signal:AbortSignal):Promise<FindingSupportReviewReceipt>{
+ const receipt=(await request({action:'SAVE',projectId:c.projectId,expectedVersion:c.draftVersion,references:c.references,findingId:c.findingId,claimField:c.claimField,expectedFingerprint:c.fingerprint,operationId,decision,note,originalsConsulted},signal))?.receipt;
+ if(!receipt||receipt.schemaVersion!=='PANDILLAS_FINDING_SUPPORT_REVIEW_RECEIPT_V1'||receipt.projectId!==c.projectId||receipt.draftVersion!==c.draftVersion||receipt.contextFingerprint!==c.fingerprint||receipt.decision!==decision||!digest(receipt.reviewId)||typeof receipt.createdAt!=='string'||!Number.isFinite(Date.parse(receipt.createdAt))||receipt.institutionalApprovalGranted!==false||receipt.publicationAllowed!==false)throw Error('Recibo de revisión no verificable.');return receipt;
+}
+export async function readFindingSupportReview(c:FindingSupportContext,reviewId:string,signal:AbortSignal):Promise<FindingSupportReviewView>{
+ if(!digest(reviewId))throw Error('Referencia de revisión no válida.');
+ const r=(await request({action:'READ',projectId:c.projectId,expectedVersion:c.draftVersion,references:c.references,findingId:c.findingId,claimField:c.claimField,reviewId},signal))?.review,{fingerprint,...expectedContext}=c;
+ if(!r||r.schemaVersion!=='PANDILLAS_FINDING_SUPPORT_REVIEW_VIEW_V1'||r.projectId!==c.projectId||r.draftVersion!==c.draftVersion||r.reviewId!==reviewId||r.contextFingerprint!==fingerprint||JSON.stringify(r.context)!==JSON.stringify(expectedContext)||!['SUPPORTS_ASSERTION','DOES_NOT_SUPPORT_ASSERTION','INSUFFICIENT_SUPPORT'].includes(r.decision)||typeof r.note!=='string'||!r.note.trim()||r.note.length>2000||typeof r.createdAt!=='string'||!Number.isFinite(Date.parse(r.createdAt))||r.institutionalApprovalGranted!==false||r.publicationAllowed!==false)throw Error('Revisión recuperada no verificable.');return r;
+}

@@ -1,0 +1,4 @@
+export async function queryXCircle(projectId:string,circle:unknown){
+ const response=await fetch('/api/x/search',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(180000),body:JSON.stringify({projectId,circle})});const data=await response.json();if(!response.ok)throw new Error(/^X_[A-Z0-9_]+$/.test(data?.error)?data.error:'X_QUERY_FAILED');return data;
+}
+export function buildXContext(data:any){return JSON.stringify({source:'X_PUBLIC_POSTS_UNVERIFIED_CONTEXT',acquisition:data.acquisition??{status:'FAILED',error:data.error},spatialCoverage:data.spatialCoverage,spatialWarning:data.spatialWarning,posts:(data.posts??[]).map((p:any)=>({id:p.id,text:p.text,authorId:p.author_id,username:p.authorUsername,url:p.sourceUrl,publishedAt:p.created_at,coordinates:p.coordinates,circleStatus:p.circleStatus})),analysis:data.analysis,reviewStatus:'PENDING_REVIEW'});}

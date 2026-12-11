@@ -1,7 +1,9 @@
 "use client";
 
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
+
 import * as React from "react";
-import { InfoWindow, Marker, Polyline } from "@react-google-maps/api";
+import { Marker, Polyline } from "@react-google-maps/api";
 import type { HistoricalGeographyCandidate } from "@/utils/historicalGeographyReconciliation";
 
 interface HistoricalGeographyCandidateLayerProps {

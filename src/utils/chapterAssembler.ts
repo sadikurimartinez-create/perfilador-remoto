@@ -169,6 +169,10 @@ export function buildDocumentChapters(
   });
 
 
+// The canonical DocumentEngine annex and the assembled chapter list must retain
+// the same supplied text. Empty annexes remain absent through the normal filter.
+chapters.push({id:'chapter-technical-annex',title:'Anexos técnicos',blocks:[createParagraph(payload.anexos)]});
+
 return chapters.filter(
   chapter =>
     chapter.blocks.some(

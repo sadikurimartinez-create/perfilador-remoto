@@ -18,6 +18,7 @@ import { InegiWmsProvider } from "./inegi_wms_provider";
 import { CircuitBreaker } from "../infra/circuitBreaker";
 import { GeointTelemetry } from "../infra/geointTelemetry";
 import { GlobalErrorHandler } from "../infra/globalErrorHandler";
+import { providerBelongsToModule, type ProviderModuleScope } from './providerModuleScope';
 import {
   getSourceFamilyRoutes,
   getSourceRoutes,
@@ -29,7 +30,7 @@ import {
 export class ApiOrchestrator {
   private providers: Map<string, IProvider> = new Map();
 
-  constructor() {
+  constructor(private readonly moduleScope:ProviderModuleScope='all') {
     this.registerProviders();
   }
 
@@ -56,6 +57,7 @@ export class ApiOrchestrator {
   }
 
   private register(provider: IProvider) {
+    if(!providerBelongsToModule(provider.getId(),this.moduleScope))return;
     this.providers.set(provider.getId(), provider);
   }
 
@@ -74,7 +76,7 @@ export class ApiOrchestrator {
   }
 
   public getSourceRoutes(sourceFamily?: SourceFamily): SourceRouteDescriptor[] {
-    return sourceFamily ? getSourceFamilyRoutes(sourceFamily) : getSourceRoutes();
+    return (sourceFamily ? getSourceFamilyRoutes(sourceFamily) : getSourceRoutes()).filter(route=>this.providers.has(route.providerId));
   }
 
   public selectAuthoritativeRoute(sourceFamily: SourceFamily): SourceRouteDescriptor | null {

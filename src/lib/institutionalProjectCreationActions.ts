@@ -1,4 +1,5 @@
 "use server";
+import {hasPlatformOperation,PLATFORM_OPERATOR_POLICY} from "@/utils/platformOperatorPolicy";
 import { cookies } from "next/headers";
 import { getInstitutionalAdminDb } from "@/lib/firebaseAdmin";
 import { getPool } from "@/lib/db";
@@ -8,12 +9,14 @@ import { authorizeInstitutionalProjectAccess } from "@/services/institutionalPro
 import { refreshInstitutionalAuthorization } from "@/services/institutionalAuthorizationProjectionRepository";
 import { reserveInstitutionalProjectId, createReservedInstitutionalProject, type ProjectCreationDependencies } from "@/services/institutionalProjectCreationBoundary";
 import { buildNumeroExpedienteFields, resolvePerfiladorIniciales } from "@/utils/documentIdentity";
+import {createDocumentGovernanceService} from '@/services/documentGovernanceService';
 import { deserializeCanonicalGeographyFromFirestore, rehydrateCanonicalProjectGeography, serializeCanonicalGeographyForFirestore } from "@/utils/canonicalProjectGeography";
 
 function dependencies(session: string | undefined): ProjectCreationDependencies {
   const db = getInstitutionalAdminDb();
   return {
     identity: resolveInstitutionalSessionIdentity, authority: institutionalProjectAccessRepository, now: Date.now,
+    operatorCanCreate: actor => hasPlatformOperation(actor,"WRITE"),
     reservations: {
       async reserve(reservation) {
         const batch = db.batch();
@@ -28,7 +31,7 @@ function dependencies(session: string | undefined): ProjectCreationDependencies 
         return snap.exists ? snap.data() as any : null;
       },
     },
-    async createAtomically({ projectId, actor, payload }) {
+    async createAtomically({ projectId, actor, payload, authorizationBasis }) {
       if (!payload || typeof payload !== "object") throw new Error("PROJECT_CREATION_PAYLOAD_INVALID");
       const input = payload as Record<string, any>;
       if (!["individual", "lineal", "poligono"].includes(input.geometryType) || typeof input.name !== "string" ||
@@ -76,20 +79,27 @@ function dependencies(session: string | undefined): ProjectCreationDependencies 
         transaction.set(counter, { count: count + 1 });
         transaction.create(project, data);
         transaction.create(db.collection("audit_logs").doc(), { projectId, actorInstitutionalUserId: actor.institutionalUserId,
-          action: "PROJECT_CREATED_AFTER_EXPLICIT_PROVISIONING", timestamp: now.toISOString(), source: "SERVER",
-          policyVersion: "EXPLICIT_ACTION_GRANT_V1", numeroExpediente: fields.numeroExpediente });
+          action: authorizationBasis==="PLATFORM_OPERATOR_ROLE_GRANT"?"PROJECT_CREATED_BY_CONFIGURED_OPERATOR":"PROJECT_CREATED_AFTER_EXPLICIT_PROVISIONING", timestamp: now.toISOString(), source: "SERVER",
+          policyVersion: authorizationBasis==="PLATFORM_OPERATOR_ROLE_GRANT"?PLATFORM_OPERATOR_POLICY:"EXPLICIT_ACTION_GRANT_V1", numeroExpediente: fields.numeroExpediente });
         return data;
       });
     },
   };
 }
 export async function reserveInstitutionalProjectCreation() {
-  const session = cookies().get("ceipol_session")?.value;
+  const session = (await cookies()).get("ceipol_session")?.value;
   return reserveInstitutionalProjectId(session, dependencies(session));
 }
 export async function completeInstitutionalProjectCreation(projectId: string, payload: unknown) {
-  const session = cookies().get("ceipol_session")?.value;
-  const created = await createReservedInstitutionalProject({ session, projectId, payload }, dependencies(session)) as Record<string, any>;
-  await refreshInstitutionalAuthorization(await resolveInstitutionalSessionIdentity(session));
-  return created;
+  const session = (await cookies()).get("ceipol_session")?.value;
+  try {
+    const created = await createReservedInstitutionalProject({ session, projectId, payload }, dependencies(session)) as Record<string, any>;
+    const actor=await resolveInstitutionalSessionIdentity(session),identity=await createDocumentGovernanceService().reserve({module:'Per',scopeId:projectId,authorId:actor.institutionalUserId,projectId});
+    await refreshInstitutionalAuthorization(actor);
+    return {...created,numeroExpediente:identity.folio,numeroExpedienteSequence:identity.sequence,perfiladorIniciales:identity.initials,numeroExpedienteAsignadoAt:Date.parse(identity.createdAt),numeroExpedienteVersion:'UNIFIED_DOCUMENT_IDENTITY_V1'};
+  } catch (error) {
+    const code = error instanceof Error ? error.message : '';
+    if (['PERFILADOR_INICIALES_REQUERIDAS','PERFILADOR_INICIALES_INVALIDAS','PROJECT_CREATION_PROVISIONING_REQUIRED','PROJECT_CREATION_EXPLICIT_WRITE_REQUIRED','PROJECT_CREATION_RESERVATION_REQUIRED'].includes(code)) return {creationError:code};
+    throw error;
+  }
 }

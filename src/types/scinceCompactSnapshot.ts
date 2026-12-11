@@ -26,6 +26,7 @@ export interface ScinceCompactTerritorialUnit {
   observationIndexes: number[];
 }
 export interface ScinceCompactProfile {
+  referenceTotals?:{method:'CENSUS_UNIT_REFERENCE_TOTAL_V1';scope:'COMPLETE_INTERSECTING_SOURCE_UNITS';geographicLevel:'MANZANA'|'AGEB';unitCount:number;values:Array<number|null>;availableUnits:number[];missingUnits:number[]};
   referenceYear: 2020;
   aggregateValues: Array<number | null>;
   aggregateStatuses: Array<'ADMISSIBLE' | 'NOT_AGGREGATED'>;
@@ -40,7 +41,7 @@ export interface ScinceCompactProfile {
 }
 export interface ScinceCompactSnapshotV2 {
   schemaVersion: 'SCINCE_COMPACT_SNAPSHOT_V2';
-  encodingVersion: 'SCINCE_RAW_COLUMN_VECTOR_V1';
+  encodingVersion: 'SCINCE_RAW_COLUMN_VECTOR_V1' | 'SCINCE_PINNED_ROW_REFERENCES_V1';
   projectBinding: {projectId: string};
   geographyBinding: {geographyId: string; geographyType: 'INDIVIDUAL' | 'CORRIDOR' | 'POLYGON';
     geometry: FirestoreSafeCanonicalProjectGeography; geographyFingerprint: string; fingerprintVersion: string};
@@ -72,6 +73,7 @@ export type ScinceCompactSnapshotInput = Omit<ScinceCompactSnapshotV2, 'observat
 
 export type ScinceMaterializationPurpose = 'UI' | 'IA' | 'PPC' | 'REPORT';
 export interface ScinceReviewView {
+  referenceTotals?:ScinceCompactProfile['referenceTotals'];
   version:'SCINCE_REVIEW_VIEW_V1';
   dataset:ScinceCompactSnapshotV2['datasetIdentity'];
   release:ScinceCompactSnapshotV2['releaseIdentity'];

@@ -37,7 +37,7 @@ export function buildStreetViewCaptureSnapshot(view: { lat: number; lng: number;
   const heading = ((view.heading % 360) + 360) % 360;
   const fov = Math.max(10, Math.min(100, 180 / 2 ** view.zoom));
   const params = new URLSearchParams({ lat: String(view.lat), lng: String(view.lng), pano: view.panoId,
-    heading: String(heading), pitch: String(view.pitch), fov: String(fov), size: "800x600" });
+    heading: String(heading), pitch: String(view.pitch), fov: String(fov), size: "640x480" });
   return { ...view, heading, fov, proxyUrl: `/api/proxy-image?${params}` };
 }
 

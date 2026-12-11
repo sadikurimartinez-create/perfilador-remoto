@@ -1,4 +1,9 @@
 import type { CanonicalProjectGeography } from "@/utils/canonicalProjectGeography";
+import { reviewedPerfiladorAttachments } from "@/utils/perfiladorAttachmentAnalysis";
+import { reviewedAssistantLines } from '@/utils/perfiladorAssistant';
+import {perfiladorInterestRadius} from '@/utils/perfiladorAnalysisArea';
+import { isOfficeZipContainerIntegrity } from "@/utils/forensicFileIntegrity";
+import { reviewedPerfiladorSweeps } from "@/utils/perfiladorSweepReport";
 import { ROOT_INPUT_SOURCES, distinctInstitutionalInputs, projectPersistedInstitutionalInputs, type ReportInputArrayField, type ReportInputProjectionState } from "@/utils/institutionalReportInputProjection";
 import type { ConvergenceResult } from "@/utils/institutionalMultisourceConvergence";
 import { convergenceToInstitutionalCorrelationItem } from "@/utils/institutionalMultisourceConvergence";
@@ -83,6 +88,11 @@ export interface ReportItemEligibilityAssessment {
 }
 
 export interface InstitutionalReportInput {
+  pandillasContextReferences?:import('@/modules/pandillas/perfiladorCross').PandillasContextReference[];
+  reviewedAssistantLines?: string[];
+  reviewedAssistantSources?: any[];
+  reviewedAttachments?: import("./perfiladorAttachmentAnalysis").ReviewedPerfiladorAttachment[];
+  reviewedPerfiladorSweepLines?: string[];
   multisourceAnalysis?: import("@/types/multisourceOrchestration").InstitutionalMultisourceAnalysis;
   convergences?: ConvergenceResult[];
   sourceOrchestration?: MultisourceOrchestrationEnvelope;
@@ -156,7 +166,7 @@ function isSupported(item: any): boolean {
 
 function integrityFailure(item: any): boolean {
   const integrity = item?.forensicIntegrity || item?.multimodalEvidence?.forensicIntegrity;
-  return integrity?.hashStatus === "HASH_MISMATCH" || integrity?.mimeStatus === "MIME_MISMATCH";
+  return integrity?.hashStatus === "HASH_MISMATCH" || (integrity?.mimeStatus === "MIME_MISMATCH" && !isOfficeZipContainerIntegrity(integrity));
 }
 
 function sourceClass(item: any): string {
@@ -338,6 +348,23 @@ export function assessReportItemEligibility(item: any, context: {
       integrity?.acquisitionMode !== "OBSERVED" || integrity?.acquisitionStatus !== "ACQUIRED" ||
       integrity?.isSimulated === true || item?.isSimulated === true) {
       return withDecision(item, type, "INELIGIBLE", "CONTEXTUAL", [exclusion(item, type, "OSINT_NOT_OBSERVED_FACT", "Only acquired, observed OSINT may be published as source data.")], disclosures);
+    }
+    if((item?.provenance?.collectionAcquisitionStatus??integrity?.collectionAcquisitionStatus)==='PARTIAL'){
+      disclosures.push(disclosure(item,type,'OSINT_PARTIAL_COLLECTION','La noticia fue recibida, pero la colección tiene cobertura parcial; otras fuentes pudieron fallar.'));
+    }
+    const spatialStatus=item?.spatialStatus??item?.provenance?.spatialStatus??integrity?.spatialStatus;
+    const rssSource=[item?.sourceType,integrity?.sourceType,item?.providerId,integrity?.providerId,
+      item?.providerName,integrity?.providerName,item?.source,item?.provenance?.sourceId]
+      .some(value=>typeof value==='string'&&/(?:\bRSS\b|REGIONAL_RSS|rss_regional)/i.test(value));
+    const locationMatches=item?.locationMatches??item?.provenance?.locationMatches??integrity?.locationMatches;
+    const rssQuery=item?.query??item?.provenance?.query??integrity?.query;
+    if(rssSource&&(spatialStatus!=='TEXT_MATCH_NOT_GEOCODED'||!Array.isArray(locationMatches)||
+      !locationMatches.some(value=>typeof value==='string'&&value.trim())||typeof rssQuery!=='string'||!rssQuery.trim())){
+      return withDecision(item,type,'INELIGIBLE','CONTEXTUAL',[exclusion(item,type,'OSINT_RSS_TERRITORIAL_SCOPE_MISSING',
+        'La noticia RSS no conserva una consulta y coincidencia territorial trazables; se conserva como registro histórico y no se incorpora al informe territorial.')],disclosures);
+    }
+    if(['TEXT_MATCH_NOT_GEOCODED','NOT_ESTABLISHED'].includes(spatialStatus)){
+      disclosures.push(disclosure(item,type,'OSINT_LOCATION_NOT_VERIFIED','La coincidencia textual no acredita coordenadas ni pertenencia al radio del expediente.'));
     }
   }
 
@@ -564,7 +591,19 @@ export function buildInstitutionalReportInput(project: any, options: { generated
     ...collect(project, ["maps", "charts", "visualProducts"]),
     ...evidence.filter(hasVisualAsset),
     ...streetView.filter(hasVisualAsset),
-    ...temporalComparisons.filter(hasVisualAsset),
+    ...temporalComparisons.filter(hasVisualAsset).flatMap(item => {
+      const captures = item.temporalReportCaptures;
+      if (!Array.isArray(captures) || captures.length !== 2) return [item];
+      return captures.map((capture, index) => ({
+        ...item,
+        visualId: item.comparisonId + "-toma-" + (index + 1),
+        kind: "APPROVED_TEMPORAL_CAPTURE",
+        sourceItemIds: [item.comparisonId],
+        title: (index === 0 ? "Imagen de referencia" : "Imagen histórica") +
+          (capture.captureDate ? " · " + capture.captureDate : ""),
+        imageUrl: capture.url,
+      }));
+    }),
     ...specializedIntelligence.filter(hasVisualAsset),
   ], { canonicalGeography: project?.canonicalGeography || null });
   visualProducts.push(...governedVisuals.visualProducts.filter((item) => item.publicationEligibility !== "INELIGIBLE"));
@@ -660,6 +699,11 @@ export function buildInstitutionalReportInput(project: any, options: { generated
     sourceOrchestration,
     inputStates,
     projectId: reportReadyAssessment.projectId,
+    pandillasContextReferences: project?.perfiladorPandillasCross?.contextualReferences??[],
+    reviewedAttachments: reviewedPerfiladorAttachments(project?.documents, reportReadyAssessment.projectId),
+    reviewedAssistantLines: reviewedAssistantLines(project?.reviewedAssistantAnalyses,reportReadyAssessment.projectId),
+    reviewedAssistantSources: (Array.isArray(project?.reviewedAssistantAnalyses)?project.reviewedAssistantAnalyses:[]).filter((row:any)=>reviewedAssistantLines([row],reportReadyAssessment.projectId).length>0),
+    reviewedPerfiladorSweepLines: reviewedPerfiladorSweeps(project?.sweeps, project?.canonicalGeography,perfiladorInterestRadius(project)),
     reportReadyAssessment,
     generatedAt,
     geography: project?.canonicalGeography || null,
@@ -719,8 +763,9 @@ export function reconcileInstitutionalReportPayload(basePayload: any, input: Ins
     publicationDisclosures: input.disclosures,
     canonicalGeography: input.geography,
     geographyId: input.geography?.geographyId ?? basePayload?.geographyId ?? null,
-    finalHypothesis: input.hypothesis.currentHypothesis,
-    hypothesisLifecycle: {
+    ...(input.hypothesis.purposeKind==='ANALYSIS_OBJECTIVE'?{analysisObjective:input.hypothesis.objective,analysisPurposeKind:'ANALYSIS_OBJECTIVE'}:{}),
+    finalHypothesis: input.hypothesis.purposeKind==='ANALYSIS_OBJECTIVE'?'':input.hypothesis.currentHypothesis,
+    hypothesisLifecycle: input.hypothesis.purposeKind==='ANALYSIS_OBJECTIVE'?undefined:{
       ...(basePayload?.hypothesisLifecycle || {}),
       hipotesisInicial: input.hypothesis.initialHypothesis,
       hipotesisActual: input.hypothesis.currentHypothesis,

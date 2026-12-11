@@ -20,6 +20,7 @@ function present(value: string | null | undefined): string | undefined {
 }
 
 const FIELD_PHOTO_GPS_SOURCES = new Set([
+  "DEVICE_GPS",
   "VALIDACION_CRUZADA_DEVICE_PRIORITY",
   "VALIDACION_CRUZADA_EXIF_PRIORITY",
   "DISCREPANCIA_DEVICE_PRIORITY",

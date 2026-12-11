@@ -43,6 +43,14 @@ export async function resolveInstitutionalSessionIdentity(
       role: identity.claims.role as InstitutionalActor["role"] };
   } catch (error) {
     if (error instanceof ProjectAccessError) throw error;
+    if(Reflect.get(process.env,'NODE_ENV')==='development'){
+      const code=(error as {code?:unknown}|null)?.code;
+      const allowed=['28P01','28000','3D000','42501','53300','53400','57P01','57P03','57014',
+        'ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND','EHOSTUNREACH','ENETUNREACH'];
+      const reason=typeof code==='string'&&allowed.includes(code)?code:
+        error instanceof Error&&/timeout|timed out/i.test(error.message)?'CONNECTION_TIMEOUT':'IDENTITY_DEPENDENCY_FAILED';
+      try{console.warn('[INSTITUTIONAL_IDENTITY_READ]',reason);}catch{/* Diagnostic failures cannot change authentication outcomes. */}
+    }
     throw new ProjectAccessError("PROJECT_ACCESS_UNAVAILABLE");
   }
 }

@@ -145,6 +145,7 @@ export class InstitutionalReportCertificationService {
   }
 
   async certifyInstitutionalReport(input: {
+    expectedPendingCertificationId?: string;
     institutionalReportInput: InstitutionalReportInput;
     institutionalDocumentModel: InstitutionalDocumentModel;
     documentArtifactReference: string;
@@ -158,6 +159,7 @@ export class InstitutionalReportCertificationService {
     }
 
     const existing = await this.repository.list(input.institutionalReportInput.projectId);
+    if(input.expectedPendingCertificationId&&!existing.some(record=>record.certificationId===input.expectedPendingCertificationId&&record.status==='PENDING_CERTIFICATION'&&record.documentArtifactReference===input.documentArtifactReference&&record.documentArtifactHash===input.documentArtifactHash))throw Error('REPORT_CERTIFICATION_DECISION_STALE');
     const activeForProject = existing.filter((record) => record.status === "CERTIFIED");
     const supersedesCertificationId = activeForProject
       .sort((a, b) => String(b.certifiedAt || "").localeCompare(String(a.certifiedAt || "")))[0]?.certificationId ?? null;
@@ -168,7 +170,8 @@ export class InstitutionalReportCertificationService {
       supersedesCertificationId,
     });
 
-    const superseded = activeForProject.map((record) =>
+    const pendingForArtifact=existing.filter(record=>record.status==='PENDING_CERTIFICATION'&&record.documentArtifactReference===input.documentArtifactReference&&record.documentArtifactHash===input.documentArtifactHash);
+    const superseded = [...activeForProject,...pendingForArtifact].map((record) =>
       ReportCertificationGate.supersedeInstitutionalCertification(record, certification)
     );
 

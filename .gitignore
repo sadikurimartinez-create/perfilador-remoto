@@ -28,6 +28,9 @@ cloudflared.exe
 *.pdf
 *.BAK
 
+# Local restricted emergency-report preparation
+tmp/emergency-context-20261026/
+
 # Local scratch files, builds and dev envs
 scratch/
 env.local
@@ -48,3 +51,10 @@ scripts/audit_*.js
 *.backup
 *.adr*
 _local_audit_backups/
+
+# Local credential notes are never source files.
+/claves*.txt
+/TELEGRAM.txt
+/MoreLogin*.txt
+.env*
+!.env*.example

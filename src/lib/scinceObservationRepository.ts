@@ -1,4 +1,5 @@
 import 'server-only';
+import {SCINCE_PINNED_REFERENCE_MAX_UNITS} from '../utils/scinceQueryCapacity';
 import {getPool} from './db';
 import {catalog,catalogFingerprint,NORMALIZATION_VERSION,parseTypedValue,fingerprint} from './scinceCatalogCore.cjs';
 import type {ScinceNormalizationRelease,ScinceTypedObservation} from '../types/scinceCatalog';
@@ -90,7 +91,7 @@ export function createScinceMaterializationRepository(client:ExactReader):Scince
         catalogFingerprint,observationSetFingerprint:row.observation_set_fingerprint},catalog:structuredClone(row.catalog)};
     },
     async readReferencedObservations(releaseId,references) {
-      if(!rowText(releaseId) || references.length>500 || new Set(references.map(r=>JSON.stringify([r.geographicLevel,r.sourceRowKey]))).size!==references.length)
+      if(!rowText(releaseId) || references.length>SCINCE_PINNED_REFERENCE_MAX_UNITS || new Set(references.map(r=>JSON.stringify([r.geographicLevel,r.sourceRowKey]))).size!==references.length)
         throw new Error('SCINCE_INVALID_OBSERVATION_SET');
       const result:ScinceDurableObservationRow[]=[];
       for(let offset=0;offset<references.length;offset+=100) {

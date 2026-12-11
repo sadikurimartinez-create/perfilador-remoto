@@ -36,6 +36,15 @@ export interface ForensicFileIntegrity {
 }
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+const OFFICE_CONTAINER_MIMES = new Set([
+ "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+ "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+ "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+/** ZIP is the Office container signature, not proof of a falsified Office file. */
+export function isOfficeZipContainerIntegrity(integrity: Partial<ForensicFileIntegrity> | null | undefined): boolean {
+ return integrity?.detectedMimeType === 'application/zip' && OFFICE_CONTAINER_MIMES.has((integrity.declaredMimeType || '').toLowerCase());
+}
 
 export function isValidSha256Hex(value: string | null | undefined): value is string {
   return typeof value === "string" && SHA256_HEX_RE.test(value);
@@ -85,7 +94,7 @@ export function evaluateMimeIntegrity(input: {
 }): Pick<ForensicFileIntegrity, "mimeStatus" | "declaredMimeType" | "detectedMimeType" | "fileExtension"> {
   const declaredMimeType = input.declaredMimeType || null;
   const detectedMimeType = detectMimeFromMagicBytes(input.bytes);
-  const mimeStatus = detectedMimeType && declaredMimeType
+  const mimeStatus = isOfficeZipContainerIntegrity({detectedMimeType,declaredMimeType}) ? "MIME_UNVERIFIED" : detectedMimeType && declaredMimeType
     ? (detectedMimeType === declaredMimeType ? "MIME_MATCH" : "MIME_MISMATCH")
     : "MIME_UNVERIFIED";
 

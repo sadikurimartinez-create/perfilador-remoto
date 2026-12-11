@@ -1,3 +1,4 @@
+import {DEFAULT_ANALYSIS_RADIUS_METERS} from '@/utils/analysisAreaPolicy';
 import type { CanonicalProjectGeography } from "@/utils/canonicalProjectGeography";
 import type {
   IncidenceCanonicalSpatialQuery,
@@ -7,7 +8,7 @@ import type {
   IncidencePolygonGeometry,
 } from "@/lib/incidenceSpatialTypes";
 
-const DEFAULT_INDIVIDUAL_RADIUS_METERS = 1000;
+const DEFAULT_INDIVIDUAL_RADIUS_METERS = DEFAULT_ANALYSIS_RADIUS_METERS;
 const DEFAULT_CORRIDOR_WIDTH_METERS = 30;
 
 function isValidPosition(position: IncidenceGeoJsonPosition): boolean {
@@ -97,7 +98,7 @@ export function buildExpedientIncidenceCanonicalSpatialQuery(params: {
       source: "EXPEDIENT",
       metadata: {
         ...metadata,
-        radiusMeters: params.radiusMeters ?? DEFAULT_INDIVIDUAL_RADIUS_METERS,
+        radiusMeters: DEFAULT_INDIVIDUAL_RADIUS_METERS,
       },
     };
   }

@@ -1,3 +1,4 @@
+import {memberDomiciles} from '@/modules/pandillas/memberDomiciles';
 import exifr from "exifr";
 import { isGeocodingReliable, hasValidCoordinates } from "@/utils/geoActorValidation";
 
@@ -187,23 +188,9 @@ export class GangGeoSweepEngine {
         if (isMemberMatched) {
           isGangMatched = true;
           // Solo usar coordenadas de integrante si la geocodificación es fiable (no jitter por colonia/ciudad)
-          const geo = m.georreferencia;
-          if (geo && hasValidCoordinates(geo) && isGeocodingReliable(geo)) {
-            databaseMatches.push({
-              lat: geo.lat,
-              lng: geo.lng,
-              label: `Integrante: ${m.alias || m.nombre} (${gang.nombre})`,
-              confidence: 0.90,
-              source: "SOURCE_RECORD"
-            });
-          } else if (m.location && hasValidCoordinates(m.location) && isGeocodingReliable(m.location as any)) {
-            databaseMatches.push({
-              lat: m.location.lat,
-              lng: m.location.lng,
-              label: `Integrante: ${m.alias || m.nombre} (${gang.nombre})`,
-              confidence: 0.90,
-              source: "SOURCE_RECORD"
-            });
+          for(const address of memberDomiciles(m)) {
+            const geo=address.georreferencia;
+            if(geo&&hasValidCoordinates(geo)&&isGeocodingReliable(geo))databaseMatches.push({lat:geo.lat,lng:geo.lng,label:`Integrante: ${m.alias||m.nombre} (${gang.nombre}) · ${address.principal?'principal':'adicional'}`,confidence:typeof geo.confidence==='number'?geo.confidence:0.90,source:'SOURCE_RECORD'});
           }
         }
       });

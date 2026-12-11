@@ -1,3 +1,4 @@
+import {memberForPrimaryMap} from '@/modules/pandillas/memberDomiciles';
 /**
  * GangGISAnalysisLayer - GIS Data Layer Management for CEIPOL.
  * Orchestrates member domicile mapping, influence zone rendering, and relations mapping.
@@ -47,7 +48,7 @@ export class GangGISAnalysisLayer {
     // 1. Extract all member domiciles with geo coordinates
     for (const gang of gangs) {
       const gangName = gang.nombre;
-      const integrantes = gang.integrantes || [];
+      const integrantes = (gang.integrantes || []).map(memberForPrimaryMap);
 
       integrantes.forEach((m, idx) => {
         // Attempt to extract coordinates from georreferencia or from custom fields

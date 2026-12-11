@@ -1,4 +1,7 @@
 "use client";
+import {newEvidenceCaptureId,saveCabinetCreationDraft,readCabinetCreationDraft,removeCabinetCreationDraft,readCabinetBridge,saveCabinetBridge} from "@/services/projectEvidenceQueue";
+import {saveFieldProjectDraft,readFieldProjectDraft,deleteFieldProjectDraft,parseFieldCoordinates,type FieldProjectDraft} from "@/services/fieldProjectDraftStore";
+
 import { subscribeInstitutionalCollection } from "@/services/institutionalCollectionClient";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -44,6 +47,8 @@ type ProjectWithCount = {
   name: string;
   createdAt: number;
   photoCount: number;
+  currentPhotoCount?: number;
+  replacedPhotoCount?: number;
   createdBy?: string;
   lockedBy?: string | null;
   estado?: string;
@@ -63,6 +68,8 @@ type ProjectWithCount = {
 };
 
 type PendingProjectPhoto = {
+  id:string;
+  saved?:boolean;
   tipo?: string;
   geometryRole?: string;
   territorialRef?: TerritorialEvidenceReference | null;
@@ -152,7 +159,9 @@ export function ProjectList() {
   const { 
     exportProjectData, 
     importProjectData, 
-    createProject, 
+    createProject,
+    uploadAndAddPhoto,
+    loadProject, 
     renameProject, 
     softDeleteDoc, 
     archiveProject, 
@@ -160,6 +169,7 @@ export function ProjectList() {
     logAuditAction 
   } = useProject();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [creationInitials, setCreationInitials] = useState("");
   const [nombreInput, setNombreInput] = useState("");
   const [showPrompt, setShowPrompt] = useState(false);
   const [showCreationModeSelection, setShowCreationModeSelection] = useState(false);
@@ -183,7 +193,8 @@ export function ProjectList() {
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<any | null>(null);
   const lastTranscriptRef = useRef<string>("");
-  const { user, loading } = useAuth();
+  const { user, loading, refreshUser } = useAuth();
+  const needsCreationInitials = !String(user?.perfiladorIniciales || user?.profile?.perfiladorIniciales || user?.ppcIniciales || user?.ppcInitials || '').trim();
   const [projects, setProjects] = useState<ProjectWithCount[]>([]);
   const [allAnalyses, setAllAnalyses] = useState<
     {
@@ -222,6 +233,58 @@ export function ProjectList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 9;
+
+  const [isPreparingPhotos,setIsPreparingPhotos]=useState(false);
+  const [isLocatingFieldNode,setIsLocatingFieldNode]=useState(false);
+  const [fieldDraftReady,setFieldDraftReady]=useState(false);
+  const [createdFieldProjectId,setCreatedFieldProjectId]=useState<string|null>(null);
+  const createdFieldProjectIdRef=useRef<string|null>(null);
+  const fieldDraftFinalizing=useRef(false);
+  const pendingCabinetRef=useRef<CabinetCompletionResult|null>(pendingCabinetResult);pendingCabinetRef.current=pendingCabinetResult;
+  const fieldStateRef=useRef<FieldProjectDraft|null>(null);
+  fieldStateRef.current={actorId:String(user?.id??""),name:nombreInput,geometryType,geography:draftGeography,
+    photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:createdFieldProjectIdRef.current,updatedAt:Date.now()};
+  const persistFieldDraft=async()=>{
+    const state=fieldStateRef.current;if(!state?.actorId||fieldDraftFinalizing.current)return;
+    if(pendingCabinetRef.current){await saveCabinetCreationDraft({actorId:state.actorId,name:state.name,result:pendingCabinetRef.current,photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:createdFieldProjectIdRef.current,updatedAt:Date.now()});return;}
+    await saveFieldProjectDraft({...state,photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:createdFieldProjectIdRef.current,updatedAt:Date.now()});
+  };
+  useEffect(()=>{
+    if(!user?.id)return;let cancelled=false;setFieldDraftReady(false);
+    void Promise.all([readFieldProjectDraft(String(user.id)),readCabinetCreationDraft(String(user.id))]).then(([saved,cabinet])=>{
+      if(cancelled)return;
+      if(cabinet&&(!saved||cabinet.updatedAt>saved.updatedAt)){
+        setNombreInput(cabinet.name);setPendingCabinetResult(cabinet.result);setGeometryType(cabinet.result.geometryType);setDraftGeography(cabinet.result.draftGeography);setDraftWasConfirmed(cabinet.result.draftGeography.confirmed);
+        const photos=(cabinet.photos||[]).map(photo=>({...photo,url:URL.createObjectURL(photo.file)}));pendingPhotosRef.current=photos;setPendingPhotos(photos);
+        createdFieldProjectIdRef.current=cabinet.projectId??null;setCreatedFieldProjectId(cabinet.projectId??null);
+        setShowPrompt(true);setDraftFeedback(photos.length || cabinet.result.streetViewEvidence.length ? "Se recuperó el borrador de gabinete con imágenes pendientes." : "Se recuperó el borrador de gabinete sin imágenes.");return;
+      }
+      if(cancelled||!saved)return;
+      if(!saved.name&&!saved.photos.length&&!saved.geography.points.length&&!saved.projectId)return;
+      setNombreInput(saved.name);setGeometryType(saved.geometryType);setDraftGeography(saved.geography);
+      setDraftWasConfirmed(saved.geography.confirmed);
+      const photos=saved.photos.map(photo=>({...photo,url:URL.createObjectURL(photo.file)}));
+      pendingPhotosRef.current=photos;setPendingPhotos(photos);
+      createdFieldProjectIdRef.current=saved.projectId;setCreatedFieldProjectId(saved.projectId);
+      setProjectCreationMode("IN_SITU");setShowPrompt(true);
+      setDraftFeedback(photos.length ? "Se recuperó el borrador con " + photos.length + " fotografía(s)." : "Se recuperó el borrador sin fotografías.");
+    }).catch(()=>{if(!cancelled)setDraftFeedback("No se pudo leer el borrador de este dispositivo.");})
+      .finally(()=>{if(!cancelled)setFieldDraftReady(true);});
+    return()=>{cancelled=true;};
+  },[user?.id]);
+  useEffect(()=>{
+    if(!fieldDraftReady||!showPrompt||pendingCabinetResult)return;
+    void persistFieldDraft().catch(()=>setDraftFeedback("No se pudo guardar una copia en este dispositivo. Conserva abierta esta pantalla hasta terminar."));
+  // The snapshot is read from refs to include the latest photo files and committed project ID.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[fieldDraftReady,showPrompt,pendingCabinetResult,nombreInput,geometryType,draftGeography,pendingPhotos,createdFieldProjectId]);
+
+
+  useEffect(()=>{
+    if(!user?.id||!fieldDraftReady||!showPrompt||!pendingCabinetResult||fieldDraftFinalizing.current)return;
+    void saveCabinetCreationDraft({actorId:String(user.id),name:nombreInput,result:pendingCabinetResult,
+      photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:createdFieldProjectIdRef.current,updatedAt:Date.now()}).catch(()=>setDraftFeedback("No se pudo conservar la copia local de gabinete; mantén abierta esta pantalla."));
+  },[user?.id,fieldDraftReady,showPrompt,pendingCabinetResult,nombreInput,pendingPhotos,createdFieldProjectId]);
 
   const handleOpenPreview = async (
     project: ProjectWithCount,
@@ -272,6 +335,8 @@ export function ProjectList() {
             name: data.name ?? "Sin nombre",
             createdAt: data.createdAt ?? 0,
             photoCount: data.photoCount ?? 0,
+            currentPhotoCount: data.currentPhotoCount,
+            replacedPhotoCount: data.replacedPhotoCount,
             createdBy: data.createdBy,
             lockedBy: data.lockedBy ?? null,
             // campo opcional en Firestore para borrado lógico
@@ -377,32 +442,28 @@ export function ProjectList() {
     }
   };
 
+
   const handlePendingPhotosChange = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    isLiveCapture = false
-  ) => {
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = "";
-    if (files.length === 0) return;
-
-    const newItems = await Promise.all(files.map(async (file) => {
-      const gps = await readPhotoGps(file, isLiveCapture);
-      return {
-        file,
-        url: URL.createObjectURL(file),
-        captureSource: isLiveCapture ? "CAMERA_IN_SITU" : "GALLERY_IMPORT",
-        ...gps,
-      } satisfies PendingProjectPhoto;
-    }));
-
-    const allPendingPhotos = [...pendingPhotosRef.current, ...newItems];
-    pendingPhotosRef.current = allPendingPhotos;
-    setPendingPhotos(allPendingPhotos);
-    setDraftFeedback(
-      "Fotografía agregada como evidencia pendiente. No modifica los nodos territoriales del expediente."
-    );
+    e: React.ChangeEvent<HTMLInputElement>,isLiveCapture=false
+  )=>{
+    const files=e.target.files?Array.from(e.target.files):[];e.target.value="";
+    if(!files.length)return;setIsPreparingPhotos(true);
+    const items:PendingProjectPhoto[]=files.map(file=>({id:crypto.randomUUID(),file,url:URL.createObjectURL(file),
+      captureSource:isLiveCapture?"CAMERA_IN_SITU":"GALLERY_IMPORT",lat:null,lng:null,gpsSource:"NO_GPS",gpsAccuracy:null,gpsTimestamp:null,
+      geometryRole:"NONE",tipo:"Evidencia Fotográfica Adicional",territorialRef:null}));
+    pendingPhotosRef.current=[...pendingPhotosRef.current,...items];setPendingPhotos(pendingPhotosRef.current);
+    try{
+      await persistFieldDraft();
+      for(const item of items){
+        const gps=await readPhotoGps(item.file,isLiveCapture);
+        pendingPhotosRef.current=pendingPhotosRef.current.map(photo=>photo.id===item.id?{...photo,...gps}:photo);
+        setPendingPhotos(pendingPhotosRef.current);await persistFieldDraft();
+      }
+      setDraftFeedback("Fotografías conservadas en este dispositivo. Se guardarán en el expediente antes de ingresar.");
+    }catch{
+      setDraftFeedback("No se pudo conservar la copia local de la fotografía. No cierres esta pantalla; vuelve a intentar el guardado.");
+    }finally{setIsPreparingPhotos(false);}
   };
-
   const removePendingPhoto = (index: number) => {
     const updated = [...pendingPhotos];
     URL.revokeObjectURL(updated[index].url);
@@ -413,13 +474,8 @@ export function ProjectList() {
   };
 
   const handleStartProjectCreation = () => {
-    setPendingCabinetResult(null);
-    setProjectCreationMode(null);
-    setCabinetGeometryType(null);
-    setShowCreationModeSelection(true);
-  };
-
-  const handleSelectCabinet = () => {
+    if (!prepareNewProject()) return;
+    setShowPrompt(false);
     setProjectCreationMode("CABINET");
     setCabinetGeometryType(null);
     setShowCreationModeSelection(false);
@@ -444,21 +500,22 @@ export function ProjectList() {
     setShowPrompt(true);
   };
 
-  const handleBackToModeSelection = () => {
-    setProjectCreationMode(null);
-    setCabinetGeometryType(null);
-    setShowCreationModeSelection(true);
-  };
-
   const handleCloseCreationFlow = () => {
-    setPendingCabinetResult(null);
+    if(isCreatingProjectRef.current||isPreparingPhotos)return;
     setShowPrompt(false);
     setShowCreationModeSelection(false);
     setProjectCreationMode(null);
     setCabinetGeometryType(null);
   };
 
-  const handleNuevoProyecto = () => {
+  const prepareNewProject = () => {
+    if(!fieldDraftReady)return false;
+    const hasDraft = pendingCabinetResult || pendingPhotosRef.current.length || createdFieldProjectIdRef.current || nombreInput.trim() || draftGeography.points.length;
+    if (hasDraft && !window.confirm("Hay una captura pendiente en este dispositivo. ¿Quieres reemplazar ese borrador e iniciar un expediente nuevo?")) {
+      return false;
+    }
+    createdFieldProjectIdRef.current = null;
+    setCreatedFieldProjectId(null);
     setPendingCabinetResult(null);
     setNombreInput("");
     setGeometryType("individual");
@@ -472,14 +529,11 @@ export function ProjectList() {
     setPendingPhotos([]);
     isCreatingProjectRef.current = false;
     setIsCreatingProject(false);
-    setProjectCreationMode("IN_SITU");
-    setCabinetGeometryType(null);
-    setShowCreationModeSelection(false);
-    setShowPrompt(true);
+    return true;
   };
 
   const invalidatePhotoRoles = () => {
-    const next = pendingPhotosRef.current.map(photo => ({ ...photo, geometryRole: undefined, tipo: undefined, territorialRef: null }));
+    const next = pendingPhotosRef.current.map(photo => ({ ...photo, geometryRole: "NONE", tipo: "Evidencia Fotográfica Adicional", territorialRef: null }));
     pendingPhotosRef.current = next; setPendingPhotos(next);
   };
   const handleGeometryTypeChange = (nextType: "individual" | "lineal" | "poligono") => {
@@ -492,30 +546,13 @@ export function ProjectList() {
     setDraftFeedback("Defina y confirme los nodos territoriales para la modalidad seleccionada.");
   };
 
-  const parseDraftPoint = (): LatLngPoint | null => {
-    const point = {
-      lat: Number(draftLatInput),
-      lng: Number(draftLngInput),
-    };
-
-    if (
-      !Number.isFinite(point.lat) ||
-      !Number.isFinite(point.lng) ||
-      point.lat < -90 ||
-      point.lat > 90 ||
-      point.lng < -180 ||
-      point.lng > 180
-    ) {
-      setDraftFeedback("Ingrese latitud y longitud válidas.");
-      return null;
-    }
-
+  const parseDraftPoint=():LatLngPoint|null=>{
+    const point=parseFieldCoordinates(draftLatInput,draftLngInput);
+    if(!point)setDraftFeedback("Completa latitud y longitud válidas; los campos vacíos no son una ubicación.");
     return point;
   };
-
-  const handleAddDraftPoint = () => {
-    const point = parseDraftPoint();
-    if (!point) return;
+  const applyDraftPoint = (point:LatLngPoint) => {
+    if(createdFieldProjectIdRef.current)return;
     invalidatePhotoRoles();
     const requiresReconfirmation = draftGeography.confirmed || draftWasConfirmed;
 
@@ -540,7 +577,16 @@ export function ProjectList() {
     );
   };
 
+
+  const handleAddDraftPoint=()=>{const point=parseDraftPoint();if(point)applyDraftPoint(point);};
+  const handleUseFieldLocation=async()=>{
+    if(isLocatingFieldNode||createdFieldProjectIdRef.current)return;setIsLocatingFieldNode(true);
+    try{const point=await getCameraDeviceLocation();applyDraftPoint({lat:point.lat,lng:point.lng});setDraftFeedback("Ubicación agregada. Revisa los nodos y confirma la geografía.");}
+    catch{setDraftFeedback("No se pudo obtener tu ubicación. Activa el permiso de ubicación o escribe las coordenadas.");}
+    finally{setIsLocatingFieldNode(false);}
+  };
   const handleRemoveDraftPoint = (index: number) => {
+    if(isCreatingProjectRef.current||createdFieldProjectIdRef.current)return;
     invalidatePhotoRoles();
     const requiresReconfirmation = draftGeography.confirmed || draftWasConfirmed;
     setDraftGeography(
@@ -586,76 +632,87 @@ export function ProjectList() {
       );
     }
   };
-  const handleConfirmarNombre = async () => {
-    const nombre = nombreInput.trim();
-    if (isCreatingProjectRef.current) return;
-    if (!nombre || !user) return;
-    isCreatingProjectRef.current = true;
-    setIsCreatingProject(true);
-    try {
-      const photosToCreate = pendingPhotosRef.current;
-      const effectiveDraftGeography = pendingCabinetResult?.draftGeography ?? draftGeography;
-      const effectiveGeometryType = pendingCabinetResult?.geometryType ?? geometryType;
-      const creationPreview = buildDraftGeographyPreview(effectiveDraftGeography);
-      const effectiveGeometryConfirmed =
-        effectiveDraftGeography.confirmed && creationPreview.canConfirm;
 
-      if (!effectiveGeometryConfirmed || !creationPreview.canConfirm) {
-        setDraftFeedback(
-          "Debe definir y confirmar manualmente una geografía territorial válida antes de crear el expediente."
-        );
-        isCreatingProjectRef.current = false;
-        setIsCreatingProject(false);
-        return;
-      }
-      if (photosToCreate.some(photo => !photo.geometryRole || (photo.territorialRef && (photo.territorialRef.geometryType !== effectiveGeometryType || !effectiveDraftGeography.points[photo.territorialRef.order - 1])))) {
-        setDraftFeedback("Asigne y confirme el rol de cada fotografía antes de crear.");
-        isCreatingProjectRef.current = false; setIsCreatingProject(false); return;
-      }
-      if (effectiveGeometryType === "lineal" && photosToCreate.length > 0 && (!photosToCreate.some(photo => photo.geometryRole === "START") || !photosToCreate.some(photo => photo.geometryRole === "END"))) {
-        setDraftFeedback("La evidencia lineal requiere al menos un Nodo Inicial y un Nodo Final.");
-        isCreatingProjectRef.current = false; setIsCreatingProject(false); return;
-      }
-      const confirmedDraftGeography = effectiveDraftGeography;
-      if (photosToCreate.length > 0) {
-        (window as any).pendingProjectPhotos = photosToCreate.map(p => ({ ...p }));
-      }
-
-      const newId = await createProject({
-        nombre,
-        geometryType: effectiveGeometryType,
-        descripcion: "",
-        draftGeography: confirmedDraftGeography,
-      });
-
-      if (pendingCabinetResult) {
-        (window as any).pendingCabinetProjectData = {
-          projectId: newId,
-          result: pendingCabinetResult,
-          createdAt: Date.now(),
-        };
-      }
-      photosToCreate.forEach(p => URL.revokeObjectURL(p.url));
-      setShowPrompt(false);
-      setNombreInput("");
-      setPendingCabinetResult(null);
-      pendingPhotosRef.current = [];
-      setPendingPhotos([]);
-      setGeometryType("individual");
-      setDraftWasConfirmed(false);
-      router.push(`/project/${newId}`);
-      isCreatingProjectRef.current = false;
-      setIsCreatingProject(false);
-    } catch (err: any) {
-      delete (window as any).pendingProjectPhotos;
-      delete (window as any).pendingCabinetProjectData;
-      isCreatingProjectRef.current = false;
-      setIsCreatingProject(false);
-      console.error("Error creando proyecto:", err);
-      alert("Error al crear expediente: " + err.message);
+  const handleConfirmarNombre=async()=>{
+    const nombre=nombreInput.trim();
+    if(isCreatingProjectRef.current||isPreparingPhotos||isLocatingFieldNode||!nombre||!user)return;
+    const effectiveDraftGeography=pendingCabinetResult?.draftGeography??draftGeography;
+    const effectiveGeometryType=pendingCabinetResult?.geometryType??geometryType;
+    const preview=buildDraftGeographyPreview(effectiveDraftGeography);
+    if(!effectiveDraftGeography.confirmed||!preview.canConfirm){setDraftFeedback("Confirma la geografía antes de crear el expediente.");return;}
+    const photos=pendingPhotosRef.current;
+    if(photos.some(photo=>!photo.geometryRole||(photo.territorialRef&&(photo.territorialRef.geometryType!==effectiveGeometryType||!effectiveDraftGeography.points[photo.territorialRef.order-1])))){
+      setDraftFeedback("Revisa el nodo asignado a cada fotografía.");return;
     }
+    if(effectiveGeometryType==="lineal"&&photos.some(photo=>photo.geometryRole!=="NONE")&&(!photos.some(photo=>photo.geometryRole==="START")||!photos.some(photo=>photo.geometryRole==="END"))){
+      setDraftFeedback("Asigna fotografías al nodo inicial y al nodo final, o consérvalas como evidencia adicional.");return;
+    }
+    if(photos.some(photo=>!photo.saved&&(photo.lat===null||photo.lng===null)&&!photo.territorialRef&&photo.geometryRole!=="NONE")){
+      setDraftFeedback("Una fotografía no tiene ubicación. Asígnale un nodo para usar su ubicación territorial, o vuelve a capturar con el GPS disponible.");return;
+    }
+    isCreatingProjectRef.current=true;setIsCreatingProject(true);
+    let saveStage = "guardar el borrador en este dispositivo";
+    try{
+      if(!pendingCabinetResult)await persistFieldDraft();
+      else await saveCabinetCreationDraft({actorId:String(user.id),name:nombre,result:pendingCabinetResult,photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:createdFieldProjectIdRef.current,updatedAt:Date.now()});
+      if (needsCreationInitials && !createdFieldProjectIdRef.current) {
+        const initials = creationInitials.trim().toLocaleUpperCase('es-MX');
+        if (!/^[A-ZÑ]{2,5}$/.test(initials)) throw new Error('PERFILADOR_INICIALES_REQUERIDAS');
+        const response = await fetch('/api/auth/profile',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({perfiladorIniciales:initials})});
+        if (!response.ok) {const body=await response.json().catch(()=>({}));if(body.error!=='PERFILADOR_INICIALES_YA_REGISTRADAS')throw new Error(body.error || 'No se pudo registrar las iniciales.');}
+        await refreshUser?.();
+      }
+      saveStage = "abrir el expediente";
+      let newId=createdFieldProjectIdRef.current;
+      if(newId){await loadProject(newId);}
+      else{
+        newId=await createProject({nombre,geometryType:effectiveGeometryType,descripcion:"",draftGeography:effectiveDraftGeography});
+        createdFieldProjectIdRef.current=newId;setCreatedFieldProjectId(newId);
+        if(!pendingCabinetResult)await persistFieldDraft();
+        else await saveCabinetCreationDraft({actorId:String(user.id),name:nombre,result:pendingCabinetResult,photos:pendingPhotosRef.current.map(({url,...photo})=>photo),projectId:newId,updatedAt:Date.now()});
+      }
+      saveStage = "guardar las fotografías";
+      for(const photo of photos){
+        if(photo.saved)continue;
+        const node=photo.territorialRef?effectiveDraftGeography.points[photo.territorialRef.order-1]:null;
+        const hasGps=photo.lat!==null&&photo.lng!==null;
+        const coordinates=hasGps?{lat:photo.lat!,lng:photo.lng!}:node??{lat:null,lng:null};
+        setDraftFeedback("Guardando las fotografías del expediente…");
+        await uploadAndAddPhoto(photo.file,coordinates.lat,coordinates.lng,{
+          initialProjectId:newId,initialCaptureId:photo.id,initialEvidenceOrigin:pendingCabinetResult?"CABINET":"FIELD",tipo:photo.tipo,geometryRole:photo.geometryRole,territorialRef:photo.territorialRef,
+          gpsAccuracy:photo.gpsAccuracy,gpsTimestamp:photo.gpsTimestamp,gpsSource:hasGps?photo.gpsSource:node?"HUMAN_TERRITORIAL_REFERENCE":"NO_GPS",
+          gpsLat:photo.lat,gpsLng:photo.lng,validado:hasGps,
+          evidenceOrigin:photo.captureSource==="CAMERA_IN_SITU"?"FIELD":undefined,
+          diagnosticLogs:hasGps?"Ubicación de la captura conservada desde su origen.":node?"Ubicación territorial asignada por el usuario; no es una lectura GPS de la fotografía.":"Evidencia adicional sin coordenadas propias."
+        });
+        pendingPhotosRef.current=pendingPhotosRef.current.map(item=>item.id===photo.id?{...item,saved:true}:item);
+        setPendingPhotos(pendingPhotosRef.current);if(!pendingCabinetResult)await persistFieldDraft();
+      }
+      if(pendingCabinetResult){
+        const actorId=String(user.id),existing=await readCabinetBridge(actorId,newId);
+        const bridge=existing||{key:actorId+":"+newId,actorId,projectId:newId,result:pendingCabinetResult,createdAt:Date.now(),completedEvidenceIndexes:[],completedPoiIds:[],captureIds:pendingCabinetResult.streetViewEvidence.map(()=>newEvidenceCaptureId()),poiIds:Object.fromEntries(pendingCabinetResult.contextPois.map(poi=>[poi.id,newEvidenceCaptureId()]))};
+        await saveCabinetBridge(bridge);
+        (window as any).pendingCabinetProjectData=bridge;
+      }
+      saveStage = "cerrar el borrador";
+      fieldDraftFinalizing.current=true;
+      if(pendingCabinetResult)await removeCabinetCreationDraft(String(user.id));else await deleteFieldProjectDraft(String(user.id));
+      pendingPhotosRef.current.forEach(photo=>URL.revokeObjectURL(photo.url));
+      pendingPhotosRef.current=[];setPendingPhotos([]);setShowPrompt(false);setNombreInput("");setPendingCabinetResult(null);
+      createdFieldProjectIdRef.current=null;setCreatedFieldProjectId(null);setGeometryType("individual");setDraftWasConfirmed(false);
+      router.push("/project/"+newId);
+    }catch(error){
+      fieldDraftFinalizing.current=false;
+      const message=error instanceof Error?error.message:"No se pudo guardar.";
+      setDraftFeedback(message.includes('PERFILADOR_INICIALES')
+        ? 'Registra tus iniciales institucionales (2 a 5 letras) para asignar el folio. La geografía y las imágenes permanecen conservadas.'
+        : message.includes("PROVISIONING")||message.includes("aprovisionamiento")
+        ?"La apertura requiere habilitación institucional. Tu captura y las fotografías se conservan para continuar."
+        :message.includes('PROJECT_ACCESS') || message.includes('EXPLICIT_WRITE')
+        ? 'No se pudo validar el acceso institucional a este expediente. La captura permanece conservada; vuelve a iniciar sesión e inténtalo otra vez.'
+        :"No se pudo "+saveStage+". La captura permanece abierta para reintentar.");
+    }finally{isCreatingProjectRef.current=false;setIsCreatingProject(false);}
   };
-
   const handleReassignProject = async (projectId: string, currentOwner: string | undefined) => {
     const newOwner = window.prompt("Administración: Ingrese el nombre de usuario al que desea asignar este expediente:", currentOwner || "");
     if (newOwner !== null && newOwner.trim() !== "" && newOwner.trim() !== currentOwner) {
@@ -845,7 +902,7 @@ export function ProjectList() {
 
   const handleOpenProject = (p: ProjectWithCount) => {
     const adminRole = (user as any)?.role === "SUPER_ADMIN" || (user as any)?.role === "ADMIN";
-    if (!adminRole && (p.estado === "EN REVISIÓN" || p.estado === "CERRADO" || p.estado === "VALIDADO")) {
+    if (!user && (p.estado === "EN REVISIÓN" || p.estado === "CERRADO" || p.estado === "VALIDADO")) {
       alert(`El expediente se encuentra en estado: ${p.estado}. No es posible modificarlo en este momento.`);
       return;
     }
@@ -1047,7 +1104,7 @@ export function ProjectList() {
               variant="primary"
               onClick={handleStartProjectCreation}
             >
-              Nuevo Proyecto
+              Expediente Nuevo
             </CEIPOLButton>
           </div>
           </div>
@@ -1070,17 +1127,8 @@ export function ProjectList() {
           ) : (
             <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {paginatedList.map((p) => {
-                const analysesForProject = allAnalyses.filter(
-                  (a) => a.projectId === p.id
-                );
-                const photosFromAnalyses = analysesForProject.reduce(
-                  (acc, a: any) =>
-                    acc +
-                    (((a.attachedPhotos as string[] | undefined)?.length ??
-                      0) as number),
-                  0
-                );
-            const photoCountDisplay = Math.max(p.photoCount, photosFromAnalyses);
+                const analysesForProject = allAnalyses.filter(a => a.projectId === p.id);
+                const photoCountDisplay = p.currentPhotoCount ?? p.photoCount;
                 return (
                   <li key={p.id} className="h-full">
                     <CEIPOLCard
@@ -1113,7 +1161,8 @@ export function ProjectList() {
                           <p className="text-xs text-slate-400 flex items-center gap-1.5">
                             <span aria-hidden="true">📸</span>
                         {photoCountDisplay}{" "}
-                        {photoCountDisplay === 1 ? "foto" : "fotos"}
+                        {p.currentPhotoCount!==undefined?(photoCountDisplay===1?'foto vigente':'fotos vigentes'):(photoCountDisplay===1?'foto registrada':'fotos registradas')}
+                        {(p.replacedPhotoCount??0)>0&&<span className="text-[10px]" title="Las tomas anteriores se conservan en el historial y no se cuentan como vigentes"> · {p.replacedPhotoCount} anteriores · {p.photoCount} en total</span>}
                       </p>
                           <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
                             <span aria-hidden="true">👤</span>
@@ -1286,38 +1335,6 @@ export function ProjectList() {
             </div>
           )}
         </>
-      ) : showCreationModeSelection ? (
-        <div className="card p-6 space-y-5 max-w-2xl w-full">
-          <div>
-            <h3 className="text-lg font-bold text-slate-100">Seleccione la modalidad de levantamiento</h3>
-            <p className="mt-1 text-sm text-slate-400">Elija cómo se integrará inicialmente el expediente.</p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <CEIPOLButton
-              type="button"
-              variant="confirm"
-              size="lg"
-              onClick={handleNuevoProyecto}
-            >
-              IN SITU
-            </CEIPOLButton>
-            <CEIPOLButton
-              type="button"
-              variant="primary"
-              size="lg"
-              onClick={handleSelectCabinet}
-            >
-              GABINETE
-            </CEIPOLButton>
-          </div>
-
-          <div className="flex justify-end border-t border-slate-800 pt-4">
-            <CEIPOLButton type="button" variant="ghost" onClick={handleCloseCreationFlow}>
-              Cancelar
-            </CEIPOLButton>
-          </div>
-        </div>
       ) : projectCreationMode === "CABINET" && !cabinetGeometryType ? (
         <div className="card p-6 space-y-5 max-w-2xl w-full">
           <div>
@@ -1338,7 +1355,7 @@ export function ProjectList() {
           </div>
 
           <div className="flex justify-between gap-2 border-t border-slate-800 pt-4">
-            <CEIPOLButton type="button" variant="ghost" onClick={handleBackToModeSelection}>
+            <CEIPOLButton type="button" variant="ghost" onClick={handleCloseCreationFlow}>
               Volver
             </CEIPOLButton>
             <CEIPOLButton type="button" variant="ghost" onClick={handleCloseCreationFlow}>
@@ -1390,6 +1407,7 @@ export function ProjectList() {
                 <input
                   type="text"
                   spellCheck={true}
+                  disabled={isCreatingProject||!!createdFieldProjectId}
                   value={nombreInput}
                   onChange={(e) => setNombreInput(e.target.value)}
                   placeholder="Ej. Diagnóstico Polígono VNSA"
@@ -1397,6 +1415,11 @@ export function ProjectList() {
                 />
               </label>
 
+              {needsCreationInitials && <label className="block space-y-2 text-sm text-slate-200">
+                Iniciales institucionales para el folio (2 a 5 letras)
+                <input type="text" maxLength={5} value={creationInitials} disabled={isCreatingProject} onChange={event=>setCreationInitials(event.target.value.toLocaleUpperCase('es-MX'))} className="block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2" />
+                <span className="text-xs text-slate-400">Se registran en tu perfil. La creación del expediente conservará tu identidad y tu rol actuales.</span>
+              </label>}
               {pendingCabinetResult && (
                 <div className="rounded-lg border border-emerald-800 bg-emerald-950/30 p-4">
                   <div className="flex items-center justify-between gap-3">
@@ -1445,6 +1468,7 @@ export function ProjectList() {
                       name="geometryType"
                       value="individual"
                       checked={geometryType === "individual"}
+                      disabled={isCreatingProject||!!createdFieldProjectId}
                       onChange={() => handleGeometryTypeChange("individual")}
                       className="text-sky-500 focus:ring-sky-500 bg-slate-900 border-slate-700"
                     />{" "}
@@ -1479,10 +1503,10 @@ export function ProjectList() {
             <div className={pendingCabinetResult ? "hidden" : "space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3"}>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-medium text-slate-200">
-                  Definición geográfica en borrador
+                  Geografía del expediente
                 </span>
                 <span className={`text-[10px] font-black uppercase ${geometryConfirmed ? "text-emerald-400" : "text-amber-400"}`}>
-                  {geometryConfirmed ? "Confirmada" : "Draft"}
+                  {geometryConfirmed ? "Confirmada" : "Pendiente de confirmar"}
                 </span>
               </div>
 
@@ -1490,6 +1514,7 @@ export function ProjectList() {
                 <input
                   type="number"
                   step="any"
+                  disabled={isCreatingProject||!!createdFieldProjectId}
                   value={draftLatInput}
                   onChange={(e) => setDraftLatInput(e.target.value)}
                   placeholder="Latitud"
@@ -1498,6 +1523,7 @@ export function ProjectList() {
                 <input
                   type="number"
                   step="any"
+                  disabled={isCreatingProject||!!createdFieldProjectId}
                   value={draftLngInput}
                   onChange={(e) => setDraftLngInput(e.target.value)}
                   placeholder="Longitud"
@@ -1506,10 +1532,14 @@ export function ProjectList() {
               </div>
 
               <div className="flex flex-wrap gap-2">
+                <CEIPOLButton type="button" variant="secondary" size="sm" onClick={()=>void handleUseFieldLocation()} disabled={isLocatingFieldNode||isCreatingProject||!!createdFieldProjectId}>
+                  {isLocatingFieldNode?"⏳ Obteniendo ubicación…":"Usar mi ubicación"}
+                </CEIPOLButton>
                 <CEIPOLButton
                   type="button"
                   variant="secondary"
                   size="sm"
+                  disabled={isCreatingProject||!!createdFieldProjectId}
                   onClick={handleAddDraftPoint}
                 >
                   {geometryType === "individual" ? "Definir punto" : "Agregar nodo"}
@@ -1519,6 +1549,7 @@ export function ProjectList() {
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={isCreatingProject||!!createdFieldProjectId}
                   onClick={handleResetDraftGeometry}
                 >
                   Reiniciar
@@ -1529,7 +1560,7 @@ export function ProjectList() {
                   variant="confirm"
                   size="sm"
                   onClick={handleConfirmDraftGeometry}
-                  disabled={!draftPreview.canConfirm}
+                  disabled={!draftPreview.canConfirm||isCreatingProject||!!createdFieldProjectId}
                 >
                   Confirmar geografía
                 </CEIPOLButton>
@@ -1594,6 +1625,7 @@ export function ProjectList() {
                       accept="image/*"
                       capture="environment"
                       className="sr-only"
+                      disabled={isCreatingProject||isPreparingPhotos}
                       onChange={(e) => void handlePendingPhotosChange(e, true)}
                     />
                   </label>
@@ -1604,6 +1636,7 @@ export function ProjectList() {
                       accept="image/*"
                       multiple
                       className="sr-only"
+                      disabled={isCreatingProject||isPreparingPhotos}
                       onChange={(e) => void handlePendingPhotosChange(e, false)}
                     />
                   </label>
@@ -1624,7 +1657,9 @@ export function ProjectList() {
                         />
                         <select aria-label={`Rol geográfico de fotografía ${idx + 1}`} value={item.territorialRef ? String(item.territorialRef.order - 1) : item.geometryRole || ""}
                           className="absolute bottom-0 left-0 w-full bg-slate-950 text-xs text-white"
+                          disabled={isCreatingProject||!!createdFieldProjectId}
                           onChange={event => {
+                            if(isCreatingProject||createdFieldProjectId)return;
                             const value = event.target.value;
                             const assignment = bindPhotoToTerritorialNode(draftGeography, value === "NONE" ? null : Number(value));
                             const next = pendingPhotos.map((photo, i) => i === idx ? { ...photo, ...assignment } : photo);
@@ -1639,6 +1674,7 @@ export function ProjectList() {
                         </select>
                         <button
                           type="button"
+                          disabled={isCreatingProject||item.saved}
                           onClick={() => removePendingPhoto(idx)}
                           className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px] opacity-90 hover:opacity-100 shadow-md"
                           title="Borrar fotografía"
@@ -1653,14 +1689,22 @@ export function ProjectList() {
             </div>
           </div>
 
+          {draftFeedback && <p role="status" aria-live="polite" className="rounded-lg border border-amber-700/50 p-3 text-sm text-amber-300">{draftFeedback}</p>}
+          {!isCreatingProject && (
+            !fieldDraftReady ? <p className="text-sm text-slate-400">Cargando el borrador de este dispositivo…</p> :
+            !nombreInput.trim() ? <p className="text-sm text-slate-400">Escribe el nombre del expediente para continuar.</p> :
+            isLocatingFieldNode ? <p className="text-sm text-slate-400">Espera a que termine la búsqueda de ubicación.</p> :
+            isPreparingPhotos ? <p className="text-sm text-slate-400">Espera a que termine la preparación de las fotografías.</p> :
+            !(pendingCabinetResult?.draftGeography.confirmed || geometryConfirmed) ? <p className="text-sm text-slate-400">Define y confirma la geografía del expediente para continuar.</p> : null
+          )}
           <div className="flex gap-2 pt-4 border-t border-slate-800">
             <button
               type="button"
               onClick={() => void handleConfirmarNombre()}
-              disabled={!nombreInput.trim() || isCreatingProject}
+              disabled={!nombreInput.trim() || isCreatingProject || isPreparingPhotos || isLocatingFieldNode || !fieldDraftReady || !(pendingCabinetResult?.draftGeography.confirmed || geometryConfirmed)}
               className="btn-primary flex-1 py-2.5 text-sm font-semibold"
             >
-              {isCreatingProject ? "Creando..." : "Crear e ingresar"}
+              {isCreatingProject ? "⏳ Guardando expediente y fotografías…" : isPreparingPhotos ? "⏳ Preparando fotografías…" : createdFieldProjectId ? "Reintentar guardado e ingresar" : "Crear e ingresar"}
             </button>
             <button
               type="button"

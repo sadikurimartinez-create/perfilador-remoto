@@ -54,9 +54,8 @@ export function getSourceRoutes(options?: { scinceReadiness?: ScinceRouteReadine
   const telegramAvailability = configured(process.env.PGP_TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN);
   const xAvailability = configured(
     process.env.PGP_X_BEARER_TOKEN ||
-      process.env.NEXT_PUBLIC_PGP_X_BEARER_TOKEN ||
-      process.env.PGP_X_ACCESS_TOKEN ||
-      process.env.NEXT_PUBLIC_PGP_X_ACCESS_TOKEN
+      process.env.X_BEARER_TOKEN ||
+      process.env.TWITTER_BEARER_TOKEN
   );
   const scinceReady = options?.scinceReadiness?.ready === true && Boolean(options.scinceReadiness.datasetId);
   const newsApiAvailability = configured(process.env.NEWS_API_TOKEN);

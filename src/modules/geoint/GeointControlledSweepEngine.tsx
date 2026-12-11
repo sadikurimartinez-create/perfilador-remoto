@@ -1,4 +1,8 @@
 "use client";
+import {knownSweepImage,controlledSweepCaptureIdentity} from "@/utils/controlledSweepImages";
+import {fetchStreetViewPanorama} from "@/services/geoint/streetViewProviderService";
+import {perfiladorAnalysisArea} from "@/utils/perfiladorAnalysisArea";
+import {inPerfiladorSweepArea} from "@/utils/perfiladorSweepCoverage";
 
 import { createPortal } from "react-dom";
 import { useOperationalModalFocus } from "@/components/useOperationalModalFocus";
@@ -31,8 +35,10 @@ interface GeointControlledSweepEngineProps {
   projectId?: string;
   analystName?: string;
   canonicalGeography?: CanonicalProjectGeography | null;
+  interestRadiusMeters?: number;
+  existingImages?:any[];
   onClose: () => void;
-  onFindingsGenerated?: (findings: GeoIntSweepFindingPayload[]) => void;
+  onFindingsGenerated?: (findings: GeoIntSweepFindingPayload[]) => void | Promise<void>;
 }
 
 export type SweepType = "MULTICAPA" | "RADIAL" | "CORREDOR";
@@ -66,7 +72,7 @@ export function buildControlledSweepEventIdentity(params: {
 }
 
 /**
- * ADR-018 v1.0 — GEOINT Controlled Sweep Engine
+ * Muestreo visual — Barrido GEOINT · capturas verificadas
  * Motor orquestador único y gobernado para la ejecución de barridos GEOINT / Street View.
  * Regla Inmutable: Ningún barrido se ejecuta de forma automática.
  */
@@ -74,14 +80,16 @@ export function GeointControlledSweepEngine({
   isOpen,
   lat,
   lng,
-  projectId = "EXP-2026",
+  projectId = "",
   analystName = "UNAVAILABLE",
   canonicalGeography = null,
+  interestRadiusMeters,
+  existingImages=[],
   onClose,
   onFindingsGenerated,
 }: GeointControlledSweepEngineProps) {
   const [sweepType, setSweepType] = useState<SweepType>("MULTICAPA");
-  const [radiusMeters, setRadiusMeters] = useState<number>(100);
+  const radiusMeters = perfiladorAnalysisArea({canonicalGeography})?.radiusMeters ?? 1000;
   const [selectedCategories, setSelectedCategories] = useState<GeoIntSweepCategory[]>([
     "ACECHO_ESCONDITE",
     "GRAFFITI_PANDILLA",
@@ -91,6 +99,8 @@ export function GeointControlledSweepEngine({
   const [isSweeping, setIsSweeping] = useState<boolean>(false);
   const [sweepProgressMsg, setSweepMsg] = useState<string>("");
   const sweepExecutionLockedRef = React.useRef(false);
+  const cancellation=React.useRef<AbortController|null>(null);
+  React.useEffect(()=>()=>cancellation.current?.abort(),[projectId]);
   const modalRef = React.useRef<HTMLDivElement>(null);
   useOperationalModalFocus(isOpen, modalRef, isSweeping ? undefined : onClose);
 
@@ -109,12 +119,13 @@ export function GeointControlledSweepEngine({
       alert("⚠️ Seleccione al menos una categoría gobernada para ejecutar el barrido GEOINT.");
       return;
     }
-    if (!canonicalGeography || canonicalGeography.validationStatus !== "VALID") {
+    if (!projectId || !canonicalGeography || canonicalGeography.validationStatus !== "VALID") {
       alert("⚠️ Defina y confirme una geografía canónica válida antes de ejecutar el barrido GEOINT.");
       return;
     }
 
     sweepExecutionLockedRef.current = true;
+    cancellation.current=new AbortController();
     setIsSweeping(true);
     setSweepMsg("Inicializando motor GEOINT Controlled Sweep...");
     const generatedFindings: GeoIntSweepFindingPayload[] = [];
@@ -123,10 +134,10 @@ export function GeointControlledSweepEngine({
     const samplePoints =
       canonicalGeography.type === "INDIVIDUAL"
         ? [{ ...canonicalPoints[0], nodeOrder: undefined as number | undefined }]
-        : canonicalPoints.map((point, index) => ({ ...point, nodeOrder: index + 1 }));
+        : Array.from({length:Math.min(4,canonicalPoints.length)},(_,i)=>{const index=Math.round(i*(canonicalPoints.length-1)/Math.max(1,Math.min(4,canonicalPoints.length)-1));return {...canonicalPoints[index],nodeOrder:index+1};});
 
     try {
-      let globalCount = 0;
+      let globalCount = 0,existingCount=0;
       const radiusDegreeApprox = (radiusMeters / 1000) * 0.009;
 
       for (const cat of selectedCategories) {
@@ -162,8 +173,8 @@ export function GeointControlledSweepEngine({
             sweepHeading = (i * 120 + 45) % 360;
           }
 
-          const sweepLat = canonicalGeography.type === "INDIVIDUAL" ? lat + offsetLat : canonicalSample.lat;
-          const sweepLng = canonicalGeography.type === "INDIVIDUAL" ? lng + offsetLng : canonicalSample.lng;
+          let sweepLat = canonicalGeography.type === "INDIVIDUAL" ? lat + offsetLat : canonicalSample.lat;
+          let sweepLng = canonicalGeography.type === "INDIVIDUAL" ? lng + offsetLng : canonicalSample.lng;
           const sweepPitch = 5.0;
           const sweepFov = 90.0;
 
@@ -175,46 +186,22 @@ export function GeointControlledSweepEngine({
             continue;
           }
 
-          const staticUrl = buildStreetViewUrl(sweepLat, sweepLng, {
-            size: "800x600",
-            heading: sweepHeading,
-            pitch: sweepPitch,
-            fov: sweepFov,
-          });
-
-          if (!staticUrl) continue;
-
-          const proxyUrl = `/api/proxy-image?url=${encodeURIComponent(staticUrl)}`;
-          let dataUrl = staticUrl;
-
-          try {
-            const res = await fetch(proxyUrl);
-            if (res.ok) {
-              const blob = await res.blob();
-              dataUrl = await new Promise<string>((resolve) => {
-                const reader = new FileReader();
-                reader.onloadend = () => resolve(reader.result as string);
-                reader.readAsDataURL(blob);
-              });
-            }
-          } catch (e) {
-            console.warn("[GeointControlledSweepEngine] Fallback a URL pública:", e);
-          }
-
-          const panoramaKey = `${sweepLat.toFixed(5)},${sweepLng.toFixed(5)},${sweepHeading}`;
+          if(cancellation.current?.signal.aborted)throw Error('Barrido cancelado.');
+          setSweepMsg(`Consultando panorámica real ${globalCount+1} (máximo 16). Categoría de búsqueda: ${catMeta.label}.`);
+          const panorama=await fetchStreetViewPanorama(sweepLat,sweepLng,{size:'800x600',heading:sweepHeading,pitch:sweepPitch,fov:sweepFov,signal:cancellation.current?.signal});
+          if(cancellation.current?.signal.aborted)throw Error('Barrido cancelado.');
+          if(!panorama.isAvailable||!panorama.panoramaId||panorama.panoramaLat==null||panorama.panoramaLng==null||!panorama.dataUrl?.startsWith('data:image/'))continue;
+          sweepLat=panorama.panoramaLat;sweepLng=panorama.panoramaLng;
+          if(!inPerfiladorSweepArea(canonicalGeography,{lat:sweepLat,lng:sweepLng}))continue;
+          if(knownSweepImage({panoramaId:panorama.panoramaId,captureDate:panorama.captureDate},sweepHeading,existingImages)){existingCount++;continue;}
+          const staticUrl=panorama.url!,dataUrl=staticUrl;
+          const panoramaKey = `${panorama.panoramaId}:${panorama.captureDate}:h${sweepHeading}`;
           if (generatedFindings.some((f) => (f.metadata as any)?.panoramaKey === panoramaKey)) {
             console.info(`[GeointControlledSweepEngine] Punto ${panoramaKey} duplicado. Omitiendo.`);
             continue;
           }
 
-          const findingId = `geoint-finding-${Date.now()}-${globalCount + 1}`;
-          const sourceEvidenceId = `sv-source-${Date.now()}-${globalCount + 1}`;
-          const traceabilityId = buildGeointTraceabilityId("trace-adr018", [
-            projectId,
-            findingId,
-            sourceEvidenceId,
-            panoramaKey,
-          ]);
+          const {findingId,sourceEvidenceId,traceabilityId}=await controlledSweepCaptureIdentity(projectId,panoramaKey);
           const lineage = buildEvidenceLineage({
             sourceId: "GOOGLE_STREET_VIEW",
             sourceReference: staticUrl,
@@ -246,6 +233,8 @@ export function GeointControlledSweepEngine({
             lineage,
             acquiredAt: new Date().toISOString(),
             streetViewMetadata: {
+              captureDate:panorama.captureDate,
+              panoId:panorama.panoramaId,
               heading: sweepHeading,
               pitch: sweepPitch,
               fov: sweepFov,
@@ -262,10 +251,10 @@ export function GeointControlledSweepEngine({
             spatialDistanceMeters: distMeters,
           });
 
-          // Estructura de Datos Obligatoria ADR-018 v1.0 / ADR-019.15
+          // Estructura de Datos Obligatoria Muestreo visual / ADR-019.15
           const payload: GeoIntSweepFindingPayload = {
             source: "GEOINT_CONTROLLED_SWEEP",
-            category: cat,
+            category: "OSINT_GENERAL",
             status: GeointGovernanceStatus.PENDING_REVIEW,
             traceabilityId,
             sourceEvidenceId,
@@ -281,7 +270,7 @@ export function GeointControlledSweepEngine({
               fov: sweepFov,
             },
             file_url: dataUrl,
-            comentario: googleCandidateFinding.explanation,
+            comentario: "Panorámica real de referencia, pendiente de revisión visual. Fecha de la imagen: "+panorama.captureDate+".",
             timestamp: new Date().toISOString(),
             googleIntelligenceEvidence,
             googleCandidateFinding,
@@ -293,6 +282,7 @@ export function GeointControlledSweepEngine({
             limitations: googleCandidateFinding.limitations,
             metadata: {
               sweepType,
+              captureDate:panorama.captureDate,panoramaId:panorama.panoramaId,
               radiusMeters,
               panoramaLat: sweepLat,
               panoramaLng: sweepLng,
@@ -312,11 +302,12 @@ export function GeointControlledSweepEngine({
 
       if (generatedFindings.length > 0) {
         if (onFindingsGenerated) {
-          onFindingsGenerated(generatedFindings);
+          setSweepMsg(`Guardando ${generatedFindings.length} capturas verificadas. No cierres esta ventana…`);
+          await onFindingsGenerated(generatedFindings);
         }
         onClose();
       } else {
-        alert("⚠️ No se pudieron generar capturas de barrido GEOINT para el perímetro seleccionado.");
+        alert(existingCount?'Las panorámicas consultadas ya están guardadas en el expediente. Se conserva su contexto; no se crearon capturas duplicadas.':'No se obtuvieron nuevas panorámicas verificables dentro del área. Revisa la disponibilidad de Street View y vuelve a intentarlo.');
       }
     } catch (err: any) {
       alert("Error durante la ejecución del motor GEOINT Sweep: " + err.message);
@@ -325,7 +316,7 @@ export function GeointControlledSweepEngine({
       setIsSweeping(false);
       setSweepMsg("");
     }
-  }, [projectId, lat, lng, selectedCategories, sweepType, radiusMeters, analystName, canonicalGeography, onFindingsGenerated, onClose]);
+  }, [projectId, lat, lng, selectedCategories, sweepType, radiusMeters, analystName, canonicalGeography, existingImages, onFindingsGenerated, onClose]);
 
   if (!isOpen) return null;
 
@@ -341,22 +332,22 @@ export function GeointControlledSweepEngine({
             </span>
             <div>
               <h3 className="text-sm font-black uppercase tracking-wider text-slate-100 flex items-center gap-2">
-                GEOINT Controlled Sweep Engine
+                Barrido GEOINT · capturas verificadas
                 <span className="px-2 py-0.5 text-[9px] bg-cyan-950 text-cyan-400 border border-cyan-800/80 rounded-full font-mono">
-                  ADR-018 v1.0
+                  Muestreo visual
                 </span>
               </h3>
               <p className="text-[10px] text-slate-400 font-mono">
-                Motor Orquestador de Barridos Geoespaciales Gobernados CEIPOL
+                Consulta panorámicas reales. Hasta 16 vistas, sin cobertura exhaustiva. Las categorías orientan la búsqueda; no acreditan delitos ni implican consultas DENUE u OSINT.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={()=>isSweeping?cancellation.current?.abort():onClose()}
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition text-base cursor-pointer"
           >
-            ✖
+            {isSweeping?"Cancelar":"Cerrar ×"}
           </button>
         </div>
 
@@ -390,15 +381,7 @@ export function GeointControlledSweepEngine({
               <span>Radio Periférico Gobernado:</span>
               <span className="text-cyan-400 font-mono">{radiusMeters} metros</span>
             </div>
-            <input
-              type="range"
-              min="50"
-              max="500"
-              step="25"
-              value={radiusMeters}
-              onChange={(e) => setRadiusMeters(Number(e.target.value))}
-              className="w-full accent-cyan-500 bg-slate-950 cursor-pointer"
-            />
+            <p className="text-xs text-slate-400">Definido en la geografía del expediente.</p>
           </div>
 
           {/* Selección de Categorías Gobernadas (ADR-018) */}
@@ -457,7 +440,7 @@ export function GeointControlledSweepEngine({
         <div className="flex items-center gap-3 pt-2 border-t border-slate-800">
           <button
             type="button"
-            onClick={onClose}
+            onClick={()=>isSweeping?cancellation.current?.abort():onClose()}
             className="w-1/3 py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:bg-slate-800 transition text-center"
           >
             Cancelar
@@ -465,7 +448,7 @@ export function GeointControlledSweepEngine({
           <button
             type="button"
             disabled={isSweeping || selectedCategories.length === 0}
-            onClick={handleExecuteControlledSweep}
+            aria-label="Ejecutar barrido GEOINT" onClick={handleExecuteControlledSweep}
             className={`w-2/3 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition border shadow-lg flex items-center justify-center gap-2 cursor-pointer ${
               isSweeping || selectedCategories.length === 0
                 ? "bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed"

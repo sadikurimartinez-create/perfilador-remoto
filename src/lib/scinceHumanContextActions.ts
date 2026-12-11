@@ -1,4 +1,6 @@
 "use server";
+import {readProjectScinceRadiusConfiguration} from './scinceRadiusConfiguration';
+import {decodeScinceAnalysisFromStorage,encodeScinceAnalysisForStorage} from '@/utils/scinceSnapshotStorage';
 import {getInstitutionalAdminDb} from './firebaseAdmin';
 import {materializeScinceContextWithPinnedRepository} from '@/services/scinceContextMaterializationService';
 import {isScinceCompactSnapshotV2,buildScinceReviewView,fingerprintScinceReviewView} from '@/utils/scinceCompactSnapshot';
@@ -6,6 +8,7 @@ import type {ScinceCompactSnapshotV2} from '@/types/scinceCompactSnapshot';
 
 import {getCurrentScinceRelease} from './scinceObservationRepository';
 import {scinceRadiusConfigurationMatches} from './scinceRadiusConfiguration';
+import type {ScinceRadiusConfiguration} from '@/types/scinceAnalysisArea';
 import { readScinceCanonicalGeography } from "@/utils/scinceQueryGeometry";
 import { scinceReviewedContent } from "@/utils/scinceMultiunitValidation";
 import { cookies } from "next/headers";
@@ -31,6 +34,21 @@ export type ScinceFreshnessResponse =
   | { success: true; freshness: ScinceSnapshotFreshnessResult }
   | { success: false; code: "ACCESS_DENIED" | "UNAVAILABLE" };
 
+/** Compatibility entry point: only validates the computed coverage; never persists a manual radius. */
+export async function configureScinceCoverage(projectId:string,radiusMeters:number):Promise<
+  {success:true;configuration:ScinceRadiusConfiguration}|{success:false;code:'INVALID_RADIUS'|'ACCESS_DENIED'|'UNAVAILABLE'}> {
+  if(typeof radiusMeters!=='number'||!Number.isFinite(radiusMeters)||radiusMeters<=0||radiusMeters>100000)return {success:false,code:'INVALID_RADIUS'};
+  try {
+    const access=await authorizeInstitutionalProjectAccess({projectId,action:'WRITE',sessionToken:(await cookies()).get('ceipol_session')?.value});
+    if(!access.allowed)return {success:false,code:'ACCESS_DENIED'};
+    const analysisAccess=await authorizeInstitutionalProjectAccess({projectId:access.projectId,action:'ANALYZE_SCINCE',sessionToken:(await cookies()).get('ceipol_session')?.value});
+    if(!analysisAccess.allowed||analysisAccess.actor.institutionalUserId!==access.actor.institutionalUserId)return {success:false,code:'ACCESS_DENIED'};
+    const configuration=readProjectScinceRadiusConfiguration(access.project);
+    if(!configuration || radiusMeters!==configuration.individualBaseRadiusMeters)return {success:false,code:'INVALID_RADIUS'};
+    return {success:true,configuration};
+  }catch{return {success:false,code:'UNAVAILABLE'};}
+}
+
 function canonical(raw: unknown): CanonicalProjectGeography | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as { geometry?: { type?: unknown; coordinates?: unknown; point?: { lat?: unknown; lng?: unknown } } };
@@ -50,10 +68,10 @@ function canonical(raw: unknown): CanonicalProjectGeography | null {
 export async function prepareScinceContextIncorporation(projectId: string, reviewed: ScinceCanonicalSuccess): Promise<ScincePreparationResult> {
   try {
     const access = await authorizeInstitutionalProjectAccess({ projectId, action: "WRITE",
-      sessionToken: cookies().get("ceipol_session")?.value });
+      sessionToken: (await cookies()).get("ceipol_session")?.value });
     if (!access.allowed) return { success: false, code: "ACCESS_DENIED" };
     if(reviewed.compactSnapshot!==undefined) {
-      const analyze=await authorizeInstitutionalProjectAccess({projectId:access.projectId,action:'ANALYZE_SCINCE',sessionToken:cookies().get('ceipol_session')?.value});
+      const analyze=await authorizeInstitutionalProjectAccess({projectId:access.projectId,action:'ANALYZE_SCINCE',sessionToken:(await cookies()).get('ceipol_session')?.value});
       if(!analyze.allowed)return {success:false,code:'ACCESS_DENIED'};
       const s=reviewed.compactSnapshot,v=reviewed.reviewView;
       if(!isScinceCompactSnapshotV2(s) || reviewed.projectId!==access.projectId || s.projectBinding.projectId!==access.projectId || !v ||
@@ -66,7 +84,7 @@ export async function prepareScinceContextIncorporation(projectId: string, revie
         !fresh.reviewView || fresh.reviewView.reviewFingerprint!==v.reviewFingerprint)return {success:false,code:'REVIEW_CHANGED'};
       const currentRelease=await getCurrentScinceRelease(s.datasetIdentity.datasetId);
       const freshness=evaluateScinceSnapshotFreshness({snapshot:s,expectedProjectId:access.projectId,currentCanonicalGeography:canonical(access.project.canonicalGeography),currentNormalizationRelease:currentRelease});
-      if(freshness.territorialFreshness!=='CURRENT' || !scinceRadiusConfigurationMatches(s.analysisArea.configuration))return {success:false,code:'NOT_CURRENT'};
+      if(freshness.territorialFreshness!=='CURRENT' || !scinceRadiusConfigurationMatches(s.analysisArea.configuration,access.project))return {success:false,code:'NOT_CURRENT'};
       const verified=await materializeScinceContextWithPinnedRepository(s,'PPC',access);
       if(verified.materialization!=='PASS')return {success:false,code:'REVIEW_CHANGED'};
       const trusted=structuredClone(fresh.compactSnapshot),incorporatedAt=new Date().toISOString();
@@ -76,16 +94,17 @@ export async function prepareScinceContextIncorporation(projectId: string, revie
       if(!isScinceCompactSnapshotV2(trusted) || Buffer.byteLength(JSON.stringify(trusted),'utf8')>=800000)return {success:false,code:'UNAVAILABLE'};
       const incorporation:ScinceIncorporationDecision={decision:'INCORPORATED',incorporatedBy:{institutionalUserId:access.actor.institutionalUserId,username:access.actor.username},incorporatedAt};
       // Reacquire the WRITE grant immediately before the atomic geography/read/update boundary.
-      const write=await authorizeInstitutionalProjectAccess({projectId:access.projectId,action:'WRITE',sessionToken:cookies().get('ceipol_session')?.value});
+      const write=await authorizeInstitutionalProjectAccess({projectId:access.projectId,action:'WRITE',sessionToken:(await cookies()).get('ceipol_session')?.value});
       if(!write.allowed || write.actor.institutionalUserId!==access.actor.institutionalUserId)return {success:false,code:'ACCESS_DENIED'};
       const db=getInstitutionalAdminDb(),ref=db.collection('projects').doc(access.projectId);
       await db.runTransaction(async transaction=>{
         const document=await transaction.get(ref),data=document.data();
         if(!document.exists || !data || data.deleted!==undefined && data.deleted!==false || data.estado==='ARCHIVADO' || data.status==='ARCHIVADO')throw new Error('SCINCE_PROJECT_UNAVAILABLE');
         if(evaluateScinceSnapshotFreshness({snapshot:trusted,expectedProjectId:access.projectId,currentCanonicalGeography:canonical(data.canonicalGeography),currentNormalizationRelease:currentRelease}).territorialFreshness!=='CURRENT')throw new Error('SCINCE_REVIEW_CHANGED');
+        if(!scinceRadiusConfigurationMatches(trusted.analysisArea.configuration,data))throw new Error('SCINCE_REVIEW_CHANGED');
         const analysis=data.iaAnalysis;
         if(analysis!==undefined && analysis!==null && (typeof analysis!=='object' || Array.isArray(analysis)))throw new Error('SCINCE_ANALYSIS_INVALID');
-        transaction.update(ref,{iaAnalysis:{...(analysis??{}),scinceCanonicalSnapshot:trusted,scinceCanonicalIncorporation:incorporation}});
+        transaction.update(ref,{iaAnalysis:await encodeScinceAnalysisForStorage({...(analysis??{}),scinceCanonicalSnapshot:trusted,scinceCanonicalIncorporation:incorporation})});
       });
       return {success:true,snapshot:trusted,incorporation,persisted:true};
     }
@@ -111,17 +130,17 @@ export async function getScinceContextFreshness(projectId: string, snapshot: unk
   localCanonicalGeography?: CanonicalProjectGeography | null): Promise<ScinceFreshnessResponse> {
   try {
     const access = await authorizeInstitutionalProjectAccess({ projectId, action: "READ",
-      sessionToken: cookies().get("ceipol_session")?.value });
+      sessionToken: (await cookies()).get("ceipol_session")?.value });
     if (!access.allowed) return { success: false, code: "ACCESS_DENIED" };
     const compact=isScinceCompactSnapshotV2(snapshot)?snapshot:null;
     const datasetId=compact ? compact.datasetIdentity.datasetId : isValidScinceCanonicalSnapshot(snapshot) ? snapshot.dataset.datasetId : null;
     const release=datasetId ? await getCurrentScinceRelease(datasetId) : undefined;
     const freshness = evaluateScinceSnapshotFreshness({ snapshot, currentNormalizationRelease:release,
       expectedProjectId: access.projectId, currentCanonicalGeography: canonical(access.project.canonicalGeography) });
-    if(compact && freshness.territorialFreshness==='CURRENT' && !scinceRadiusConfigurationMatches(compact.analysisArea.configuration))
+    if(compact && freshness.territorialFreshness==='CURRENT' && !scinceRadiusConfigurationMatches(compact.analysisArea.configuration,access.project))
       return {success:true,freshness:{...freshness,territorialFreshness:'STALE',reason:'SCINCE_RADIUS_CONFIGURATION_CHANGED'}};
     if (freshness.territorialFreshness==='CURRENT' && (snapshot as any)?.multiunit?.scinceAnalysisArea &&
-      !scinceRadiusConfigurationMatches((snapshot as any).multiunit.scinceAnalysisArea.configuration))
+      !scinceRadiusConfigurationMatches((snapshot as any).multiunit.scinceAnalysisArea.configuration,access.project))
       return {success:true,freshness:{...freshness,territorialFreshness:'STALE',reason:'SCINCE_RADIUS_CONFIGURATION_CHANGED'}};
     // A pending local map edit can only lower freshness; it cannot override the persisted geography gate.
     if (freshness.territorialFreshness === "CURRENT" && localCanonicalGeography !== undefined) {
@@ -136,6 +155,19 @@ export async function getScinceContextFreshness(projectId: string, snapshot: unk
 
 /** Capability is advisory UI state; every query still reacquires the explicit server grant. */
 export async function getScinceQueryCapability(projectId: string): Promise<boolean> {
-  try { return (await authorizeInstitutionalProjectAccess({projectId,action:"ANALYZE_SCINCE",sessionToken:cookies().get("ceipol_session")?.value})).allowed; }
+  try { return (await authorizeInstitutionalProjectAccess({projectId,action:"ANALYZE_SCINCE",sessionToken:(await cookies()).get("ceipol_session")?.value})).allowed; }
   catch { return false; }
+}
+
+/** Only case identity and a short revision token cross the action boundary. */
+export async function getPersistedScinceContextFreshness(projectId:string,expectedFingerprint:string|null,localCanonicalGeography?:CanonicalProjectGeography|null):Promise<ScinceFreshnessResponse>{
+ try {if(expectedFingerprint!==null&&(typeof expectedFingerprint!=='string'||expectedFingerprint.length>128))return {success:false,code:'UNAVAILABLE'};
+ const access=await authorizeInstitutionalProjectAccess({projectId,action:'READ',sessionToken:(await cookies()).get('ceipol_session')?.value});
+ if(!access.allowed)return {success:false,code:'ACCESS_DENIED'};
+ const stored=(await getInstitutionalAdminDb().collection('projects').doc(access.projectId).get()).data();
+ if(!stored||stored.deleted||stored.lifecycleDeletionPending||stored.estado==='ARCHIVADO'||stored.status==='ARCHIVADO')return {success:false,code:'UNAVAILABLE'};
+ const analysis=await decodeScinceAnalysisFromStorage(stored.iaAnalysis),snapshot=analysis?.scinceCanonicalSnapshot;
+ if(expectedFingerprint!==null&&snapshot?.audit?.contentFingerprint!==expectedFingerprint)return {success:false,code:'UNAVAILABLE'};
+ return getScinceContextFreshness(access.projectId,snapshot,localCanonicalGeography);
+ }catch{return {success:false,code:'UNAVAILABLE'};}
 }

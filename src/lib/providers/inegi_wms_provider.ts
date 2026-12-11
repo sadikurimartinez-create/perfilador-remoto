@@ -241,11 +241,12 @@ export class InegiWmsProvider implements IProvider {
           layer
         };
       } else if (action === "get_feature_info") {
-        data = {
-          infoUrl: this.getFeatureInfoUrl(layer, lat, lng),
-          layer,
-          info: `Simulated info for coordinate ${lat}, ${lng} on WMS Layer ${layer}. Zero anomalies detected.`
-        };
+        const infoUrl=this.getFeatureInfoUrl(layer,lat,lng);
+        const response=await fetch(infoUrl,{signal:AbortSignal.timeout(8000)});
+        if(!response.ok)throw Error(`INEGI_WMS_HTTP_${response.status}`);
+        const info=await response.text();
+        if(/ServiceException|ExceptionReport/i.test(info))throw Error('INEGI_WMS_FEATURE_INFO_UNAVAILABLE');
+        data={infoUrl,layer,info};
       } else {
         throw new Error(`Acción desconocida '${action}' para INEGI WMS.`);
       }
@@ -261,7 +262,9 @@ export class InegiWmsProvider implements IProvider {
         location: { lat, lng },
         confidence: 100,
         payload: data,
-        latency
+        latency,
+        metadata:action==='get_map'?{isConnectivityOnly:true,operationalMode:'CONNECTIVITY_ONLY',recordsCount:0}:
+          {acquisitionStatus:'ACQUIRED',...(action==='get_capabilities'?{recordsCount:data.layers.length}:{})}
       };
     } catch (err: any) {
       InegiWmsProvider.telemetry.errorsCount++;
@@ -290,16 +293,15 @@ export class InegiWmsProvider implements IProvider {
         };
       }
       
-      // Intentar GetCapabilities rápido en el marco geoestadístico
-      const url = `${INEGI_WMS_ENDPOINTS.marco_geoestadistico}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+      const capabilities=await this.getCapabilitiesCached();
       
       return {
-        isHealthy: res !== null && res.ok,
+        isHealthy: capabilities.layers.length>0,
         latencyMs: Date.now() - start,
-        details: res && res.ok ? "Servicio WMS INEGI responsivo." : "WMS inalcanzable. Usando catálogo en caché.",
+        details: "Capas verificadas en el servicio WMS INEGI.",
         timestamp: new Date().toISOString(),
-        availability: res && res.ok ? 100 : 50
+        availability: capabilities.layers.length>0?100:0,
+        recordsCount:capabilities.layers.length
       };
     } catch (e: any) {
       return {
@@ -321,10 +323,12 @@ export class InegiWmsProvider implements IProvider {
       return { layers: InegiWmsProvider.catalog, isCached: true };
     }
 
-    // Si expiró el caché o es primera vez, lanzar descubrimiento asíncrono
-    void this.discoverLayersAsync();
+    // A cold or expired cache must be verified before reporting acquired layers.
+    await this.discoverLayersAsync();
+    if(InegiWmsProvider.lastFetchTime===0 || Date.now()-InegiWmsProvider.lastFetchTime>=InegiWmsProvider.cacheTtlMs)
+      throw Error('INEGI_WMS_CAPABILITIES_UNAVAILABLE');
     
-    // Devolvemos el catálogo disponible actualmente de forma inmediata
+    // Static URL references do not count as discovered capabilities.
     return { layers: InegiWmsProvider.catalog, isCached: false };
   }
 
@@ -348,7 +352,7 @@ export class InegiWmsProvider implements IProvider {
       }
 
       if (activeLayers.length > 0) {
-        InegiWmsProvider.catalog = this.mergeCatalogs(activeLayers);
+        InegiWmsProvider.catalog = activeLayers;
         InegiWmsProvider.lastFetchTime = Date.now();
       }
     } catch (err) {

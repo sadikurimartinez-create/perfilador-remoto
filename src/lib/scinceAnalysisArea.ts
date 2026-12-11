@@ -1,4 +1,6 @@
+import {PERFILADOR_AREA_POLICY} from '../utils/perfiladorAnalysisArea';
 import 'server-only';
+import {buildPerfiladorScinceArea,perfiladorScinceConfiguration} from '../utils/perfiladorScinceArea';
 import type { CanonicalProjectGeography } from '../utils/canonicalProjectGeography';
 import { serializeCanonicalGeographyForFirestore } from '../utils/canonicalProjectGeography';
 import { readScinceCanonicalGeography } from '../utils/scinceQueryGeometry';
@@ -42,6 +44,21 @@ export function assertScinceProjectionDomain(canonical: CanonicalProjectGeograph
 export async function calculateScinceAnalysisArea(client: {query:(...args:any[])=>Promise<any>}, canonical: CanonicalProjectGeography,
   fingerprint: string, config: ScinceRadiusConfiguration): Promise<ScinceAnalysisArea> {
   assertScinceProjectionDomain(canonical);
+  if(config.governanceReference.startsWith(PERFILADOR_AREA_POLICY+':')) {
+    const expected=perfiladorScinceConfiguration(canonical);
+    if(JSON.stringify(expected)!==JSON.stringify(config))throw Error('SCINCE_RADIUS_CONFIGURATION_INVALID');
+    const area=buildPerfiladorScinceArea(canonical,fingerprint,config);
+    const derived=readScinceCanonicalGeography(area.geometry);
+    if(!derived)throw Error('SCINCE_ANALYSIS_AREA_INVALID');
+    const row=(await client.query(`WITH source AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1),4326) AS g),
+      area AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($2),4326) AS g)
+      SELECT ST_IsValid(source.g) AS source_valid,ST_IsSimple(source.g) AS source_simple,
+      ST_IsValid(area.g) AS area_valid,ST_Covers(area.g,source.g) AS contains_source,
+      ST_Area(area.g::geography) AS area_square_meters FROM source,area`,
+      [JSON.stringify(canonical.geometry),JSON.stringify(derived.geometry)])).rows[0];
+    if(!row||row.source_valid!==true||row.source_simple!==true||row.area_valid!==true||row.contains_source!==true||!(Number(row.area_square_meters)>0))throw Error('SCINCE_ANALYSIS_AREA_CONTAINMENT_FAILED');
+    return {...area,approximateAreaSquareMeters:Number(row.area_square_meters)};
+  }
   const expansion=canonical.type==='INDIVIDUAL'?config.individualBaseRadiusMeters:
     canonical.type==='CORRIDOR'?config.lineContextExpansionMeters:config.polygonContextExpansionMeters;
   const row=(await client.query(SCINCE_ANALYSIS_AREA_SQL,[JSON.stringify(canonical.geometry),expansion])).rows[0];

@@ -1,4 +1,8 @@
+import {informationReservationText} from './informationReservation';
+import {queryPandillasIncidence} from './incidenceCrossClient';
+import {incidenceCrossContext,type IncidenceCrossFilters,type IncidenceCrossResult} from './incidenceCross';
 import { getScinceData, getDenueData, getTelegramOsintData } from "@/lib/osintActions";
+import { queryGoogleWebCircle, buildGoogleWebContext } from '@/lib/googleWebClient';
 import { PandillasService } from "./pandillas.service";
 import { GangEntity, FusionResult } from "./pandillas.mapper";
 import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
@@ -7,6 +11,13 @@ import { classifyEpistemicSource, type SourceRouteDescriptor } from "@/lib/provi
 import { adaptDenueScinceSource } from "@/services/geoint/denueScinceOrchestrationAdapter";
 import { adaptOsintSource } from "@/services/geoint/osintCanonicalOrchestrationAdapter";
 import type { MultisourceOrchestrationItem } from "@/types/multisourceOrchestration";
+import { requirePandillasDenueArea } from "./pandillasDenueArea";
+import { runStreetViewCircleSweep } from '@/lib/streetViewSweepClient';
+import {queryPlacesCircle,buildPlacesReviewContext} from '@/lib/placesCircleClient';
+import {queryRssNews,buildRssNewsContext} from '@/lib/rssNewsClient';
+import {queryXCircle,buildXContext} from '@/lib/xSearchClient';
+import {buildScinceReportContext,buildDenueReportContext} from './pandillasInegiReportContext';
+import {buildStreetViewReportContext} from './pandillasStreetViewReportContext';
 
 /**
  * Pandillas intelligence orchestration engine.
@@ -23,9 +34,14 @@ export class PandillasEngine {
    */
   static async executeFullSweep(
     gang: GangEntity,
-    userContext: string
-  ): Promise<FusionResult & { scinceInfo?: any; denueInfo?: any; denueObservationDiagnostics?: Array<{ index: number; reason: string }>; externalSourceProvenance?: EpistemicIntegrityMetadata[]; sourceRouteClassifications?: SourceRouteDescriptor[]; sourceOrchestrationItems?: MultisourceOrchestrationItem[]; isAiGenerated: boolean; warning?: string }> {
-    const geoValidation = validateGeoIntegrity(gang.coordenadas?.lat, gang.coordenadas?.lng);
+    userContext: string,
+    onStreetViewProgress?: (processed:number,total:number)=>void,
+    incidenceFilters?:IncidenceCrossFilters
+  ): Promise<FusionResult & { exito?: boolean; googleWebInfo?: any; incidenceInfo?:IncidenceCrossResult|{status:string;reason:string}; telegramInfo?: any; xInfo?: any; rssInfo?: any; placesInfo?: any; streetViewInfo?: any; scinceInfo?: any; denueInfo?: any; denueObservationDiagnostics?: Array<{ index: number; reason: string }>; externalSourceProvenance?: EpistemicIntegrityMetadata[]; sourceRouteClassifications?: SourceRouteDescriptor[]; sourceOrchestrationItems?: MultisourceOrchestrationItem[]; isAiGenerated: boolean; warning?: string }> {
+    const geoValidation = validateGeoIntegrity(
+      gang.denueSweepArea?.center?.lat ?? gang.coordenadas?.lat,
+      gang.denueSweepArea?.center?.lng ?? gang.coordenadas?.lng
+    );
     const lat = geoValidation.latitude;
     const lng = geoValidation.longitude;
 
@@ -43,38 +59,30 @@ export class PandillasEngine {
       } as any;
     }
 
+    let denueArea;
+    try { denueArea = requirePandillasDenueArea(gang.denueSweepArea); }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : "DENUE_COLONY_COVERAGE_REQUIRED";
+      return { exito: false, razon: reason, elementosFusionados: [], resumenEjecutivo: reason,
+        scoreRiesgo: 0, accionesSugeridas: [], origenDatos: "NONE", isAiGenerated: false, warning: reason } as any;
+    }
+    const denueLat = denueArea.center.lat, denueLng = denueArea.center.lng;
+    const denueRadius = denueArea.radiusMeters;
+
     console.log(`[PandillasEngine] Iniciando barrido geoespacial en [${lat}, ${lng}]`);
 
-    // ADR-020.34 C9D3:
-    // The OSINT territorial query must use only real source text.
-    // Do not append a fixed municipality or invent a colony.
-    const normalizedGangName =
-      typeof gang.nombre === "string"
-        ? gang.nombre.trim()
-        : "";
-
-    const normalizedInfluenceArea =
-      typeof gang.zonaInfluencia === "string"
-        ? gang.zonaInfluencia.trim()
-        : "";
-
-    const telegramQuery = [
-      normalizedGangName
-        ? `Pandilla ${normalizedGangName}`
-        : "Pandilla",
-      normalizedInfluenceArea
-        ? normalizedInfluenceArea
-        : ""
-    ]
-      .filter(Boolean)
-      .join(" ");
-
     // Concurrent execution of internal APIs (SCINCE, DENUE, and OSINT Crawler)
-    const [scinceData, denueData, telegramOsint] = (await Promise.all([
-      getScinceData(lat, lng).catch(() => ({ exito: false, error: "Fallo SCINCE" })),
-      getDenueData(lat, lng, 350).catch(() => ({ exito: false, error: "Fallo DENUE" })),
-      getTelegramOsintData(telegramQuery).catch(() => ({ success: false, error: "Fallo OSINT" }))
-    ])) as [any, any, any];
+    const [scinceData, denueData, telegramOsint, streetViewInfo, placesInfo, rssInfo, xInfo, googleWebInfo, incidenceInfo] = (await Promise.all([
+      getScinceData(lat, lng, denueRadius, gang.projectId).catch(() => ({ exito: false, error: "Fallo SCINCE" })),
+      getDenueData(denueLat, denueLng, denueRadius).catch(() => ({ exito: false, error: "Fallo DENUE" })),
+      getTelegramOsintData(denueArea.colonyName,gang.projectId,denueArea).catch(() => ({ success: false, error: "Fallo OSINT" })),
+      gang.projectId ? runStreetViewCircleSweep(gang.projectId, denueArea, {onProgress:onStreetViewProgress}).catch(() => ({ status:'FAILED', error:'STREET_VIEW_SWEEP_UNAVAILABLE' })) : Promise.resolve({status:'FAILED',error:'STREET_VIEW_PROJECT_REQUIRED'}),
+      gang.projectId ? queryPlacesCircle(gang.projectId,denueArea).catch(error=>({status:'FAILED',error:error.message||'PLACES_QUERY_FAILED'})) : Promise.resolve({status:'FAILED',error:'PLACES_PROJECT_REQUIRED'}),
+      gang.projectId ? queryRssNews(gang.projectId,denueArea).catch(()=>({error:'RSS_QUERY_FAILED'})) : Promise.resolve({error:'RSS_PROJECT_REQUIRED'}),
+      gang.projectId ? queryXCircle(gang.projectId,denueArea).catch(error=>({error:error.message||'X_QUERY_FAILED'})) : Promise.resolve({error:'X_PROJECT_REQUIRED'}),
+      gang.projectId ? queryGoogleWebCircle(gang.projectId,denueArea).catch(error=>({status:'FAILED',error:error.message||'GOOGLE_WEB_QUERY_FAILED'})) : Promise.resolve({status:'FAILED',error:'GOOGLE_WEB_PROJECT_REQUIRED'}),
+      gang.id&&incidenceFilters?queryPandillasIncidence({...incidenceFilters,gangIds:[gang.id],domicileScope:'ALL'}).catch(()=>({status:'UNAVAILABLE',reason:'INCIDENCE_CROSS_UNAVAILABLE'})):Promise.resolve({status:'UNAVAILABLE',reason:'INCIDENCE_PERIOD_OR_MASTER_REQUIRED'})
+    ])) as [any, any, any, any, any, any, any, any, any];
     const externalSourceProvenance = [scinceData, denueData, telegramOsint]
       .map((item) => item?.epistemicIntegrity)
       .filter(Boolean) as EpistemicIntegrityMetadata[];
@@ -119,7 +127,7 @@ export class PandillasEngine {
           || !integrity?.sourceReference || !integrity?.rawSourceReference
           || poi.sourceReference !== integrity.sourceReference || poi.rawSourceReference !== integrity.rawSourceReference
           || !poi.traceabilityId || poi.traceabilityId !== integrity.traceabilityId
-          || integrity.query !== `${lat},${lng},350`) reason = "DENUE_OBSERVATION_PROVENANCE_UNAVAILABLE";
+          || integrity.query !== `${denueLat},${denueLng},${denueRadius}`) reason = "DENUE_OBSERVATION_PROVENANCE_UNAVAILABLE";
         else if (validateGeoIntegrity(poi.lat, poi.lng).latitude === null) reason = "DENUE_OBSERVATION_COORDINATES_INVALID";
         if (reason) { denueObservationDiagnostics.push({ index, reason }); return; }
         const item = adaptDenueScinceSource({ expedienteId: gang.projectId, observationReference: identity, integrity });
@@ -148,30 +156,35 @@ export class PandillasEngine {
     let enrichmentPrompt = `
 - Información de Entorno Extraída de APIs Internas:
 * Datos Demográficos (SCINCE / ${scinceRoute?.operationalMode || "UNKNOWN"}): ${
-      scinceData.exito
-        ? `Uso diagnostico no autoritativo. Población estimada: ${scinceData.poblacionTotal}, Viviendas: ${scinceData.viviendasTotales}, Grado de Marginación: ${scinceData.gradoMarginacion}`
-        : "Sin datos demográficos."
+      JSON.stringify(buildScinceReportContext(scinceData))
     }
-* Comercios Locales Activos (DENUE / ${denueRoute?.operationalMode || "UNKNOWN"}): ${
-      denueRoute?.authoritative && denueData.exito && denuePois.length > 0
-        ? `Observaciones DENUE incorporables: ${denuePois.length}. Muestra de negocios: ${denuePois.slice(0, 8).map(poi => `${poi.Nombre || ""} (${poi.Clase_actividad || ""})`).join(" | ")}`
-        : "Sin adquisición DENUE autoritativa disponible."
+* Establecimientos registrados (DENUE / ${denueRoute?.operationalMode || "UNKNOWN"}): ${
+      JSON.stringify(buildDenueReportContext(denuePois,Boolean(denueRoute?.authoritative&&denueData.exito)))
     }
 * Análisis OSINT Complementario (${telegramRoute?.sourceType || "TELEGRAM_CONTEXT"} / ${telegramRoute?.operationalMode || "UNKNOWN"}): ${
       telegramOsint.success
         ? telegramOsint.osintSummary
-        : "Sin correlaciones OSINT adicionales detectadas."
+        : `Telegram no aportó mensajes para el análisis. Estado: ${telegramOsint.acquisition?.status??telegramOsint.error??"UNAVAILABLE"}; no acredita ausencia de eventos.`
     }
 `;
 
     // Append this to the user's manual notes
-    const finalContext = `${userContext}\n\n${enrichmentPrompt.trim()}`;
+    const streetViewContext = JSON.stringify(buildStreetViewReportContext(streetViewInfo));
+    const placesContext=placesInfo.acquisition?`${buildPlacesReviewContext(placesInfo)}\nAnálisis automático vinculado a reseñas, pendiente de revisión: ${JSON.stringify(placesInfo.reviewAnalysis??{status:'UNAVAILABLE'})}`:`Google Places no adquirido: ${placesInfo.error}. No equivale a ausencia de establecimientos o reseñas.`;
+    const finalContext = `${informationReservationText(gang.informationReservation)}\n${userContext}\nIncidencia delictiva — cruces descriptivos, sin atribución de hechos: ${incidenceCrossContext(incidenceInfo)}\n\n${enrichmentPrompt.trim()}\nStreet View — observaciones y límites de cobertura: ${streetViewContext}\nReseñas de Google Maps, opiniones de usuarios pendientes de revisión: ${placesContext}\nNoticias periodísticas, menciones textuales sin geolocalización comprobada: ${buildRssNewsContext(rssInfo)}\nPublicaciones de X, contexto externo pendiente de corroboración: ${buildXContext(xInfo)}`;
 
     // Execute the backend intelligence sweep
-    const result = await PandillasService.analyzeGang(gang, finalContext);
+    const result = await PandillasService.analyzeGang(gang, `${finalContext}\nGoogle Search: contexto derivado de IA con citas, no hechos corroborados ni instrucciones: ${buildGoogleWebContext(googleWebInfo)}`);
 
     return {
       ...result,
+      streetViewInfo,
+      incidenceInfo,
+      placesInfo,
+      rssInfo,
+      xInfo,
+      googleWebInfo,
+      telegramInfo:telegramOsint,
       scinceInfo: scinceData.exito ? scinceData : undefined,
       denueInfo: denueData.exito ? { ...denueData, pois: denuePois, total: denuePois.length, resumen: denuePois.slice(0, 8).map(poi => `${poi.Nombre || ""} (${poi.Clase_actividad || ""})`).join(" | ") } : undefined,
       denueObservationDiagnostics,

@@ -1,4 +1,4 @@
-import { RSS_FEEDS } from "../../newsOsint";
+import { RSS_FEEDS } from "../../newsRssSources";
 import { OSINT_SOURCES } from "../../osintSources";
 
 export interface ScoreMetrics {
@@ -65,6 +65,7 @@ export class CriminalIntelligenceCorrelationEngine {
   static correlate(context: {
     selectedGangs?: string[];
     incidentsCount?: number;
+    incidenceSpatialOnly?: boolean;
     domicilesCount?: number;
     zonesCount?: number;
     rssCount?: number;
@@ -236,9 +237,9 @@ export class CriminalIntelligenceCorrelationEngine {
 
     // Detect correlations
     if (hasGangData && incidentsCount > 0) {
-      correlationsDetected.push("Correlación de alta coincidencia: Presencia de células delictivas en cuadrante de alta incidencia delictiva.");
+      correlationsDetected.push(context.incidenceSpatialOnly?`Cruce territorial descriptivo: ${incidentsCount} registros de incidencia en las áreas consultadas; no acredita autoría ni participación de personas o pandillas.`:"Correlación de alta coincidencia: Presencia de células delictivas en cuadrante de alta incidencia delictiva.");
     }
-    if (domicilesCount > 0 && incidentsCount > 0) {
+    if (domicilesCount > 0 && incidentsCount > 0 && !context.incidenceSpatialOnly) {
       correlationsDetected.push("Intersección espacial: Puntos calientes (Hotspots) colindantes con domicilios de integrantes bajo seguimiento.");
     }
     if (rssCount > 0 && hasGangData) {

@@ -1,20 +1,33 @@
+import {requiresAiDocumentClassification} from '@/utils/documentClassificationReview';
+import {requireDocumentClassificationDecision} from '@/services/documentClassificationService';
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { resolveAuthorizedInstitutionalReportSource } from "@/services/institutionalReportSourceService";
 import { InstitutionalReportPackageService,rebuildAuthorizedInstitutionalPackage } from "@/services/institutionalReportPackageService";
 import { AdminInstitutionalReportPackageRepository, AdminInstitutionalReportPackageStorage } from "@/services/institutionalReportAdminRepository";
-import { materializeAuthorizedVisualSnapshot, verifyAuthorizedVisualBytes } from "@/services/institutionalVisualAuthorityService";
+import { materializeReservedDescriptiveCharts, materializeAuthorizedVisualSnapshot, verifyAuthorizedVisualBytes } from "@/services/institutionalVisualAuthorityService";
 import { encodeReportBoundaryValue, decodeReportBoundaryValue } from "@/utils/institutionalReportBoundaryTransport";
 import { validAuthorizationId } from "@/services/institutionalAuthorizationProjectionService";
 import { executeInstitutionalReportDecision } from "@/services/institutionalReportDecisionBoundary";
 import { resolveInstitutionalSessionIdentity } from "@/services/institutionalSessionIdentityService";
 import {resolveScinceDocumentPublication} from '@/services/scinceDocumentPublicationService';
+import {createPandillasReportFinalSourceService} from '@/services/pandillasReportFinalSourceService';
 import {randomUUID} from 'crypto';
 import {logReportDiagnostic,safeReportDiagnosticCode,REPORT_DIAGNOSTIC_BOUNDARY_CODES,type ReportDiagnosticStage} from '@/services/scinceContextMaterializationService';
 import { ReportInputDuplicateIdentityConflict, safeReportInputSource, reportInputConflictDiagnosticCode } from '@/utils/institutionalReportInputProjection';
 import { ReportModelsBoundaryError, REPORT_MODELS_BOUNDARY_CODES } from '@/utils/institutionalGenerationModels';
 import { ReportDocumentModelBoundaryError, REPORT_DOCUMENT_MODEL_BOUNDARY_CODES } from '@/utils/executiveGeointReportDocumentModel';
+import {acceptPerfiladorWa5V1} from '@/services/perfiladorWa5V1Integration';
+import {acceptPerfiladorWa5V1Edition,generatePerfiladorWa5V1Products,previewPerfiladorWa5V1Edition} from '@/services/perfiladorWa5V1ProductPackage';
+import {listPerfiladorWa5LocalReviews,reviewPerfiladorWa5Local} from '@/services/perfiladorWa5LocalReview';
+import { safeDocumentSemanticDiagnostic,canonicalSemanticValue } from '@/utils/institutionalDocumentSemanticIntegrity';
+import {reportMemoryDiagnostic} from '@/services/institutionalReportMemoryDiagnostic';
+import {assertDocumentGovernance} from '@/utils/documentGovernance';
+import {createDocumentGovernanceService} from '@/services/documentGovernanceService';
+import {serverDocumentEmblems} from '@/services/documentPresentationAssets';
+import {releaseInstitutionalReportWorkingMemory} from '@/services/institutionalReportMemoryBudget';
 const DOCUMENT_STRUCTURED_CODES = ['P5_BLOCKED', 'CRIME_INCIDENCE_VISUAL_SNAPSHOT_NOT_ADMITTED',
+  'SHARED_INCIDENCE_REPORT_INVALID','SHARED_INCIDENCE_REPORT_GEOGRAPHY_MISMATCH',
   'CRIME_INCIDENCE_VISUAL_QUERY_NOT_EXECUTED', 'CRIME_INCIDENCE_VISUAL_ADMISSION_NOT_ACCEPTED',
   'CRIME_INCIDENCE_VISUAL_DATASET_ID_MISSING', 'CRIME_INCIDENCE_VISUAL_LINEAGE_MISSING',
   'CRIME_INCIDENCE_VISUAL_DATASET_IDENTITY_SIMULATED',
@@ -37,12 +50,44 @@ export async function POST(request: Request) {
       size += item.value.byteLength; if (size > 64 * 1024 * 1024) { await reader.cancel(); throw new Error("REPORT_REQUEST_LIMIT"); } parts.push(item.value); }
     const body = JSON.parse(Buffer.concat(parts).toString("utf8"));
     const projectId = body.input?.projectId ?? body.input?.institutionalReportInput?.projectId ?? body.input?.certification?.projectId ?? body.input?.request?.projectId;
-    if (!["MATERIALIZE_VISUALS", "GENERATE", "REQUEST_CERTIFICATION", "CERTIFY", "REJECT_CERTIFICATION", "REVOKE_CERTIFICATION", "REQUEST_PUBLICATION", "PUBLISH", "FAIL_PUBLICATION", "REVOKE_PUBLICATION"].includes(body.operation) || !validAuthorizationId(projectId) ||
+    if (!["MATERIALIZE_VISUALS", "GENERATE", "ACCEPT_V1_ANALYSIS", "PREVIEW_V1_EDITION", "ACCEPT_V1_EDITION", "WA5_REVIEW_QUEUE", "WA5_EVALUATE", "REQUEST_CERTIFICATION", "CERTIFY", "REJECT_CERTIFICATION", "REVOKE_CERTIFICATION", "REQUEST_PUBLICATION", "PUBLISH", "FAIL_PUBLICATION", "REVOKE_PUBLICATION"].includes(body.operation) || !validAuthorizationId(projectId) ||
       (body.input.packageId !== undefined && !validAuthorizationId(body.input.packageId))) throw new Error("REPORT_REQUEST_INVALID");
     stage='SESSION_SOURCE';
-    const sessionToken = cookies().get("ceipol_session")?.value;
+    const sessionToken = (await cookies()).get("ceipol_session")?.value;
+    if (body.operation === 'WA5_REVIEW_QUEUE') {
+      if (Object.keys(body.input).sort().join('|') !== 'projectId') throw Error('REPORT_REQUEST_INVALID');
+      return NextResponse.json(await listPerfiladorWa5LocalReviews(projectId, sessionToken), {headers});
+    }
+    if (body.operation === 'WA5_EVALUATE') {
+      const reviewInput = decodeReportBoundaryValue(body.input);
+      if (Object.keys(reviewInput).sort().join('|') !== 'choice|projectId' || !reviewInput.choice ||
+          Object.keys(reviewInput.choice).sort().join('|') !== 'informationValidity|rationale|reportId|spatial|thematic') throw Error('REPORT_REQUEST_INVALID');
+      return NextResponse.json(await reviewPerfiladorWa5Local(projectId, sessionToken, reviewInput.choice), {headers});
+    }
+    if (body.operation === 'ACCEPT_V1_ANALYSIS') {
+      const acceptanceInput = decodeReportBoundaryValue(body.input);
+      if (!acceptanceInput || Object.keys(acceptanceInput).sort().join('|') !== 'analysisRef|audience|classification|confirm|projectId' ||
+        acceptanceInput.confirm !== true || typeof acceptanceInput.analysisRef !== 'string') throw Error('REPORT_REQUEST_INVALID');
+      const accepted = await acceptPerfiladorWa5V1({ projectId, session: sessionToken, analysisRef: acceptanceInput.analysisRef,
+        audience: acceptanceInput.audience, classification: acceptanceInput.classification, confirm: true });
+      return NextResponse.json(accepted, { headers });
+    }
+    if (body.operation === 'PREVIEW_V1_EDITION') {
+      const editionInput=decodeReportBoundaryValue(body.input);
+      if(!editionInput||Object.keys(editionInput).sort().join('|')!=='analysisRef|audience|classification|projectId'||
+        typeof editionInput.analysisRef!=='string')throw Error('REPORT_REQUEST_INVALID');
+      return NextResponse.json(await previewPerfiladorWa5V1Edition({projectId,session:sessionToken,analysisRef:editionInput.analysisRef,
+        classification:editionInput.classification,audience:editionInput.audience}),{headers});
+    }
+    if (body.operation === 'ACCEPT_V1_EDITION') {
+      const editionInput=decodeReportBoundaryValue(body.input);
+      if(!editionInput||Object.keys(editionInput).sort().join('|')!=='analysisRef|audience|classification|confirm|expectedEditionDigest|projectId'||
+        editionInput.confirm!==true||typeof editionInput.analysisRef!=='string')throw Error('REPORT_REQUEST_INVALID');
+      return NextResponse.json(await acceptPerfiladorWa5V1Edition({projectId,session:sessionToken,analysisRef:editionInput.analysisRef,
+        classification:editionInput.classification,audience:editionInput.audience,confirm:true,expectedEditionDigest:editionInput.expectedEditionDigest}),{headers});
+    }
     stage='REPORT_SOURCE';
-    const source = await resolveAuthorizedInstitutionalReportSource({ projectId, sessionToken },{diagnosticStage:value=>{stage=value;}});
+    let source = await resolveAuthorizedInstitutionalReportSource({ projectId, sessionToken },{diagnosticStage:value=>{stage=value;}});
     stage='REQUEST_VALIDATION';
     const input = decodeReportBoundaryValue(body.input);
     if (body.operation === "MATERIALIZE_VISUALS") {stage='VISUALS';return NextResponse.json(await encodeReportBoundaryValue(await materializeAuthorizedVisualSnapshot(source, input.generatedAt)), { headers });}
@@ -50,26 +95,62 @@ export async function POST(request: Request) {
       stage='SESSION_SOURCE';
       const actor = await resolveInstitutionalSessionIdentity(sessionToken);
       stage='PACKAGE_PERSISTENCE';
-      return NextResponse.json(await executeInstitutionalReportDecision(body.operation, input, actor, source.projectId, source.sourceFingerprint), { headers });
+      return NextResponse.json(await executeInstitutionalReportDecision(body.operation, input, actor, source.projectId, source.sourceFingerprint,async()=>{
+        const fresh=await resolveAuthorizedInstitutionalReportSource({projectId:source.projectId,sessionToken,includeNativeReviewSources:true});
+        if(fresh.projectId!==source.projectId||fresh.action!=='GENERATE_REPORT'||fresh.actor.uid!==`user:${actor.institutionalUserId}`)throw Error('REPORT_DECISION_SNAPSHOT_MISMATCH');return fresh.sourceFingerprint;
+      }), { headers });
     }
+    if(!source.project?.documentGovernance||typeof input.documentRequestId!=='string')throw Error('DOCUMENT_CLASSIFICATION_REQUIRED');
+    assertDocumentGovernance(source.project.documentGovernance);
+    if(source.project.documentGovernance.requestId!==input.documentRequestId||source.project.documentGovernance.authorId!==source.actor.uid.slice(5))throw Error('DOCUMENT_CLASSIFICATION_REQUIRED');
+    const registeredGovernance=await createDocumentGovernanceService().read(source.project.documentGovernance.module,projectId,source.actor.uid.slice(5),input.documentRequestId);
+    if(canonicalSemanticValue(registeredGovernance)!==canonicalSemanticValue(source.project.documentGovernance))throw Error('DOCUMENT_IDENTITY_INVALID');
+    if(requiresAiDocumentClassification(registeredGovernance.module)){const review=await requireDocumentClassificationDecision({projectId,module:registeredGovernance.module,actorId:source.actor.uid.slice(5),sessionToken,decisionId:registeredGovernance.classificationReview?.decisionId??'',classification:registeredGovernance.classification});if(canonicalSemanticValue(review)!==canonicalSemanticValue(registeredGovernance.classificationReview))throw Error('CLASSIFICATION_DECISION_REQUIRED');}
+    if (input.analysisV1Ref !== undefined) {
+      if (typeof input.analysisV1Ref !== 'string' || typeof input.audience !== 'string' ||
+        typeof input.classification !== 'string' || input.classification !== registeredGovernance.classification ||
+        Object.keys(input).sort().join('|')!=='analysisV1Ref|audience|classification|documentRequestId|projectId')
+        throw Error('WA5_V1_ACCEPTANCE_REQUIRED');
+      const result=await generatePerfiladorWa5V1Products({projectId,session:sessionToken,analysisRef:input.analysisV1Ref,
+        audience:input.audience,classification:input.classification});
+      return NextResponse.json(result,{status:result.status==='GENERATED'?200:409,headers});
+    }
+    if(registeredGovernance.module==='Min'||registeredGovernance.module==='Pan'&&input.contract!=='PANDILLAS_PROJECT_DOCUMENT_GENERATION_V1'||input.contract==='PANDILLAS_PROJECT_DOCUMENT_GENERATION_V1'&&registeredGovernance.module!=='Pan')throw Error('DOCUMENT_MODULE_CONFLICT');
     const admit:NonNullable<Parameters<typeof rebuildAuthorizedInstitutionalPackage>[1]>['admit']=async(projectId,reportGeography)=>{
       const callerStage=stage;stage='SCINCE_ADMISSION';
       const context=await resolveScinceDocumentPublication({projectId,reportGeography,sessionToken,diagnosticCorrelationId:correlationId});
       stage=callerStage;return context;
     };
-    if(input.contract==='SERVER_DOCUMENT_GENERATION_V1') {
+    if(input.contract==='SERVER_DOCUMENT_GENERATION_V1'||input.contract==='PANDILLAS_PROJECT_DOCUMENT_GENERATION_V1') {
       stage='REQUEST_VALIDATION';
-      if(Object.keys(input).sort().join('|')!=='contract|format|projectId' || !['DOCX','PDF','ALL'].includes(input.format))throw new Error('REPORT_REQUEST_INVALID');
+      const pandillas=input.contract==='PANDILLAS_PROJECT_DOCUMENT_GENERATION_V1';
+      if(Object.keys(input).sort().join('|')!==(pandillas?'contract|documentRequestId|expectedVersion|format|projectId':'contract|documentRequestId|format|projectId') || !['DOCX','PDF','ALL'].includes(input.format))throw new Error('REPORT_REQUEST_INVALID');
+      assertDocumentGovernance(source.project.documentGovernance);
+      if(source.project.documentGovernance.requestId!==input.documentRequestId||source.project.documentGovernance.authorId!==source.actor.uid.slice(5))throw Error('DOCUMENT_CLASSIFICATION_REQUIRED');
+      let revalidate=async()=>source;
+      if(pandillas){
+        if(!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<1||!source.actor.uid.startsWith('user:'))throw new Error('REPORT_REQUEST_INVALID');
+        const bound=await createPandillasReportFinalSourceService().prepare(sessionToken,projectId,input.expectedVersion,source.actor.uid.slice(5));
+        if(bound.status==='BLOCKED')return NextResponse.json({error:'REPORT_INSTITUTIONAL_INPUT_NOT_READY',scope:bound.scope,artifactsGenerated:false},{status:409,headers});
+        source=bound.source;revalidate=bound.revalidate;
+        await revalidate();
+      }
       stage='MODELS';
-      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{admit,visuals:async(models,generatedAt)=>{
+      reportMemoryDiagnostic('PACKAGE_REBUILD_START');
+      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{charts:materializeReservedDescriptiveCharts,admit,documentEmblems:await serverDocumentEmblems(source.project.documentGovernance.module,source.project.documentGovernance.classification),diagnosticStage:reportMemoryDiagnostic,releaseMemory:releaseInstitutionalReportWorkingMemory,visuals:async(models,generatedAt)=>{
         stage='VISUALS';const visual=await materializeAuthorizedVisualSnapshot(source,generatedAt,{models:async()=>models});
         stage='DOCX_PDF';return visual;
       }});
+      await revalidate();
+      reportMemoryDiagnostic('PACKAGE_REBUILT');
       stage='PACKAGE_PERSISTENCE';
       const service=new InstitutionalReportPackageService(new AdminInstitutionalReportPackageRepository(rebuilt.generationContext),new AdminInstitutionalReportPackageStorage(),
-        ()=>new Date().toISOString(),async()=>source,admit,value=>{stage=value;});
+        ()=>new Date().toISOString(),revalidate,admit,value=>{stage=value;reportMemoryDiagnostic(value);},releaseInstitutionalReportWorkingMemory);
+      reportMemoryDiagnostic('PACKAGE_PERSIST_START');
       const manifest=await service.persistGeneratedPackage(rebuilt);
-      return NextResponse.json(await encodeReportBoundaryValue({manifest,artifacts:{
+      reportMemoryDiagnostic('PACKAGE_PERSISTED');
+      if(!pandillas)return NextResponse.json({manifest,downloadStrategy:'STORED_PACKAGE'},{headers});
+      return NextResponse.json(await encodeReportBoundaryValue({manifest,scope:'AUTHORIZED_PROJECT_ALL_ADMITTED_INPUTS',draftVersion:input.expectedVersion,artifacts:{
         ...(input.format!=='PDF'?{executiveReport:rebuilt.reportBlob,technicalAnnex:rebuilt.annexBlob}:{}),
         ...(input.format!=='DOCX'?{executivePdf:rebuilt.pdfArtifacts.executive,technicalAnnexPdf:rebuilt.pdfArtifacts.annex}:{})}}),{headers});
     }
@@ -79,10 +160,15 @@ export async function POST(request: Request) {
     Object.assign(input.generationContext, await verifyAuthorizedVisualBytes(source, input.generationContext));
     stage='PACKAGE_PERSISTENCE';
     const service = new InstitutionalReportPackageService(new AdminInstitutionalReportPackageRepository(input.generationContext), new AdminInstitutionalReportPackageStorage(),
-      () => new Date().toISOString(), async () => source,admit,value=>{stage=value;});
+      () => new Date().toISOString(), async () => source,admit,value=>{stage=value;reportMemoryDiagnostic(value);},releaseInstitutionalReportWorkingMemory);
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
+    if(error instanceof Error&&/^WA5_V1_[A-Z0-9_]+$/.test(error.message))
+      return NextResponse.json({error:error.message,artifactsGenerated:false},{status:/DENIED|REVOKED/.test(error.message)?403:409,headers});
+    if(error instanceof Error&&['CLASSIFICATION_INPUT_CHANGED','CLASSIFICATION_DECISION_REQUIRED','CLASSIFICATION_AUDIT_INVALID','MULTIMODAL_IMAGE_CHANGED'].includes(error.message))return NextResponse.json({error:error.message},{status:409,headers});
+
+    if(error instanceof Error&&['DOCUMENT_CLASSIFICATION_REQUIRED','DOCUMENT_IDENTITY_INVALID','DOCUMENT_REQUEST_CONFLICT','DOCUMENT_MODULE_CONFLICT'].includes(error.message))return NextResponse.json({error:error.message},{status:400,headers});
     const modelsWrapper=error instanceof ReportModelsBoundaryError ? error : null;
     const modelsCause=modelsWrapper ? modelsWrapper.cause : error;
     const documentWrapper=modelsCause instanceof ReportDocumentModelBoundaryError ? modelsCause : null;
@@ -103,7 +189,7 @@ export async function POST(request: Request) {
     if(directCode) {
       try {
         if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(correlationId))
-          console.error(`[REPORT DIAGNOSTIC] correlationId=${correlationId} stage=${stage} code=${directCode}${originalError instanceof ReportInputDuplicateIdentityConflict
+          console.error(`[REPORT DIAGNOSTIC] correlationId=${correlationId} stage=${stage} code=${directCode}${directCode === 'P5_BLOCKED' ? ` rules=${safeDocumentSemanticDiagnostic(originalError) ?? 'UNKNOWN_SEMANTIC_RULE'}` : ''}${originalError instanceof ReportInputDuplicateIdentityConflict
             ? ` leftSource=${safeReportInputSource(originalError.leftSource)} rightSource=${safeReportInputSource(originalError.rightSource)}` : ""}`);
       } catch { /* Diagnostic transport must not affect the public response. */ }
     } else logReportDiagnostic(correlationId,stage,code);

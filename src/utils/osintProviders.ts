@@ -1,4 +1,5 @@
 import axios from 'axios';
+import {validCifaSearchWindow,type CifaSearchWindow} from './cifaSearchScope';
 import { classifyExternalFailure, invalidProviderResponse } from './externalProviderError';
 
 const SERPAPI_KEY =
@@ -21,7 +22,7 @@ const DENUE_KEY =
 
 
 export const searchSerpAPI = async (
-  query: string
+  query: string,options?:{location?:string;window?:CifaSearchWindow}
 ) => {
 
   if (!SERPAPI_KEY) {
@@ -30,15 +31,18 @@ export const searchSerpAPI = async (
   }
 
   try {
-
+    const window=validCifaSearchWindow(options?.window),date=(v:string)=>{const d=new Date(v);return `${d.getUTCMonth()+1}/${d.getUTCDate()}/${d.getUTCFullYear()}`;};
     const response =
       await axios.get(
         'https://serpapi.com/search.json',
         {
           params: {
             q: query,
+            ...(options?.location?{location:options.location,hl:'es'}:{}),
+            ...(window?{tbs:`cdr:1,cd_min:${date(window.from)},cd_max:${date(window.to)}`} : {}),
             api_key: SERPAPI_KEY,
           },
+          timeout: 15000,
         }
       );
 
@@ -246,7 +250,8 @@ export const searchDENUE = async (
 
 };
 
-export const searchYouTubeOSINT = async (query: string) => {
+export const searchYouTubeOSINT = async (query: string,searchWindow?:CifaSearchWindow) => {
+  const window=validCifaSearchWindow(searchWindow);
   const YOUTUBE_KEY = process.env.YOUTUBE_API_KEY || process.env.YPU_TUBE_API_KEY || "";
   if (!YOUTUBE_KEY) {
     console.warn("YOUTUBE_API_KEY no configurada. Omitiendo búsqueda de YouTube.");
@@ -263,6 +268,7 @@ export const searchYouTubeOSINT = async (query: string) => {
         type: 'video',
         maxResults: 5,
         relevanceLanguage: 'es',
+        ...(window?{publishedAfter:window.from,publishedBefore:window.to}:{}),
         key: YOUTUBE_KEY
       }
     });

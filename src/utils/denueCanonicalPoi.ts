@@ -285,6 +285,7 @@ export function canonicalizeDenuePoisForInstitutionalAnalysis(
     expedienteId: string;
     canonicalGeography: CanonicalProjectGeography | unknown | null | undefined;
     radiusMeters?: number | null;
+    rectorArea?: {center:{lat:number;lng:number};radiusMeters:number};
     query?: string | null;
     acquiredAt?: string | null;
   }
@@ -318,7 +319,9 @@ export function canonicalizeDenuePoisForInstitutionalAnalysis(
       continue;
     }
 
-    const spatial = isSpatiallyCompatible(coordinates, geography, queryContext.radiusMeters ?? options.radiusMeters ?? undefined);
+    const spatial = options.rectorArea
+      ? {compatible: SpatialLayerEngine.getDistance(options.rectorArea.center,coordinates)<=options.rectorArea.radiusMeters,contextualOnly:false,reason:"OUTSIDE_RECTOR_CIRCLE"}
+      : isSpatiallyCompatible(coordinates, geography, queryContext.radiusMeters ?? options.radiusMeters ?? undefined);
     const sourceEvidenceId = sourceEvidenceIdFrom(raw, coordinates);
     const traceabilityId = `trace:denue:${sanitizeTracePart(options.expedienteId)}:${sanitizeTracePart(geography.geographyId)}:${sourceEvidenceId}`;
     const sourceReference = "src/utils/denueCanonicalPoi.ts:canonicalizeDenuePoisForInstitutionalAnalysis";

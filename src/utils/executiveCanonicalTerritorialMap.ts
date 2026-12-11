@@ -191,6 +191,7 @@ export function buildExecutiveCanonicalTerritorialMapSpec(
   params.set("center", pointParam(governed.viewport.center));
   params.set("zoom", String(governed.viewport.zoom));
   appendCanonicalShape(params, geography, paths, markers, pathMetadata);
+  if(geography.geometry.type==='LineString'&&paths[0]?.length){const points=paths[0];params.append('markers','color:0x142e48|label:I|'+pointParam(points[0]));params.append('markers','color:0x142e48|label:F|'+pointParam(points[points.length-1]));points.slice(1,-1).forEach((point,index)=>params.append('markers','color:0x17618a|size:mid|'+(index<9?'label:'+String(index+1)+'|':'')+pointParam(point)));}
   appendDenueMarkers(params, denueRendering);
   const imageUrl = `/api/proxy-image?${params.toString()}`;
   const modeledProviderUrl = `https://maps.googleapis.com/maps/api/staticmap?${params.toString()}&key=SERVER_SIDE`;

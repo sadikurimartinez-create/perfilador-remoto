@@ -94,6 +94,8 @@ const INUNDATION_PROVIDER_IDS = new Set([
   "noaa",
   "tomorrow.io",
   "tomorrow",
+  "tomorrow_io",
+  "inegi_wms",
   "hydrofusion",
   "hydro_fusion",
 ]);

@@ -1,0 +1,22 @@
+.mining-workspace{--mining-accent:#0891b2;--mining-soft:color-mix(in srgb,var(--appearance-surface,#0f172a) 90%,#06b6d4 10%);max-width:1120px!important;gap:1.4rem;padding:clamp(.8rem,2.2vw,1.8rem);border:1px solid var(--appearance-divider,#334155);border-radius:1.6rem;background:var(--appearance-surface,#0f172a);box-shadow:0 14px 48px #02061712;color:var(--appearance-text,#f1f5f9)}
+.mining-workspace .mining-action{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:46px;padding:.68rem 1rem;border:1px solid color-mix(in srgb,var(--mining-accent) 55%,var(--appearance-divider,#334155));border-radius:999px;background:var(--mining-soft);color:var(--appearance-text,#f1f5f9);font-size:.9rem;font-weight:600;line-height:1.35;outline:none;box-shadow:0 2px 5px #0206170a;transition:background .15s,box-shadow .15s,transform .15s;cursor:pointer}
+.mining-workspace .mining-action:hover:not(:disabled){background:color-mix(in srgb,var(--mining-soft) 75%,#06b6d4 25%);box-shadow:0 5px 15px #0891b21c;transform:translateY(-1px)}
+.mining-workspace .mining-action:disabled{opacity:.45;cursor:wait;transform:none}
+.mining-workspace .mining-action[aria-current="step"],.mining-workspace #incidence-primary-action,.mining-workspace #incidence-generate-products{background:linear-gradient(120deg,#0369a1,#0e7490);border-color:#0e7490;color:#fff;box-shadow:0 5px 16px #0369a124}
+.mining-workspace .mining-action[aria-current="step"]::before,.mining-workspace #incidence-primary-action::before,.mining-workspace #incidence-generate-products::before{background:#ffffff25;color:#fff}
+.mining-workspace .mining-help{display:inline-flex;align-items:center;justify-content:center;width:29px;height:29px;border-radius:50%;border:1px solid var(--appearance-border,#8396b4);background:transparent;color:var(--appearance-muted,#94a3b8);font-size:.85rem;outline:none}
+.mining-workspace input:not([type="checkbox"]):not([type="file"]),.mining-workspace textarea,.mining-workspace select{border-radius:1rem;border:1px solid var(--appearance-border,#8396b4);background:var(--appearance-inset,#1e293b);color:var(--appearance-text,#f1f5f9);padding:.85rem 1rem;min-width:0;max-width:100%;outline:none}
+.mining-workspace fieldset{min-width:0;border-radius:1.2rem}.mining-workspace fieldset[id^="incidence-attachment"]{background:var(--mining-soft);padding:1.25rem}
+.mining-workspace dialog{border-radius:1.4rem;box-shadow:0 24px 80px #02061770;background:var(--appearance-surface,#0f172a);color:var(--appearance-text,#f1f5f9)}
+.mining-workspace .mining-feedback{position:fixed;right:1.5rem;bottom:1.5rem;z-index:90;display:flex;align-items:center;gap:.7rem;border:1px solid #0891b2;border-radius:999px;background:var(--appearance-surface,#0f172a);color:var(--appearance-text,#f1f5f9);box-shadow:0 8px 30px #02061725;padding:.8rem 1.2rem;pointer-events:none;font-size:.9rem}
+.mining-workspace .mining-feedback[hidden]{display:none}
+.mining-clock{width:1.3rem;height:1.3rem;flex-shrink:0;animation:mining-clock-turn 2s linear infinite;color:var(--appearance-focus,#38bdf8)}
+.mining-workspace[data-feedback="true"] dialog[open]::after,.mining-workspace button[data-working="true"]::after{content:"◷";display:inline-block;font-size:1.15rem;line-height:1;animation:mining-clock-turn 2s linear infinite}
+.mining-workspace[data-feedback="true"] dialog[open]::after{position:absolute;right:1rem;bottom:.7rem;color:var(--appearance-focus,#38bdf8)}
+@keyframes mining-clock-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.mining-workspace *{animation:none!important;transition:none!important}}
+@media(max-width:640px){.mining-workspace{padding:.8rem;border-radius:1.1rem}.mining-workspace .mining-action{padding:.6rem .8rem;min-height:44px;font-size:.83rem}.mining-workspace .grid-cols-2{grid-template-columns:minmax(0,1fr)}.mining-workspace .mining-feedback{right:.75rem;bottom:.75rem}}
+
+/* Related actions share a row and wrap naturally on smaller screens. */
+.mining-workspace span.inline-flex:has(> .mining-action){max-width:100%}
+.mining-workspace span.inline-flex:has(> .mining-action)>.mining-action{min-width:0;text-align:left}

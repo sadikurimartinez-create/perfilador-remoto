@@ -1,3 +1,5 @@
+import {informationReservationText,type InformationReservation} from './informationReservation';
+import {memberDomiciles,primaryMemberDomicile} from './memberDomiciles';
 import type { GangMember, GangEntity } from './pandillas.mapper';
 import type { DossierPhotos, DossierPhoto } from './photo-evidence/dossierPhotoDisplay';
 import { bindDossierPhotos } from './photo-evidence/dossierPhotoDisplay';
@@ -85,12 +87,15 @@ export async function prepareAuthorizedDossierWordView(view: MemberDossierView, 
   const fingerprint = await legacyMemberFingerprint(member);
   if (data.projectId !== projectId || data.gangId !== gangId || !Number.isFinite(data.expiresAt) || data.expiresAt <= Date.now()
     || !Array.isArray(data.items) || data.items.filter((row: any) => row.memberFingerprint === fingerprint).length !== 1) throw new DossierWordError('CONTEXT_CHANGED', 'AUTHORIZATION');
-  const fresh = buildMemberDossierView(member, view.gangName, bindDossierPhotos(projectId, gangId, [fingerprint], data)[0]);
-  const identity = (snapshot: MemberDossierView) => snapshot.photos.map(photo => photo.evidence
+  let frontUrl:string|undefined;
+  if(view.photos[0]?.label==='Fotografía de frente'){const {memberFrontPhotos}=await import('./memberFrontPhoto');const fronts=await memberFrontPhotos(gangId,[member]);if(fronts[0]!==view.photos[0].url)throw new DossierWordError('CONTEXT_CHANGED','PHOTO');frontUrl=fronts[0];}
+  const fresh = buildMemberDossierView(member, view.gangName, {...bindDossierPhotos(projectId, gangId, [fingerprint], data)[0],...(frontUrl?{frontUrl}:{})},view.informationReservation);
+  const identity = (snapshot: MemberDossierView) => snapshot.photos.filter(photo=>photo.evidence).map(photo => photo.evidence
     ? `${photo.evidence.assetId}:${photo.evidence.derivedSha256}:${photo.evidence.associationVersion}:${photo.evidence.documentVersion}:${photo.evidence.selectionVersion || ''}` : photo.url);
   // A standalone consultation may not have initiated the preview photo resolver. Obtain R4 photos
   // from the authorized server response without changing preview state, legacy fields or import scope.
   if (view.photos.some(photo => photo.evidence) && JSON.stringify(identity(fresh)) !== JSON.stringify(identity(view))) throw new DossierWordError(view.photos.some(photo => photo.evidence?.selectionVersion) && !fresh.photos.some(photo => photo.evidence?.selectionVersion) ? 'PRIMARY_UNAVAILABLE' : 'CONTEXT_CHANGED', 'PHOTO');
+
   return fresh;
 }
 
@@ -103,22 +108,26 @@ export function dossierValue(value: unknown): string | undefined {
   return text && !absent.has(text.toLocaleLowerCase('es')) ? text : undefined;
 }
 const groups: Array<[string, Array<[keyof GangMember, string]>]> = [
-  ['Perfil', [['alias', 'Alias / apodo'], ['edad', 'Edad'], ['sexo', 'Sexo'], ['estatusPandilla', 'Estatus en la pandilla'], ['rol', 'Rol']]],
-  ['Datos de identificación', [['curp', 'CURP'], ['telefono', 'Teléfono'], ['telefonoRedes', 'Teléfono / redes'], ['domicilioConocido', 'Domicilio conocido']]],
+  ['Perfil', [['alias', 'Alias / apodo'], ['fechaNacimiento', 'Fecha de nacimiento'], ['edad', 'Edad'], ['sexo', 'Sexo'], ['estadoCivil', 'Estado civil'], ['estatusPandilla', 'Estatus en la pandilla'], ['rol', 'Rol']]],
+  ['Datos de identificación', [['curp', 'CURP'], ['telefono', 'Teléfono'], ['telefonoRedes', 'Teléfono / redes'], ['motivoBlancoPrioritario','Motivo de Blanco Prioritario'], ['otraClasificacionPrioritaria','Otra clasificación de Blanco Prioritario']]],
   ['Información criminológica', [['antecedentes', 'Antecedentes'], ['detencionesPrevias', 'Detenciones previas'], ['ingresosCentrosInternamiento', 'Ingresos / reclusiones'], ['consumoDrogas', 'Consumo de sustancias'], ['riesgoCriminogeno', 'Riesgo criminógeno'], ['nivelViolencia', 'Nivel de violencia'], ['peligrosidadCalculada', 'Peligrosidad registrada']]],
   ['Características y señas particulares', [['señasParticulares', 'Señas particulares'], ['tatuajes', 'Tatuajes'], ['cicatrices', 'Cicatrices'], ['marcasDistintivas', 'Marcas distintivas'], ['complexion', 'Complexión'], ['estatura', 'Estatura'], ['vestimentaUsual', 'Vestimenta usual'], ['vehiculosAsociados', 'Vehículos asociados']]],
   ['Actividad y ocupación', [['lugarTrabajo', 'Lugar de trabajo'], ['actividadEconomica', 'Actividad económica'], ['escuela', 'Escuela']]],
 ];
 export interface MemberDossierView {
-  name: string; gangName: string;
+  name: string; gangName: string; informationReservation?:InformationReservation|null;
   sections: Array<{ title: string; fields: Array<{ label: string; value: string }> }>;
   photos: Array<{ label: string; url: string; evidence?: DossierPhoto }>;
 }
-export function buildMemberDossierView(member: GangMember, gangName: string, photos: DossierPhotos = { additional: [] }): MemberDossierView {
+export function buildMemberDossierView(member: GangMember, gangName: string, photos: DossierPhotos = { additional: [] },reservation?:InformationReservation|null): MemberDossierView {
   const sections = groups.map(([title, fields]) => ({ title, fields: fields.flatMap(([key, label]) => {
     const value = dossierValue(member[key]); return value === undefined ? [] : [{ label, value }];
   }) })).filter(section => section.fields.length);
-  const geo = member.georreferencia;
+  const notice=informationReservationText(reservation);if(notice)sections.unshift({title:'Información no validada · usar con reservas',fields:[{label:'Alcance y consideraciones',value:notice}]});
+  const domiciles=memberDomiciles(member);
+  if(domiciles.length)sections.push({title:'Domicilios registrados',fields:domiciles.map((row,index)=>({label:row.principal?'Domicilio principal':`Domicilio adicional ${index+1}`,value:row.domicilio+(row.georreferencia?` · ${row.georreferencia.lat}, ${row.georreferencia.lng}`:'')}))});
+  if(member.blancoPrioritario)sections.unshift({title:'Clasificación',fields:[{label:'Subclasificación',value:'Blanco Prioritario'}]});
+  const geo = primaryMemberDomicile(member)?.georreferencia;
   if (geo && Number.isFinite(geo.lat) && Number.isFinite(geo.lng)) {
     const fields = [{ label: 'Coordenadas', value: `${geo.lat}, ${geo.lng}` }];
     const confidence = dossierValue(geo.confidence), status = dossierValue(geo.status);
@@ -127,7 +136,7 @@ export function buildMemberDossierView(member: GangMember, gangName: string, pho
     sections.splice(Math.min(2, sections.length), 0, { title: 'Georreferencia registrada', fields });
   }
   const primary = photos.primary;
-  const images: MemberDossierView['photos'] = primary ? [{ label: 'Fotografía principal', url: primary.derivedUrl, evidence: primary }]
+  const images: MemberDossierView['photos'] = photos.frontUrl ? [{label:'Fotografía de frente',url:photos.frontUrl}] : primary ? [{ label: 'Fotografía principal', url: primary.derivedUrl, evidence: primary }]
     : dossierValue(member.fotografiaUrl) ? [{ label: 'Fotografía histórica', url: member.fotografiaUrl! }] : [];
   const hashes = new Set(primary ? [primary.derivedSha256] : []), ids = new Set(primary ? [primary.assetId] : []);
   for (const photo of photos.additional) {
@@ -135,7 +144,7 @@ export function buildMemberDossierView(member: GangMember, gangName: string, pho
     ids.add(photo.assetId); hashes.add(photo.derivedSha256);
     images.push({ label: 'Otra fotografía asociada', url: photo.derivedUrl, evidence: photo });
   }
-  return { name: dossierValue(member.nombre) || '', gangName: dossierValue(gangName) || '', sections, photos: images };
+  return { ...(reservation?{informationReservation:reservation}:{}), name: dossierValue(member.nombre) || '', gangName: dossierValue(gangName) || '', sections, photos: images };
 }
 
 export interface DossierConsultationState { formOpen: boolean; selected: GangMember | null }

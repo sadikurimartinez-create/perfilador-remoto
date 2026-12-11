@@ -1,0 +1,26 @@
+{
+  "status": "OFFICIAL_SERVER_PACKAGE_BYTES_MATCH",
+  "productionAdmission": false,
+  "databaseConnections": 0,
+  "databaseWrites": 0,
+  "publicDownloadChain": [
+    {
+      "url": "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/delimitaciones/794551163078/01_aguascalientes.zip",
+      "status": 200
+    }
+  ],
+  "localPackageSha256": "f97573fe50a02254aa2ac781bfeba875ac6309cf4e89c4c1933e1a21e8b969a6",
+  "downloadedSha256": "f97573fe50a02254aa2ac781bfeba875ac6309cf4e89c4c1933e1a21e8b969a6",
+  "comparison": {
+    "containerBytesMatch": true,
+    "allEntryNamesAndPayloadsMatch": true,
+    "localEntries": 13,
+    "downloadedEntries": 13,
+    "missingEntries": [],
+    "additionalEntries": [],
+    "differentEntries": []
+  },
+  "sourceCorrespondence": "MATCHED",
+  "institutionalAdmission": "PENDING",
+  "recordedAtUtc": "2026-10-16T22:58:07.967675+00:00"
+}

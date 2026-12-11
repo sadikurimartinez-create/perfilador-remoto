@@ -1,8 +1,9 @@
+import {hasPlatformOperatorRole,PLATFORM_OPERATOR_POLICY} from '@/utils/platformOperatorPolicy';
 import "server-only";
 import { createHash } from "crypto";
 import { getPool } from "@/lib/db";
 import { getInstitutionalAdminDb } from "@/lib/firebaseAdmin";
-import { AUTHORIZATION_POLICY, synchronizeInstitutionalAuthorization, type AuthorizationProjectionAdapter, type AuthorizationProjection } from "./institutionalAuthorizationProjectionService";
+import { AUTHORIZATION_POLICY, operatorAuthorizationRelations, synchronizeInstitutionalAuthorization, type AuthorizationProjectionAdapter, type AuthorizationProjection } from "./institutionalAuthorizationProjectionService";
 import type { InstitutionalActor } from "@/types/institutionalProjectAccess";
 
 export class AdminAuthorizationProjectionAdapter implements AuthorizationProjectionAdapter {
@@ -17,7 +18,7 @@ export class AdminAuthorizationProjectionAdapter implements AuthorizationProject
       const audited = (await transaction.get(auditRef)).exists;
       const previous = await transaction.get(index);
       const oldIds: unknown = previous.data()?.projectIds ?? [];
-      if (!Array.isArray(oldIds) || oldIds.some(id => typeof id !== "string") || oldIds.length + projections.length > 200) {
+      if (!Array.isArray(oldIds) || oldIds.some(id => typeof id !== "string") || new Set([...oldIds,...projections.map(p=>p.projectId)]).size > 450) {
         throw new Error("AUTHORIZATION_PROJECTION_CAPACITY_OR_INDEX_INVALID");
       }
       const ids = [...new Set([...oldIds, ...projections.map(p => p.projectId)])];
@@ -35,7 +36,7 @@ export class AdminAuthorizationProjectionAdapter implements AuthorizationProject
       // Same transaction as the mirror: an audit failure cannot return success.
       if (!audited) transaction.create(auditRef, {
         institutionalUserId: actor.institutionalUserId, action: "PROJECTION_SYNCHRONIZED",
-        source: "POSTGRESQL", policyVersion: AUTHORIZATION_POLICY, timestamp,
+        source: "POSTGRESQL", policyVersion: projections.some(p=>p.policyVersion===PLATFORM_OPERATOR_POLICY)?PLATFORM_OPERATOR_POLICY:AUTHORIZATION_POLICY, timestamp,
         projectedCount: projections.length, tombstoneCount: ids.length - projections.length,
       });
     });
@@ -51,6 +52,12 @@ export async function refreshInstitutionalAuthorization(actor: InstitutionalActo
        ON a.institutional_user_id = u.id::text WHERE u.id::text = $1`, [actor.institutionalUserId]);
     if (!result.rows.length || result.rows.some(row => row.username !== actor.username ||
       (row.role === "SUPERADMIN" ? "SUPER_ADMIN" : row.role) !== actor.role)) throw new Error("AUTHORIZATION_IDENTITY_CHANGED");
+    const relations=result.rows.filter(row=>row.project_id!==null).map(row=>({projectId:row.project_id,institutionalUserId:row.institutional_user_id,relation:row.relation,allowedActions:row.allowed_actions,revokedAt:row.revoked_at}));
+    if(hasPlatformOperatorRole(actor)){
+      const projects=await getInstitutionalAdminDb().collection('projects').limit(401).get();
+      if(projects.docs.length>400)throw Error('AUTHORIZATION_PROJECTION_CAPACITY_OR_INDEX_INVALID');
+      return {actor,source:'POSTGRESQL' as const,policyVersion:PLATFORM_OPERATOR_POLICY,relations:operatorAuthorizationRelations(actor,relations,projects.docs.map(project=>project.id))};
+    }
     return { actor, source: "POSTGRESQL", policyVersion: AUTHORIZATION_POLICY,
       relations: result.rows.filter(row => row.project_id !== null).map(row => ({
         projectId: row.project_id, institutionalUserId: row.institutional_user_id, relation: row.relation,

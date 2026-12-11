@@ -79,6 +79,7 @@ export function isGeocodingReliable(geo?: GeorreferenciaMember | null): boolean 
   if (!geo) return false;
   const status = (geo.status || "").toLowerCase();
   if (REJECTED_GEO_STATUSES.some((s) => status.includes(s))) return false;
+  if (['operator_map_pin','operator_reviewed_geocode','operator_entered_coordinates'].includes(status))return true;
   if (typeof geo.confidence === "number" && geo.confidence < MIN_GEO_CONFIDENCE) return false;
   return true;
 }

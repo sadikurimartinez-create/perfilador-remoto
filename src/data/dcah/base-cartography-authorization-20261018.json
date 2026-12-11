@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "DCAH_SOURCE_USE_AUTHORIZATION_V1",
+  "decisionReference": "dcah-base-cartography-20261018-01",
+  "recordedAtUtc": "2026-10-18T10:33:40Z",
+  "authorizationBasis": "EXPLICIT_USER_CONFIRMATION",
+  "scope": "BASE_CARTOGRAPHY_ONLY",
+  "datasetVersionId": "dcah-2025-01-f97573fe50a0-eb0a67b6ece0",
+  "sourcePackageSha256": "f97573fe50a02254aa2ac781bfeba875ac6309cf4e89c4c1933e1a21e8b969a6",
+  "derivedAssetSha256": "eb0a67b6ece07b64f387c1562f1bc895c8633d56ab92252ad505fe578d45f485",
+  "featureCount": 1683,
+  "excludedCvegeos": ["0100502450001", "0100700010003"],
+  "gangAssociationsAuthorized": false,
+  "sweepRadiiAuthorized": false,
+  "analysisAuthorized": false,
+  "finalReportIncorporationAuthorized": false
+}

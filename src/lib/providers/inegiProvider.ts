@@ -3,6 +3,8 @@ import { GeoDataNormalizerEngine } from "./geoNormalizer";
 import { getDenueData } from "@/lib/osintActions";
 import { resolveInegiTerritory } from "@/lib/inegiTerritorialResolver";
 import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
+import { queryDenue } from "@/lib/denueClient";
+import { classifyExternalFailure } from "@/utils/externalProviderError";
 
 export class InegiProvider implements IProvider {
   getId(): string {
@@ -67,8 +69,14 @@ export class InegiProvider implements IProvider {
       if (action === "scince") {
         data = await resolveInegiTerritory(lat, lng);
       } else if (action === "denue") {
-        const radio = params?.radio || 500;
+        const radio = params?.radio ?? params?.radius ?? 500;
         data = await getDenueData(lat, lng, radio);
+        if (!data.exito) {
+          return { provider: this.getId(), status: "error", timestamp: new Date().toISOString(),
+            confidence: 0, payload: null, latency: Date.now() - start,
+            errors: [data.error || "DENUE_REQUEST_FAILED"],
+            metadata: { denueStatus: data.denueStatus, technicalCode: data.providerErrorCode, acquisitionStatus: "FAILED" } };
+        }
       } else if (action === "marco_geoestadistico") {
         data = await resolveInegiTerritory(lat, lng);
       } else if (action === "elevation_model") {
@@ -109,6 +117,10 @@ export class InegiProvider implements IProvider {
         throw new Error(`Unknown action: '${action}' for INEGI provider.`);
       }
 
+      if((action==='scince'||action==='marco_geoestadistico')&&!data?.exito)return {
+        provider:this.getId(),status:'error',timestamp:new Date().toISOString(),confidence:0,payload:null,latency:Date.now()-start,
+        metadata:{acquisitionStatus:data?.epistemicIntegrity?.acquisitionStatus??'FAILED',recordsCount:0},errors:['INEGI_TERRITORIAL_DATA_UNAVAILABLE'],
+      };
       console.log(`[LOG] Provider: inegi | Action: ${action} | Status: ok | Duration: ${Date.now() - start}ms`);
 
       const normalized = GeoDataNormalizerEngine.normalize(this.getId(), action, data, lat, lng);
@@ -122,7 +134,7 @@ export class InegiProvider implements IProvider {
         confidence: normalized.confidence.score,
         payload: normalized,
         latency: Date.now() - start,
-        metadata: { version: "2.1.0" },
+        metadata: { version: "2.1.0", ...(data?.status==='ready_for_integration'?{isConnectivityOnly:true,operationalMode:'CONNECTIVITY_ONLY',recordsCount:0}:{}), ...(action === "denue" ? { recordsCount: data.total, acquisitionStatus: data.epistemicIntegrity?.acquisitionStatus, coverage: data.coverage } : {}) },
         ...provenance
       };
     } catch (err: any) {
@@ -166,32 +178,26 @@ export class InegiProvider implements IProvider {
         };
       }
 
-      const url = `https://www.inegi.org.mx/app/api/denue/v1/consulta/Buscar/todos/21.8818,-102.2950/10/${token}`;
-      const res = await fetch(url, { headers: { "User-Agent": "PerfiladorRemoto/1.0" } });
-      
-      if (!res.ok) {
-        throw new Error(`INEGI DENUE endpoint returned HTTP status ${res.status}`);
-      }
-
-      const data = await res.json();
-      const recordsCount = Array.isArray(data) ? data.length : 0;
+      const data = await queryDenue(21.8818, -102.2950, 10);
+      const recordsCount = data.unidades.length;
 
       return {
         isHealthy: true,
         latencyMs: Date.now() - start,
-        details: "INEGI DENUE indicators and geoserver directories are authenticated and active.",
+        details: recordsCount ? "DENUE respondió con establecimientos válidos dentro del radio." : "DENUE respondió correctamente; sin establecimientos utilizables en el radio de prueba.",
         timestamp: new Date().toISOString(),
         authenticationStatus: "valid",
         availability: 100,
         recordsCount
       };
     } catch (err: any) {
+      const failure = classifyExternalFailure(err).failure;
       return {
         isHealthy: false,
         latencyMs: Date.now() - start,
-        details: err.message || String(err),
+        details: failure.message,
         timestamp: new Date().toISOString(),
-        authenticationStatus: "invalid",
+        authenticationStatus: failure.reason === "AUTH_FAILED" || failure.httpStatus === 403 ? "invalid" : "unknown",
         availability: 0
       };
     }

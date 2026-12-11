@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
-export function useOperationalModalFocus(open: boolean, ref: RefObject<HTMLDivElement>, onClose?: () => void) {
+export function useOperationalModalFocus(open: boolean, ref: RefObject<HTMLDivElement | null>, onClose?: () => void) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {

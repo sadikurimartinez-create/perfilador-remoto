@@ -1,3 +1,12 @@
+import {isAnalysisObjective} from '@/types/analysisObjective';
+import {censusAnnualGrowthScenario,type CensusGrowthScenario} from './censusAnnualGrowth';
+import {scinceRecentMunicipalReferences} from './scinceRecentMunicipalReferences';
+import {institutionalProfileReading,INSTITUTIONAL_CENSUS_SCOPE} from './institutionalEditorialPolish';
+import {buildInstitutionalDescriptiveCharts,type InstitutionalDescriptiveChart} from './institutionalDescriptiveCharts';
+import {scinceUrbanEnvironmentTables,scinceUrbanEnvironmentNotes} from './scinceUrbanEnvironment';
+import {summarizeDenueActivities,denueActivityTable} from './denueEconomicProfile';
+import {canonicalSemanticDigest} from './canonicalSemanticDigest';
+import {scinceSociodemographicTables} from "./scinceInstitutionalProfileTables";
 import {
   isCertifiedGimAnalysisPayload,
   type InstitutionalReportInput,
@@ -17,6 +26,9 @@ import { evaluateHumanValidation } from "@/utils/humanValidationPolicy";
 import type { StructuredTableInput } from "@/utils/documentTableRenderer";
 import { scinceDocumentFacts, scinceDocumentLimitations } from "@/utils/scinceDocumentContext";
 import { incidenceDocumentBasis, canonicalSemanticValue, type DocumentSemanticAudit } from "./institutionalDocumentSemanticIntegrity";
+import {isSharedIncidenceReportSchema,SHARED_INCIDENCE_REPORT_SCHEMA,assertSharedIncidenceReportSnapshot} from './sharedIncidenceReportSnapshot';
+import {cifaEditorialSummary} from './cifaSearchScope';
+import {INSTITUTIONAL_INCIDENCE_LABELS} from '@/types/perfiladorInstitutionalIncidence';
 
 export const EXECUTIVE_GEOINT_TECHNICAL_ANNEX_MODEL_VERSION = "1.0.0";
 
@@ -30,6 +42,7 @@ export type TechnicalAnnexSectionId =
   | "scince"
   | "denue"
   | "denue-analytical"
+  | "temporal-comparisons"
   | "incidence"
   | "osint"
   | "gang-intelligence"
@@ -49,6 +62,8 @@ export interface TechnicalAnnexRecord {
   visualReference?: string | null;
   coordinates?: unknown;
   capturedAt?: string;
+  registeredAt?: string;
+  dateLabel?: string;
   heading?: unknown;
   pitch?: unknown;
   fov?: unknown;
@@ -76,6 +91,8 @@ export interface ExecutiveGeointTechnicalAnnexSection {
   records: TechnicalAnnexRecord[];
   facts: Array<{ label: string; value: string }>;
   tables: StructuredTableInput[];
+  charts?:InstitutionalDescriptiveChart[];
+  censusGrowthScenario?:CensusGrowthScenario;
   status: "READY" | "PARTIAL" | "NO DISPONIBLE EN EL EXPEDIENTE";
   technicalSection: boolean;
 }
@@ -113,6 +130,11 @@ export interface ExecutiveGeointTechnicalAnnexModel {
     inputMutated: boolean;
   };
   technicalMetadata: {
+    completeSourceDocumentModel?:ExecutiveGeointReportDocumentModel;
+    operationalSelection?:import('./operationalExecutiveProjection').OperationalBriefSelection;
+    operationalSynthesis?:import('./operationalIntelligenceSynthesis').OperationalIntelligenceSynthesis;
+    reviewedAssistantSources?:any[];
+    reviewedPerfiladorSweepLines?: string[];
     reservedSections?: string;
     semanticIntegrity?: DocumentSemanticAudit;
     modelName: "ExecutiveGeointTechnicalAnnexModel";
@@ -369,7 +391,8 @@ export function buildExecutiveGeointTechnicalAnnexModel(
   documentModel: ExecutiveGeointReportDocumentModel,
   context: AnnexContext = {}
 ): ExecutiveGeointTechnicalAnnexModel {
-  const snapshot = JSON.stringify(institutionalInput);
+  const objective=institutionalInput.hypothesis?.purposeKind==='ANALYSIS_OBJECTIVE'&&isAnalysisObjective(institutionalInput.hypothesis.objective,institutionalInput.projectId)?institutionalInput.hypothesis.objective:null;
+  const snapshot = canonicalSemanticDigest(institutionalInput);
   const selectedIds = selectedVisualIds(visualComposition, documentModel);
   const numeroExpediente = resolveVisibleNumeroExpediente({
     numeroExpediente: context.numeroExpediente || documentModel.identity.numeroExpediente || executiveModel.identity.numeroExpediente,
@@ -399,6 +422,8 @@ export function buildExecutiveGeointTechnicalAnnexModel(
       return {
         ...record,
         sourceType: firstText(integrity.providerName, integrity.providerId, item.provider, item.source, record.sourceType),
+        registeredAt:firstText(integrity.observedAt,integrity.acquiredAt,item.observedAt,item.acquiredAt),
+        dateLabel:"Fecha de consulta o adquisición",
         summary: `${record.summary}; fecha: ${firstText(integrity.observedAt, integrity.acquiredAt, "No disponible")}; estado: OBSERVADO / ADQUIRIDO`,
       };
     });
@@ -412,6 +437,24 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     return rows;
   });
   const scinceLimitations = scinceDocumentLimitations(institutionalInput.scinceContext);
+  const temporalVisualRecords = institutionalInput.visualProducts
+    .filter(item => item.visualType === "TEMPORAL_COMPARISON" && item.kind === "APPROVED_TEMPORAL_CAPTURE")
+    .map(item => {
+      const comparison = institutionalInput.temporalComparisons.find(row => item.sourceItemIds.includes(row.comparisonId));
+      const captureIndex = item.visualId === comparison?.comparisonId+'-toma-1' ? 0 : item.visualId === comparison?.comparisonId+'-toma-2' ? 1 : -1;
+      const captureDate = captureIndex < 0 ? null : comparison?.provenance?.captures?.[captureIndex]?.captureDate;
+      return evidenceRecord({ ...item, capturedAt: captureDate || item.capturedAt, description: comparison?.description }, "COMPARACIÓN TEMPORAL", selectedIds, item.visualId);
+    });
+  const temporalFacts = institutionalInput.temporalComparisons
+    .filter(row => institutionalInput.visualProducts.some(item => item.kind === "APPROVED_TEMPORAL_CAPTURE" && item.sourceItemIds.includes(row.comparisonId)))
+    .flatMap(row => {
+      const text = Array.from(firstText(row.description, row.observation));
+      const rows: Array<{ label: string; value: string }> = [];
+      for (let offset = 0; offset < text.length; offset += 800) {
+        rows.push({ label: offset ? "Hallazgo validado (continuación)" : "Hallazgo validado", value: text.slice(offset, offset + 800).join("") });
+      }
+      return rows;
+    });
   const incidenceVisualRecords = institutionalInput.visualProducts
     .filter(item => ["INCIDENT_TYPE_DISTRIBUTION", "TEMPORAL_EVOLUTION"].includes(item.kind) && selectedIds.has(item.visualId))
     .map((item, index) => ({ ...evidenceRecord(item, "PRODUCTO_DESCRIPTIVO_INCIDENCIA", selectedIds, `incidence-chart-${index + 1}`),
@@ -427,6 +470,7 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     .filter((item) => item?.source === "DENUE" && item?.provider === "INEGI_DENUE" &&
       item?.territorialStatus === "INSTITUTIONAL" && observedFact(item) &&
       (isTraceable(item) || Boolean(item?.sourceEvidenceId)));
+  const denueEconomic=summarizeDenueActivities(contextualDenuePois);
   const hasContextualDenue = contextualDenuePois.length > 0;
   const denueRecords: TechnicalAnnexRecord[] = [];
   const territorialSourceRecords = denueRecords;
@@ -442,10 +486,11 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     { label: "Universo contextual observado", value: displayedNumber(contextualUniverseCount) },
     { label: "Representados en mapa contextual", value: displayedNumber(contextualDisplayedCount) },
     { label: "No representados por legibilidad", value: displayedNumber(contextualOmittedCount) },
-    { label: "Política de selección cartográfica", value: contextualSummary?.selectionPolicy || "B.4/B.5" },
+    { label: "Política de selección cartográfica", value: "Distribución espacial para legibilidad; no es una muestra estadística" },
     { label: "Naturaleza", value: "Contexto territorial descriptivo; sin inferencia criminal automática" },
-    { label: "Metodología", value: contextualSummary?.methodology || "B.4/B.5" },
-    { label: "Referencias de fuente", value: contextualSummary?.sourceReferences.join("; ") || "INEGI DENUE" },
+    { label: "Metodología", value: "Conteo por establecimiento admitido y distribución por actividad reportada sobre el universo completo" },
+    ...(denueEconomic.sizes.every(item=>item.label==='Estrato de personal no especificado') ? [{label:'Personal ocupado',value:'El contexto guardado no conserva el estrato de personal. No se estima empleo a partir del número de establecimientos.'}] : []),
+    { label: "Referencias de fuente", value: "Directorio Estadístico Nacional de Unidades Económicas, INEGI; registros y referencias originales conservados en el adjunto de datos" },
     { label: "Limitaciones", value: contextualSummary?.limitations.join("; ") || "DENUE_NOT_CRIMINAL_EVIDENCE" },
   ] : [];
   const analyticalFacts = analyticalUnit ? [
@@ -483,9 +528,17 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     { label: "Periodo final", value: firstText(incidence.datasetReference.coverage?.temporal?.end, "No disponible") },
   ] : [];
   const incidenceBasis = documentModel.semanticIntegrity?.enforced ? incidenceDocumentBasis(institutionalInput) : null;
+  if(isSharedIncidenceReportSchema(incidence?.schemaVersion)){
+    assertSharedIncidenceReportSnapshot(incidence,institutionalInput.geography);
+    incidenceFacts.push({label:'Fecha de consulta',value:incidence.createdAtReference});
+    for(const channel of incidence.sharedInstitutionalSources.channels){
+      incidenceFacts.push({label:INSTITUTIONAL_INCIDENCE_LABELS[channel.channel],value:`${channel.total} registros de fuente; no se suman los canales.`});
+      for(const d of channel.datasets)incidenceFacts.push({label:`Fuente ${d.id}`,value:`${d.name}; versión ${d.version}; organismo ${d.sourceOrganization}; periodo declarado ${d.start} a ${d.end}; cobertura ${d.coverageStatus||'según archivo, no se presume continuidad'}`});
+    }
+  }
   if (incidenceBasis) {
     const periodReference = incidenceBasis.period as any;
-    const period = periodReference?.query || periodReference;
+    const period = periodReference?.selected || periodReference?.query || periodReference;
     incidenceFacts.splice(3, 2,
       { label: "Periodo inicial", value: firstText(period?.start, period?.startDate, "No disponible") },
       { label: "Periodo final", value: firstText(period?.end, period?.endDate, "No disponible") });
@@ -529,7 +582,7 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     ]),
     section("canonical-geography", "GEOGRAFÍA CANÓNICA", "TECHNICAL_SUPPORT", [
       institutionalInput.geography
-        ? `Tipo: ${institutionalInput.geography.type}. Estado: ${institutionalInput.geography.validationStatus}. Descripción: ${executiveModel.territorialSituation.territorialSummary}`
+        ? `Ámbito: ${{INDIVIDUAL:'Punto individual',CORRIDOR:'Corredor territorial',POLYGON:'Polígono territorial'}[institutionalInput.geography.type]}. Geografía ${institutionalInput.geography.validationStatus==='VALID'?'validada':'pendiente de validación'}. Descripción: ${executiveModel.territorialSituation.territorialSummary}`
         : "NO DISPONIBLE EN EL EXPEDIENTE",
       visualComposition.principalTerritorialMap.status === "READY_FROM_GOVERNED_VISUAL"
         ? "Representacion cartografica gobernada disponible."
@@ -542,23 +595,24 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     section("field-photographs", "EVIDENCIA FOTOGRÁFICA DE CAMPO", "TECHNICAL_SUPPORT",
       fieldPhotoRecords.length ? [`Fotografías de campo elegibles: ${fieldPhotoRecords.length}`] : [], fieldPhotoRecords),
     section("street-view", "GOOGLE STREET VIEW", "TECHNICAL_SUPPORT",
-      streetViewRecords.length ? [`Capturas gobernadas: ${streetViewRecords.length}`] : [], streetViewRecords),
+      streetViewRecords.length ? [`Capturas gobernadas: ${streetViewRecords.length}`] : (institutionalInput.reviewedPerfiladorSweepLines?.length ? ["El expediente conserva un barrido vial revisado. Sus resultados y referencias de panorámicas se incluyen en Fuentes y limitaciones; no equivalen a fichas fotográficas individuales incorporadas."] : []), streetViewRecords),
     section("territorial-sources", "FUENTES TERRITORIALES", "TECHNICAL_SUPPORT",
       hasContextualDenue ? [`INEGI DENUE: ${contextualUniverseCount} registros contextuales gobernados.`]
         : territorialSourceRecords.length ? [`Fuentes territoriales registradas: ${territorialSourceRecords.length}`] : [],
       territorialSourceRecords),
     section("scince", "CONTEXTO SOCIODEMOGRÁFICO OBSERVADO — SCINCE", "TECHNICAL_SUPPORT",
-      scinceLimitations, [], true, scinceFacts),
+      [...(institutionalInput.scinceContext?.publicationStatus === "PUBLISHABLE" ? [] : ["NO DISPONIBLE EN EL EXPEDIENTE"]),...institutionalProfileReading(institutionalInput).filter(text=>!text.startsWith("Composición económica")),INSTITUTIONAL_CENSUS_SCOPE,...scinceUrbanEnvironmentNotes(institutionalInput.scinceContext).filter(note=>/Entorno urbano|Los valores cuentan|Referencia 2020/.test(note))], [], true, scinceFacts.filter(f=>["Fuente / año / versión","Unidades territoriales relacionadas"].includes(f.label)),[...scinceSociodemographicTables(institutionalInput.scinceContext).map(table=>({headers:[table.title+" · "+table.year,"Valor"],rows:table.rows.map(row=>[row.label,row.value])})),...scinceUrbanEnvironmentTables(institutionalInput.scinceContext)]),
     section("denue", "ACTIVIDAD ECONÓMICA DENUE", "TECHNICAL_SUPPORT",
       hasContextualDenue
-        ? ["Presentación contextual compacta; el inventario fuente permanece preservado fuera de la expansión documental."]
+        ? ["Resumen calculado sobre todos los establecimientos admitidos, sin limitarse a los puntos visibles en el mapa. Fuente: INEGI DENUE. El detalle de todas las clases se conserva en DENUE-actividades.csv dentro del adjunto PDF. El estrato de personal solo se presenta cuando existe en la consulta incorporada; no se infiere un número de trabajadores."]
         : denueRecords.length ? [`Establecimientos observados: ${denueRecords.length}`] : [],
-      denueRecords, true, denueFacts),
+      denueRecords, true, denueFacts, hasContextualDenue ? [{headers:['Actividad económica reportada','Establecimientos','Porcentaje del universo'],rows:denueActivityTable(denueEconomic)},...(denueEconomic.sizes.some(a=>a.label!=='Estrato de personal no especificado')?[{headers:['Estrato de personal reportado','Establecimientos','Porcentaje del universo'],rows:denueEconomic.sizes.map(a=>[a.label,a.count.toLocaleString('es-MX'),a.share.toLocaleString('es-MX',{maximumFractionDigits:1})+' %'])}]:[])] : []),
     section("denue-analytical", "RELACIONES ANALÍTICAS DENUE", "AUDIT_TRACEABILITY",
       analyticalUnit ? [
         "Sólo se documentan relaciones aceptadas por PPC y admitidas por publication gate.",
         "DENUE no constituye por sí mismo evidencia criminal, riesgo, vulnerabilidad ni peligrosidad.",
       ] : [], [], true, analyticalFacts, analyticalTraceabilityTable),
+    ...(temporalVisualRecords.length ? [section("temporal-comparisons", "COMPARACIONES TEMPORALES VALIDADAS", "TECHNICAL_SUPPORT", [], temporalVisualRecords, true, temporalFacts)] : []),
     section("incidence", "INCIDENCIA DELICTIVA", "TECHNICAL_SUPPORT", [], incidenceVisualRecords, true, incidenceFacts),
     section("osint", "CEFI - FUENTES ABIERTAS", "TECHNICAL_SUPPORT",
       osintRecords.length ? [`Registros observados, adquiridos y trazables: ${osintRecords.length}`] : [], osintRecords),
@@ -567,12 +621,12 @@ export function buildExecutiveGeointTechnicalAnnexModel(
         ...asArray<string>(gim.analyticalFindings).map((item) => `Hallazgo analitico: ${clean(item)}`)],
       [evidenceRecord(gim, "GIM_CERTIFICADO", selectedIds, "gim-1")])] : []),
     section("findings-matrix", "MATRIZ DE HALLAZGOS Y EVIDENCIA", "TECHNICAL_SUPPORT",
-      findingRecords.length ? [`Hallazgos gobernados: ${findingRecords.length}`] : [], findingRecords),
+      findingRecords.length ? [`Registros de hallazgos y observaciones incorporados: ${findingRecords.length}. ${objective?'Su incorporación documental no certifica el cumplimiento del objetivo ni sustituye la revisión PPC.':'Su incorporación documental no sustituye la validación de la hipótesis.'}`] : [], findingRecords),
     section("multisource-correlation", "CORRELACIÓN MULTIFUENTE", "TECHNICAL_SUPPORT", [
       ...(() => {
         const result = executiveModel.multisourceAnalysis.technicalMetadata.governedAnalysis;
         if (!result) return [];
-        return [result.summary, `Salida derivada pendiente de revisión PPC: ${result.humanValidationStatus}.`,
+        return [objective?(result.humanValidationStatus==='PENDING_REVIEW'?'Las relaciones entre fuentes se conservan para valorar su utilidad respecto al objetivo, pendientes de revisión PPC. No constituyen una conclusión institucional validada.':'El anexo conserva los vínculos documentados entre fuentes y sus limitaciones para valorar el objetivo del análisis. Esta información no certifica por sí sola el cumplimiento de la meta.'):result.humanValidationStatus==='PENDING_REVIEW'&&result.supportStatus!=='INSUFFICIENT_DATA'?"Contraste de la hipótesis pendiente de revisión PPC. Las referencias de apoyo y de contraste se conservan para valoración humana; no constituyen una refutación validada.":result.summary, "Las conclusiones institucionales requieren revisión PPC.",
           `Referencias de apoyo: ${result.supportingReferences.join(", ") || "sin referencias admitidas"}.`,
           `Referencias de contraste: ${result.contradictingReferences.join(", ") || "sin referencias admitidas"}.`,
           `Orígenes independientes: ${result.independentSources.join(", ") || "no establecidos"}.`,
@@ -591,11 +645,11 @@ export function buildExecutiveGeointTechnicalAnnexModel(
       `Vigencia: ${executiveModel.prospectiveAnalysis.vigencia}`,
       ...executiveModel.prospectiveAnalysis.limitaciones.map((item) => `Limitacion: ${item}`),
     ] : [] , [], true),
-    section("hypothesis-history", "HIPÓTESIS E HISTORIAL", "TECHNICAL_SUPPORT", [
+    section("hypothesis-history", objective?"OBJETIVO DEL ANÁLISIS Y VERSIÓN":"HIPÓTESIS E HISTORIAL", "TECHNICAL_SUPPORT", objective?[`Objetivo del análisis: ${objective.text}`,`Versión: ${objective.version}. Registro: ${objective.id}. Autoría: ${objective.authorUsername}. Fecha: ${objective.createdAt}.`,'El objetivo orienta el estudio; no es un hallazgo ni una conclusión validada.']:dedupe([
       firstText(institutionalInput.hypothesis.initialHypothesis, "NO DISPONIBLE EN EL EXPEDIENTE"),
       firstText(institutionalInput.hypothesis.currentHypothesis, "NO DISPONIBLE EN EL EXPEDIENTE"),
       ...(institutionalInput.hypothesis.versions || []).map(item => firstText(item.text, item.status)),
-    ], [], true),
+    ]), [], true),
     section("technical-traceability", "TRAZABILIDAD TÉCNICA", "AUDIT_TRACEABILITY", [
       `Expediente: ${numeroExpediente}`,
       `Registros con trazabilidad: ${allTechnicalRecords.filter((record) => record.traceabilityIds.length).length}`,
@@ -604,22 +658,42 @@ export function buildExecutiveGeointTechnicalAnnexModel(
         ...(hasContextualDenue ? ["INEGI_DENUE"] : []),
       ]).join(", ") || "NO DISPONIBLE EN EL EXPEDIENTE"}`,
     ], [], true, [], documentModel.semanticIntegrity ? [{
-      headers: ["AFIRMACIÓN", "ESTADO", "FUENTES / EVIDENCIA", "VISUALES", "VALIDACIÓN"],
-      rows: documentModel.semanticIntegrity.narrativeClaims.map(claim => [
-        claim.claimId, claim.state, [...claim.sourceIds, ...claim.evidenceIds, ...claim.findingIds, ...claim.analysisIds].join("; "),
-        claim.visualIds.join("; "), (claim.validation as any[]).map(entry => entry.reviewedRelations?.length
-          ? entry.reviewedRelations.map((relation: any) => `${relation.humanReviewStatus}; ${relation.reviewedBy || "revisor no consignado"}; ${relation.reviewedAt || "fecha no consignada"}`).join("; ")
-          : typeof entry.status === "string" ? entry.status : entry.status?.eligibility || "No consignada").join("; "),
-      ]),
+      headers:['Clase de afirmación','Cantidad'],
+      rows:[...new Set(documentModel.semanticIntegrity.narrativeClaims.map(c=>c.state))].map(state=>[state,String(documentModel.semanticIntegrity!.narrativeClaims.filter(c=>c.state===state).length)]),
     }] : []),
     section("sources-limitations", "FUENTES, EXCLUSIONES Y LIMITACIONES", "AUDIT_TRACEABILITY", [
+      ...(institutionalInput.scinceContext?.publicationStatus==='PUBLISHABLE'?['INEGI. Censo de Población y Vivienda 2020 y SCINCE. Conteos censales y características del entorno urbano; referencia 2020. https://www.inegi.org.mx/programas/ccpv/2020/']:[]),
+      ...(denueEconomic.total?['INEGI. Directorio Estadístico Nacional de Unidades Económicas. Registros incorporados al expediente; fecha y versión de consulta conservadas en sus datos de origen. https://www.inegi.org.mx/app/mapa/denue/']:[]),
+      ...scinceRecentMunicipalReferences(institutionalInput.scinceContext).map(ref=>'INEGI. Encuesta Intercensal 2025. Contexto del municipio completo de '+ref.name+'. Consulta: '+ref.retrievedAt.slice(0,10)+'. '+ref.sourceUrl),
+      'Coberturas: las unidades territoriales relacionadas, las unidades con indicadores censales y las manzanas con datos de entorno urbano pueden diferir. Las tablas conservan sus respectivos universos y los valores sin dato no se sustituyen por cero.',
+      'No se dispone de un estimador temporal validado para actualizar la población de esta zona. Se publican los totales censales de referencia con su cobertura, sin prorrateo por superficie ni extrapolación municipal.',
       `Elementos excluidos por gobernanza: ${institutionalInput.exclusions.length}`,
       `Declaraciones de límite: ${institutionalInput.disclosures.length}`,
       ...institutionalInput.exclusions.map((item) => `Exclusión ${firstText(item.itemType)}: ${firstText(item.reason)}`),
       ...institutionalInput.disclosures.map((item) => `Declaracion ${firstText(item.itemType)}: ${firstText(item.message)}`),
+      ...(institutionalInput.reviewedPerfiladorSweepLines ?? []).filter(line=>!/^Panorámica|SHA-256|Vista |Referencia de captura/i.test(line)).slice(0,8),
+      ...(institutionalInput.reviewedPerfiladorSweepLines?.length ? ['El detalle íntegro del barrido revisado se conserva en el adjunto Barrido-GEOINT-revisado.json.'] : []),
+      ...(institutionalInput.reviewedAttachments ?? []).flatMap(attachment => [
+        `Cruce de anexo revisado · ${attachment.name} · ${attachment.id}`,
+        attachment.summary,
+        `Referencia SHA-256 · ${attachment.sha256}`,
+        ...(attachment.sourceIds.length ? [`Fuentes ofrecidas para el contraste · ${attachment.sourceIds.join(", ")}`] : []),
+        ...(attachment.matches ?? []).map(match => `${match.locator} · ${match.excerpt} · ${match.relevance}`),
+        ...(attachment.limitations ?? []).map(limitation => `Limitación · ${limitation}`),
+      ]),
     ], [], true),
   ];
 
+  const reviewedCifa=(institutionalInput.reviewedAssistantSources??[]).filter(row=>row.origin==='PERFILADOR_CIFA_SWEEP');
+  if(reviewedCifa.length){const osintSection=sections.find(s=>s.sectionId==='osint')!;osintSection.title='FUENTES ABIERTAS Y ANÁLISIS CIFA REVISADOS';osintSection.status='READY';osintSection.content=osintSection.content.filter(t=>t!=='NO DISPONIBLE EN EL EXPEDIENTE');osintSection.content.push('Los registros OSINT admitidos y los análisis CIFA revisados se presentan por separado. Un análisis revisado no convierte automáticamente cada referencia adquirida en corroboración territorial.');for(const row of reviewedCifa){osintSection.content.push(`CIFA revisado: ${row.id}; revisión ${row.reviewedAt}; persona revisora ${row.reviewedBy}.`,cifaEditorialSummary(row)||'Sin síntesis editorial disponible.');const coverage=row.cifaResult?.coverage??[];if(coverage.length)osintSection.tables.push({headers:['Proveedor','Consulta ejecutada','Estado','Registros','Ventana y limitación'],rows:coverage.map((c:any)=>[String(c.provider??c.sourceKey??''),String(c.query??''),String(c.status??''),String(c.count??0),c.effectiveCoverage?.effectiveWindow?c.effectiveCoverage.effectiveWindow.from+' a '+c.effectiveCoverage.effectiveWindow.to:'Ventana no acreditada; sin resultados no acredita ausencia'])});}}
+  const contextual=institutionalInput.pandillasContextReferences??[];
+  if(contextual.length){let gangSection=sections.find(s=>s.sectionId==='gang-intelligence');if(!gangSection){gangSection=section('gang-intelligence','REFERENCIAS CONTEXTUALES DE PANDILLAS','TECHNICAL_SUPPORT',[],[]);sections.push(gangSection);}gangSection.status='READY';gangSection.content=gangSection.content.filter(t=>t!=='NO DISPONIBLE EN EL EXPEDIENTE');gangSection.content.push('Inventario documental del catálogo consultado. Las referencias sin coordenadas se excluyen del cruce espacial. Las zonas declaradas no prueban presencia, colindancia ni influencia; requieren revisión analista/PPC.');gangSection.tables.push({headers:['Referencia','Grupo','Zona declarada','Colonia / texto de domicilio','Motivo y estado'],rows:contextual.map(r=>[r.referenceId,r.groupName,r.declaredZone,[r.neighborhood,r.addressText].filter(Boolean).join('; '),r.reason+'; '+r.association+'; pendiente de revisión'])});}
+  const selectedTemporal=incidence?.sharedInstitutionalSources?.channels?.[0]?.selectedTemporal;
+  if(selectedTemporal){const target=sections.find(s=>s.sectionId==='incidence')!;target.tables.push(...[['Año',selectedTemporal.byYear],['Día ISO (1=lunes, 7=domingo)',selectedTemporal.byWeekday],['Hora de fuente (00:00 requiere verificación)',selectedTemporal.byHour]].map(([label,buckets])=>({headers:[String(label),'Registros con fecha válida'],rows:(buckets as any[]).map(b=>[b.value??'Sin hora',String(b.records)])})));}
+  for(const chart of ['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes(documentModel.technicalMetadata.editorialContract||'')?buildInstitutionalDescriptiveCharts(institutionalInput.scinceContext,institutionalInput.denuePois??[]):[]){const target=sections.find(section=>section.sectionId===(chart.visualId.endsWith('denue')?'denue':'scince'));if(target)(target.charts??=[]).push(chart);}
+  const censusSection=sections.find(section=>section.sectionId==='scince');
+  const growthScenario=censusAnnualGrowthScenario(institutionalInput.scinceContext,institutionalInput.generatedAt);
+  if(censusSection&&growthScenario)censusSection.censusGrowthScenario=growthScenario;
   const partialSections = sections.map((item) => ({
     ...item,
     status: item.content.includes("NO DISPONIBLE EN EL EXPEDIENTE") && item.records.length === 0 ? "PARTIAL" as const : item.status,
@@ -667,9 +741,10 @@ export function buildExecutiveGeointTechnicalAnnexModel(
       aiCalls: false,
       geometryGenerated: false,
       secondReportEngine: false,
-      inputMutated: JSON.stringify(institutionalInput) !== snapshot,
+      inputMutated: canonicalSemanticDigest(institutionalInput) !== snapshot,
     },
       technicalMetadata: {
+      reviewedPerfiladorSweepLines: structuredClone(institutionalInput.reviewedPerfiladorSweepLines ?? []),
         reservedSections: canonicalSemanticValue(partialSections),
       modelName: "ExecutiveGeointTechnicalAnnexModel",
       semanticIntegrity: documentModel.semanticIntegrity,

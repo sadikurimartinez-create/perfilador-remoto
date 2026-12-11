@@ -20,8 +20,8 @@ export interface ScinceAnalysisArea {
   geometry: FirestoreSafeCanonicalProjectGeography;
   sourceGeometryRevision: string;
   sourceGeographyId: string;
-  calculationMethod: 'LOCAL_AEQD_WGS84_CIRCUMSCRIBED_128_V1';
-  centerMethod: 'SOURCE_POINT' | 'METRIC_LINE_MIDPOINT' | 'METRIC_MINIMUM_BOUNDING_CIRCLE';
+  calculationMethod: 'LOCAL_AEQD_WGS84_CIRCUMSCRIBED_128_V1' | 'PERFILADOR_RECTOR_SPHERICAL_128_V2' | 'PERFILADOR_CANONICAL_CENTROID_SPHERICAL_128_V3';
+  centerMethod: 'SOURCE_POINT' | 'METRIC_LINE_MIDPOINT' | 'METRIC_MINIMUM_BOUNDING_CIRCLE' | 'ENDPOINT_MIDPOINT' | 'ENCLOSING_BOUNDS' | 'CANONICAL_CENTROID';
   projection: string;
   configuration: ScinceRadiusConfiguration;
   containmentVerified: true;

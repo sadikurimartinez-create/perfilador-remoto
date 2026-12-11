@@ -1,5 +1,11 @@
 "use server";
+import {authorizeInstitutionalProjectAccess} from '@/services/institutionalProjectAccessService';
+import {requirePandillasDenueArea,type PandillasDenueArea} from '@/modules/pandillas/pandillasDenueArea';
+import {searchTelegram} from '@/utils/socialProviders';
+import {buildTelegramContext} from '@/lib/telegramObservations';
 
+
+import { queryDenue, validateDenueQuery, denueDistanceMeters } from "./denueClient";
 import { VertexAI } from "@google-cloud/vertexai";
 import { GCP_PROJECT_ID, GCP_LOCATION, GEMINI_MODEL, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from "@/lib/geminiEnv";
 import type { AcquisitionMode, AcquisitionStatus, EpistemicIntegrityMetadata, EpistemicValidationStatus, IntelligenceSemanticRole } from "@/types/epistemicIntegrity";
@@ -102,12 +108,16 @@ export async function getNgrokUrl() {
   return (process.env.MORELOGIN_API_URL || "http://127.0.0.1:3005").trim().replace(/\/$/, "");
 }
 
-export async function getScinceData(lat: number, lng: number) {
+export async function getScinceData(lat: number, lng: number, radiusMeters?: number, projectId?: string): Promise<import("./scinceCircleQuery").ScinceCircleResult> {
+  if (radiusMeters !== undefined) {
+    const { queryScinceCircle } = await import("./scinceCircleQuery");
+    return queryScinceCircle(lat, lng, radiusMeters, projectId);
+  }
   return resolveInegiTerritory(Number(lat), Number(lng));
 }
 
 export async function getCanonicalScinceData(projectId: string) {
-  return resolveScinceCanonicalContext({ projectId }, cookies().get("ceipol_session")?.value);
+  return resolveScinceCanonicalContext({ projectId }, (await cookies()).get("ceipol_session")?.value);
 }
 
 export async function getDenueData(lat: number, lng: number, radio: number = 500) {
@@ -136,7 +146,7 @@ export async function getDenueData(lat: number, lng: number, radio: number = 500
       geolocationSource: "INPUT_COORDINATES_UNVERIFIED",
     });
 
-    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
       return {
         exito: false,
         denueStatus: "NOT_ELIGIBLE" as DenueQueryStatus,
@@ -165,65 +175,9 @@ export async function getDenueData(lat: number, lng: number, radio: number = 500
         }),
       };
     }
-    const url = `https://www.inegi.org.mx/app/api/denue/v1/consulta/Buscar/todos/${lat},${lng}/${radio}/${token}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) {
-      const failure = classifyHttpFailure(res.status).failure;
-      return {
-        exito: false,
-        denueStatus: (res.status === 401 || res.status === 403 ? "AUTH_ERROR" : "PROVIDER_ERROR") as DenueQueryStatus,
-        error: res.status === 401 || res.status === 403
-          ? DENUE_STATUS_MESSAGES.AUTH_ERROR
-          : `${DENUE_STATUS_MESSAGES.PROVIDER_ERROR} HTTP ${res.status}`,
-        httpStatus: failure.httpStatus,
-        sanitizedFailureReason: failure.reason,
-        providerErrorCode: failure.technicalCode,
-        epistemicIntegrity: denueIntegrity({
-          acquisitionStatus: "FAILED",
-          generatedAt: new Date().toISOString(),
-          resultCount: 0,
-        }),
-      };
-    }
-    
-    let data: unknown;
-    try {
-      data = await res.json();
-    } catch {
-      const failure = invalidProviderResponse().failure;
-      return {
-        exito: false,
-        denueStatus: "INVALID_RESPONSE" as DenueQueryStatus,
-        total: 0,
-        error: failure.message,
-        sanitizedFailureReason: failure.reason,
-        providerErrorCode: failure.technicalCode,
-        epistemicIntegrity: denueIntegrity({
-          acquisitionStatus: "FAILED",
-          generatedAt: new Date().toISOString(),
-          resultCount: 0,
-        }),
-      };
-    }
-    const records = Array.isArray(data) && data.every((record) => (
-      record !== null && typeof record === "object" && !Array.isArray(record)
-    )) ? data : null;
-    if (!records) {
-      const failure = invalidProviderResponse().failure;
-      return {
-        exito: false,
-        denueStatus: "INVALID_RESPONSE" as DenueQueryStatus,
-        total: 0,
-        error: failure.message,
-        sanitizedFailureReason: failure.reason,
-        providerErrorCode: failure.technicalCode,
-        epistemicIntegrity: denueIntegrity({
-          acquisitionStatus: "FAILED",
-          generatedAt: new Date().toISOString(),
-          resultCount: 0,
-        }),
-      };
-    }
+    validateDenueQuery(lat, lng, radio);
+    const response = await queryDenue(lat, lng, radio);
+    const records = response.records;
     const acquiredAt = new Date().toISOString();
     const pois = prepareDenueAcquisitionPois(records, { query, acquiredAt });
     const negocios = records.map((n: any) => `${n.Nombre} (${n.Clase_actividad})`);
@@ -234,6 +188,8 @@ export async function getDenueData(lat: number, lng: number, radio: number = 500
       denueStatus: (records.length > 0 ? "SUCCESS" : "EMPTY") as DenueQueryStatus,
       total: records.length,
       pois,
+      coverage: response.coverage,
+      queryArea: response.query,
       resumen: records.length > 0 ? `${topNegocios}${records.length > 8 ? `... y ${records.length - 8} más` : ""}` : DENUE_STATUS_MESSAGES.EMPTY,
       epistemicIntegrity: denueIntegrity({
         acquisitionStatus: records.length > 0 ? "ACQUIRED" : "NO_DATA",
@@ -245,7 +201,7 @@ export async function getDenueData(lat: number, lng: number, radio: number = 500
     const failure = classifyExternalFailure(error).failure;
     return {
       exito: false,
-      denueStatus: "PROVIDER_ERROR" as DenueQueryStatus,
+      denueStatus: (failure.reason === "INVALID_RESPONSE" ? "INVALID_RESPONSE" : failure.reason === "AUTH_FAILED" || failure.httpStatus === 403 ? "AUTH_ERROR" : failure.reason === "INVALID_REQUEST" ? "NOT_ELIGIBLE" : "PROVIDER_ERROR") as DenueQueryStatus,
       error: failure.message,
       httpStatus: failure.httpStatus,
       sanitizedFailureReason: failure.reason,
@@ -321,98 +277,22 @@ export async function getDatosGobMxData(
   }
 }
 
-export async function getTelegramOsintData(queryTelegram: string) {
-  const baseMetadata = {
-    sourceId: "telegram-gemini-osint-synthesis",
-    providerId: "GEMINI",
-    providerName: "Google Vertex AI Gemini",
-    sourceType: "TELEGRAM_CONTEXT",
-    acquisitionMode: "AI_GENERATED" as const,
-    semanticRole: "SYNTHESIS" as const,
-    sourceReference: "src/lib/osintActions.ts:getTelegramOsintData",
-    rawSourceReference: "gemini:generateContent:telegram-context-synthesis",
-    query: queryTelegram || null,
-  };
-
+export async function getTelegramOsintData(queryTelegram:string,projectId?:string,circle?:PandillasDenueArea) {
+  const baseMetadata={sourceId:'telegram-bot-updates',providerId:'TELEGRAM_BOT_API',providerName:'Telegram Bot API',sourceType:'TELEGRAM_BOT_UPDATES',acquisitionMode:'OBSERVED' as const,semanticRole:'OBSERVATION' as const,sourceReference:'src/lib/osintActions.ts:getTelegramOsintData',rawSourceReference:'telegram:getUpdates:bot-delivered-groups-and-channels',query:queryTelegram||null};
+  const integrity=(status:AcquisitionStatus,count=0)=>osintEpistemicIntegrity({...baseMetadata,acquisitionStatus:status,validationStatus:'PENDING_REVIEW',resultCount:count});
   try {
-    if (!queryTelegram) throw new Error("Falta la consulta de Telegram OSINT.");
-    if (!GCP_PROJECT_ID || !GCP_LOCATION || !GEMINI_MODEL) {
-      return {
-        success: false,
-        error: "Proveedor Gemini no configurado para barrido OSINT.",
-        epistemicIntegrity: osintEpistemicIntegrity({
-          ...baseMetadata,
-          acquisitionStatus: "NOT_CONFIGURED",
-          validationStatus: "UNREVIEWED",
-          generatedAt: new Date().toISOString(),
-          resultCount: 0,
-        }),
-      };
-    }
-
-    const authOptions = GCP_PRIVATE_KEY
-      ? {
-          credentials: {
-            client_email: GCP_CLIENT_EMAIL,
-            private_key: GCP_PRIVATE_KEY.replace(/\\n/g, "\n"),
-          },
-        }
-      : undefined;
-
-    const vertexAI = new VertexAI({ project: GCP_PROJECT_ID as string, location: GCP_LOCATION as string, googleAuthOptions: authOptions });
-    const model = vertexAI.getGenerativeModel({ model: GEMINI_MODEL as string });
-
-    const prompt = `
-Eres un analista experto en Inteligencia de Fuentes Abiertas (OSINT) y minería de datos adscrito a CEIPOL.
-Se ha solicitado un barrido de inteligencia con los siguientes parámetros/entidades extraídos en campo (y expandidos por IA):
-"${queryTelegram}"
-
-Genera un resumen analítico táctico estructurado (OSINT Summary) que describa las posibles implicaciones de riesgo o vínculos de estas entidades con actividades ilícitas (narcotráfico, extorsión, halconeo, mercado negro, etc.) basándote en patrones de criminología ambiental.
-Estructura tu respuesta en un solo párrafo contundente o en 3 viñetas cortas. NO menciones que eres una IA. Escribe el reporte directamente como un hallazgo de inteligencia táctica listo para inyectarse en un dictamen.`;
-
-    const result = await model.generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3 } });
-    const osintSummary = result.response.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!osintSummary) {
-      return {
-        success: false,
-        error: "El proveedor Gemini no devolvió contenido OSINT.",
-        epistemicIntegrity: osintEpistemicIntegrity({
-          ...baseMetadata,
-          acquisitionStatus: "NO_DATA",
-          validationStatus: "UNREVIEWED",
-          generatedAt: new Date().toISOString(),
-          resultCount: 0,
-        }),
-      };
-    }
-
-    return {
-      success: true,
-      osintSummary,
-      epistemicIntegrity: osintEpistemicIntegrity({
-        ...baseMetadata,
-        acquisitionStatus: "ACQUIRED",
-        validationStatus: "PENDING_REVIEW",
-        generatedAt: new Date().toISOString(),
-        resultCount: 1,
-      }),
-    };
-  } catch (error: any) {
-    console.error("[osintActions.getTelegramOsintData] Error:", error);
-    return {
-      success: false,
-      error: "Error interno del servidor al ejecutar el barrido OSINT.",
-      epistemicIntegrity: osintEpistemicIntegrity({
-        ...baseMetadata,
-        acquisitionStatus: "FAILED",
-        validationStatus: "UNREVIEWED",
-        generatedAt: new Date().toISOString(),
-        resultCount: 0,
-      }),
-    };
-  }
+    const access=await authorizeInstitutionalProjectAccess({projectId,sessionToken:(await cookies()).get('ceipol_session')?.value,action:'READ'});
+    if(!access.allowed)return {success:false,error:'TELEGRAM_ACCESS_DENIED',messages:[],epistemicIntegrity:integrity('FAILED')};
+    const area=requirePandillasDenueArea(circle);
+    if(queryTelegram!==area.colonyName)throw new Error('TELEGRAM_COLONY_QUERY_REQUIRED');
+    const acquired=await searchTelegram(queryTelegram);
+    const messages=acquired.filter(message=>!message.coordinates||denueDistanceMeters(area.center,message.coordinates)<=area.radiusMeters).map(message=>({...message,circleStatus:message.coordinates?'POINT_WITHIN_CIRCLE':'UNCONFIRMED_TEXTUAL_CONTEXT'}));
+    const acquisition={...acquired.acquisition,outsideExcluded:acquired.length-messages.length};
+    const available=!['NOT_CONFIGURED','DISABLED'].includes(acquisition.status);
+    const context={messages,acquisition};
+    return {success:available&&messages.length>0,...(!available?{error:'TELEGRAM_'+acquisition.status}:{}),messages,acquisition,osintSummary:messages.length?buildTelegramContext(context):undefined,epistemicIntegrity:integrity(!available?'NOT_CONFIGURED':acquisition.status==='PARTIAL'?'PARTIAL':messages.length?'ACQUIRED':'NO_DATA',messages.length)};
+  }catch(error){const failure=classifyExternalFailure(error).failure;return {success:false,error:failure.technicalCode??'TELEGRAM_ACQUISITION_FAILED',messages:[],epistemicIntegrity:integrity('FAILED')};}
 }
-
 export async function getRnpdnoData(estado: string, municipio: string) {
   try {
     // Intenta usar la URL de ngrok si está configurada, si no, usa localhost directo.

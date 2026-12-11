@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { getInstitutionalAdminDb } from '@/lib/firebaseAdmin';
 import { authorizeInstitutionalProjectAccess } from './institutionalProjectAccessService';
+import {authorizePandillasGangAccess} from './pandillasCatalogReadAccess';
 import type { MemberPhotoIdentity, PhotoAssociation, MemberPrimaryPhotoSelection, PhotoAuditEvent, PhotoActor, PhotoImageType, PhotoAssociationLevel } from '@/modules/pandillas/photo-evidence/contracts';
 import { expectedPhotoVersion, photoId, primarySelectionId } from '@/modules/pandillas/photo-evidence/storagePaths';
 import { legacyMemberFingerprint, verifyLegacyBinding } from '@/modules/pandillas/photo-evidence/identity';
@@ -14,6 +15,7 @@ import type { PhotoAsset } from '@/modules/pandillas/photo-evidence/contracts';
 import type { MultimodalEvidenceContract } from '@/utils/multimodalEvidenceContract';
 import { getInstitutionalAdminBucket } from '@/lib/firebaseAdmin';
 import { ProjectAccessError } from '@/types/institutionalProjectAccess';
+import { resolvePandillasMasterVersion } from '@/modules/pandillas/pandillasMasterContracts';
 import { verifyPandillasStoredPhotoFile } from './institutionalPandillasPhotoAssetService';
 
 type Scope = { projectId: string; gangId: string };
@@ -162,11 +164,14 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
   overrides: Partial<Dependencies> & { bucket?: typeof getInstitutionalAdminBucket } = {}) {
   const deps = { ...defaults, ...overrides };
   photoId(input.projectId); photoId(input.gangId);
-  const grant = await deps.authorize({ sessionToken: session, projectId: input.projectId, action: 'READ' });
+  const grant = await (overrides.authorize?deps.authorize({sessionToken:session,projectId:input.projectId,action:'READ'}):authorizePandillasGangAccess({sessionToken:session,projectId:input.projectId,gangId:input.gangId,action:'READ'}));
   if (!grant.allowed) throw new ProjectAccessError(grant.code);
   const db = deps.database();
-  const resolved = await db.runTransaction(async tx => {
+  const snapshot = await db.runTransaction(async tx => {
     const { project, gang } = await context(db, tx, input);
+    const masterVersion = resolvePandillasMasterVersion(gang);
+    // E25 requires a safe integer revision; preserve the legacy resolver's semantics.
+    const masterUpdatedAt = Number.isSafeInteger(masterVersion.updatedAt) ? masterVersion.updatedAt : null;
     if (project.lifecycleDeletionPending || gang.lifecycleDeletionPending || !Array.isArray(gang.integrantes)
       || gang.integrantes.length > 200) throw new Error('R4_DOSSIER_UNAVAILABLE');
     const identities = await tx.get(db.collection(collection(input.projectId, 'Identities')).where('gangId', '==', input.gangId).limit(201));
@@ -188,9 +193,9 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
     const documentIds = [...associations.values(), ...additionalRows].filter(row => row && typeof row.documentId === 'string').map(row => row.documentId)
       .filter(id => { try { photoId(id); return true; } catch { return false; } });
     const documents = await getAll(documentIds.map(id => `projects/${input.projectId}/documents/${id}`));
-    return Promise.all(gang.integrantes.map(async (member: any) => {
+    const rowsResolved = await Promise.all(gang.integrantes.map(async (member: any) => {
       const memberFingerprint = await legacyMemberFingerprint(member);
-      const fallback = { memberFingerprint, memberId: null as string | null, photo: null as ReturnType<typeof resolvePrimaryPhotoMetadata>, derivedSize: 0, additional: [] as Array<{ photo: ReturnType<typeof resolveAdditionalPhotoMetadata>; derivedSize: number }> };
+      const fallback = { memberFingerprint, memberId: null as string | null, identityVersion: null as number | null, photo: null as ReturnType<typeof resolvePrimaryPhotoMetadata>, derivedSize: 0, additional: [] as Array<{ photo: ReturnType<typeof resolveAdditionalPhotoMetadata>; derivedSize: number }> };
       // The image injection deliberately excludes these documentary identities.
       const normalized = String(member.nombre).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
       if (/yordi alejandro|angel ricardo gonzalez sanchez/.test(normalized)) return fallback;
@@ -199,7 +204,7 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
       if (matches.length !== 1) return fallback;
       const identity = matches[0];
       try {
-        if (!valid.includes(identity)) return fallback;
+        if (!valid.includes(identity) || !Number.isSafeInteger(identity.version) || identity.version < 1) return fallback;
         await verifyLegacyBinding(gang, identity);
         const additional = additionalRows.filter(a => a.id === a._documentId && a.memberIdentityId === identity.id).flatMap(a => {
           try {
@@ -212,20 +217,22 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
           } catch { return []; }
         }).sort((a, b) => a.photo.associationId.localeCompare(b.photo.associationId));
         const selection = selections.get(primarySelectionId(input.gangId, identity.id));
-        if (!selection) return { ...fallback, memberId: identity.id, additional };
+        if (!selection) return { ...fallback, memberId: identity.id, identityVersion: identity.version, additional };
         const association = associations.get(selection.associationId);
         const document = association && documents.get(association.documentId);
         if (!document || document.id !== association.documentId || document.multimodalEvidence?.humanValidationStatus !== 'APPROVED'
           || document.multimodalEvidence?.documentId !== document.id || document.multimodalEvidence?.expedienteId !== input.projectId
           || document.multimodalEvidence?.forensicIntegrity?.hashStatus !== 'REAL_FILE_HASH'
-          || document.multimodalEvidence?.forensicIntegrity?.rawSha256 !== document.photoAsset?.original?.sha256) return { ...fallback, memberId: identity.id };
+          || document.multimodalEvidence?.forensicIntegrity?.rawSha256 !== document.photoAsset?.original?.sha256) return { ...fallback, memberId: identity.id, identityVersion: identity.version };
         const photo = resolvePrimaryPhotoMetadata(input.projectId, input.gangId, identity.id, identity, selection, association, document);
-        return { memberFingerprint, memberId: identity.id, photo, derivedSize: document.photoAsset.derived.size, additional };
+        return { memberFingerprint, memberId: identity.id, identityVersion: identity.version, photo, derivedSize: document.photoAsset.derived.size, additional };
       } catch { return fallback; }
     }));
+    return {masterUpdatedAt, rows: rowsResolved};
   }, { readOnly: true });
+  const resolved = snapshot.rows;
   // Recheck READ after the snapshot and before producing any capability URL.
-  const fresh = await deps.authorize({ sessionToken: session, projectId: input.projectId, action: 'READ' });
+  const fresh = await (overrides.authorize?deps.authorize({sessionToken:session,projectId:input.projectId,action:'READ'}):authorizePandillasGangAccess({sessionToken:session,projectId:input.projectId,gangId:input.gangId,action:'READ'}));
   if (!fresh.allowed) throw new ProjectAccessError(fresh.code);
   if (fresh.actor.institutionalUserId !== grant.actor.institutionalUserId) throw new ProjectAccessError('PROJECT_ACCESS_DENIED');
   const expiresAt = deps.now() + 120000;
@@ -259,11 +266,11 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
       const photo = await signPhoto(entry);
       if (photo) additionalPhotos.push(photo);
     }
-    return { memberId: row.memberId, memberFingerprint: row.memberFingerprint, hasPrimaryPhoto: !!primary,
+    return { memberId: row.memberId, identityVersion: row.identityVersion, memberFingerprint: row.memberFingerprint, hasPrimaryPhoto: !!primary,
       assetId: primary?.assetId ?? null, derivedUrl: primary?.derivedUrl ?? null, primaryPhoto: primary, additionalPhotos };
   }));
-  const final = await deps.authorize({ sessionToken: session, projectId: input.projectId, action: 'READ' });
+  const final = await (overrides.authorize?deps.authorize({sessionToken:session,projectId:input.projectId,action:'READ'}):authorizePandillasGangAccess({sessionToken:session,projectId:input.projectId,gangId:input.gangId,action:'READ'}));
   if (!final.allowed) throw new ProjectAccessError(final.code);
   if (final.actor.institutionalUserId !== grant.actor.institutionalUserId) throw new ProjectAccessError('PROJECT_ACCESS_DENIED');
-  return { projectId: input.projectId, gangId: input.gangId, expiresAt, items };
+  return { projectId: input.projectId, gangId: input.gangId, masterUpdatedAt: snapshot.masterUpdatedAt, expiresAt, items };
 }

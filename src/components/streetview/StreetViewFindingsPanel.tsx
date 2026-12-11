@@ -4,6 +4,7 @@ import * as React from "react";
 import { useState, useEffect } from "react";
 import { useProject } from "@/context/ProjectContext";
 import { EvidencePpcReviewCard } from "../EvidencePpcReviewPanel";
+import {PerfiladorHumanFindingForm} from '../PerfiladorHumanFindingForm';
 import { persistInstitutionalGeointEntity } from "@/lib/institutionalGeointEntityActions";
 import { ppcReviewDisplayStatus, reconcileStreetViewReviewItems, reviewStateLabels } from "@/utils/institutionalEvidenceReview";
 import type { GeointGovernanceStatus, GeointGovernanceStatusValue } from "@/types/geointGovernance";
@@ -134,7 +135,7 @@ function getCandidateDisplay(capture: any) {
   };
 }
 
-export function StreetViewFindingsPanel({ expedienteId, captures = [], onCaptureStatusChange,
+export function StreetViewFindingsPanel({ expedienteId, captures = [], onCaptureStatusChange,onFindingCreated,
   onTriggerTemporalComparison }: StreetViewFindingsPanelProps) {
   const { isReadOnly } = useProject();
   const [records, setRecords] = useState<any[]>([]);
@@ -155,8 +156,11 @@ export function StreetViewFindingsPanel({ expedienteId, captures = [], onCapture
     [...records, ...captures.filter(item => item.reviewTarget?.source !== "TACTICAL_STREET_VIEW"), ...confirmedRecords]);
   // Preserve locators of already reconciled album resources.
   const selected = items.find(item => `${item.reviewTarget.source}:${item.reviewTarget.id}` === selectedId);
+  let imageNumber=0,findingNumber=0;
+  const labels=new Map(items.map(item=>[`${item.reviewTarget.source}:${item.reviewTarget.id}`,item.reviewTarget.source==='STREETVIEW_FINDING'?'Observación '+(++findingNumber):'Imagen '+(++imageNumber)]));
   return <section className="rounded-xl border border-slate-700 p-4 space-y-3" aria-label="Revisión PPC Street View">
-    <h3 className="font-semibold text-slate-200">Revisión PPC Street View — recursos existentes</h3>
+    <h3 className="font-semibold text-slate-200">Revisar imágenes y observaciones del informe</h3>
+    <p className="text-sm">Selecciona una imagen para revisarla. Validar la imagen confirma su uso como evidencia; registrar una observación indica qué aporta al informe.</p>
     {loading && <p>Comprobando recursos persistidos…</p>}
     {loadError && <p role="alert">No se pudo cargar la colección de hallazgos. No se ha confirmado ninguna revisión.</p>}
     {items.length === 0 && <p>No hay capturas disponibles para revisión.</p>}
@@ -164,7 +168,7 @@ export function StreetViewFindingsPanel({ expedienteId, captures = [], onCapture
       {items.map(item => {
         const key = `${item.reviewTarget.source}:${item.reviewTarget.id}`;
         return <button key={key} type="button" onClick={() => setSelectedId(key)} className="rounded border border-slate-700 p-2 text-xs text-slate-200">
-          {item.reviewTarget.id} · {reviewStateLabels[ppcReviewDisplayStatus(item)]}
+          {labels.get(key)} · {reviewStateLabels[ppcReviewDisplayStatus(item)]}
         </button>;
       })}
     </div>
@@ -174,7 +178,9 @@ export function StreetViewFindingsPanel({ expedienteId, captures = [], onCapture
         onConfirmed={record => {
           setConfirmedRecords(previous => [...previous.filter(item => item.reviewTarget?.id !== record.reviewTarget.id), record]);
           onCaptureStatusChange?.(record.reviewTarget.id, record.estado, record);
+          if(record.reviewTarget.source==='STREETVIEW_FINDING'&&ppcReviewDisplayStatus(record)==='APPROVED')onFindingCreated?.(record);
         }} />
+      <PerfiladorHumanFindingForm key={'finding:'+expedienteId+':'+selectedId} projectId={expedienteId} item={selected} readOnly={isReadOnly||loading||loadError} onRegistered={async finding=>{setRecords(previous=>[...previous.filter(r=>r.id!==finding.id),finding]);await onFindingCreated?.(finding);}}/>
       {onTriggerTemporalComparison && <button type="button" onClick={() => onTriggerTemporalComparison(selected)}>Comparar Evidencia Temporal</button>}
     </>}
   </section>;

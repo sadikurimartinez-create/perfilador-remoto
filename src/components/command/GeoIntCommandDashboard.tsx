@@ -361,11 +361,11 @@ export default function GeoIntCommandDashboard() {
           <div className="flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
             <h1 className="text-base md:text-lg font-bold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-200 to-slate-400">
-              🏛️ GEOINT OPERATIONAL COMMAND DASHBOARD
+              Centro de Mando EIGO
             </h1>
           </div>
           <p className="text-[11px] text-slate-400 mt-1">
-            Centro de Mando Único Institucional • Sistema Operativo Geoespacial Unificado v2.4
+            Ecosistema de Inteligencia y Geointeligencia Operativa
           </p>
         </div>
 

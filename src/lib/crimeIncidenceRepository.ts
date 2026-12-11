@@ -1,3 +1,4 @@
+import {DEFAULT_ANALYSIS_RADIUS_METERS} from '@/utils/analysisAreaPolicy';
 ﻿import fs from "node:fs";
 import path from "node:path";
 import Papa from "papaparse";
@@ -194,7 +195,7 @@ export function buildPostgisCrimeIncidenceSpatialQuery(input: CrimeQueryInput): 
   const radiusFilter = input.spatialFilter?.type === "RADIUS" ? input.spatialFilter : null;
   const centerLng = radiusFilter?.lng ?? input.lng;
   const centerLat = radiusFilter?.lat ?? input.lat;
-  const radiusMeters = radiusFilter?.radiusMeters ?? input.radiusMeters ?? 1000;
+  const radiusMeters = radiusFilter?.radiusMeters ?? input.radiusMeters ?? DEFAULT_ANALYSIS_RADIUS_METERS;
 
   return {
     selectDistanceSql: `
@@ -421,7 +422,7 @@ export async function queryPostgisCrimeIncidence(input: CrimeQueryInput): Promis
 }
 
 export function queryCsvLegacyCrimeIncidence(input: CrimeQueryInput): CrimeQueryResult {
-  const radiusMeters = input.radiusMeters ?? 1000;
+  const radiusMeters = input.radiusMeters ?? DEFAULT_ANALYSIS_RADIUS_METERS;
   const projectRoot = process.cwd();
   const coverageStatus = determineAguascalientesCoverage(input.lat, input.lng);
   if (coverageStatus === "OUT_OF_COVERAGE") {
@@ -569,7 +570,7 @@ export async function queryCrimeIncidence(input: CrimeQueryInput): Promise<Crime
     return { ...postgis, datasetIdentity: configuredDatasetIdentity(postgis) };
   }
 
-  if (input.allowLegacyFallback === false) {
+  if (input.allowLegacyFallback === false || process.env.NODE_ENV === 'production') {
     return { ...postgis, datasetIdentity: configuredDatasetIdentity(postgis) };
   }
 

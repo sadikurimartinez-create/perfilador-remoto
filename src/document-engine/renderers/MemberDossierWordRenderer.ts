@@ -57,13 +57,13 @@ export async function hydrateDossierWordImages(view: MemberDossierView, observe?
     observe?.(stage, 'START');
     let photoStatus: number | undefined;
     try {
-    const response = await fetch(photo.url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
+    const response = await fetch(photo.url, { cache: 'no-store', credentials: photo.url.startsWith('/api/pandillas/gallery-image?')?'same-origin':'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
     photoStatus = response.status;
     if (!response.ok) throw new Error('DOSSIER_IMAGE_UNAVAILABLE');
     const mime = (response.headers.get('content-type') || '').split(';')[0];
     if (!['image/png', 'image/jpeg'].includes(mime)) throw new Error('DOSSIER_IMAGE_TYPE');
     const data = new Uint8Array(await response.arrayBuffer());
-    if (!data.length || data.length > 2 * 1024 * 1024) throw new Error('DOSSIER_IMAGE_SIZE');
+    if (!data.length || data.length > (photo.url.startsWith('/api/pandillas/gallery-image?')?4:2) * 1024 * 1024) throw new Error('DOSSIER_IMAGE_SIZE');
     if (photo.evidence) {
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data))).map(n => n.toString(16).padStart(2, '0')).join('');
       if (hash !== photo.evidence.derivedSha256 || mime !== photo.evidence.mimeType) throw new Error('DOSSIER_IMAGE_HASH');

@@ -19,7 +19,7 @@ export interface DossierPhoto {
   documentVersion: number; associationVersion: number; selectionVersion?: number;
   mimeType: 'image/jpeg' | 'image/png'; width: number; height: number;
 }
-export interface DossierPhotos { primary?: DossierPhoto; additional: DossierPhoto[] }
+export interface DossierPhotos { frontUrl?:string; primary?: DossierPhoto; additional: DossierPhoto[] }
 function validPhoto(value: any): value is DossierPhoto {
   try {
     const url = new URL(value.derivedUrl);

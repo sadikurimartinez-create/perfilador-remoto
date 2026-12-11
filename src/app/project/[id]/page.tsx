@@ -19,6 +19,7 @@ import {useOrganizationIsolatedMount} from '@/modules/pandillas/organizationLayo
 import { PandillasService } from "@/modules/pandillas/pandillas.service";
 import { GangGeoSweepPanel } from "@/components/GangGeoSweepPanel";
 import { WhatsappProjectSweepPanel } from "@/components/WhatsappProjectSweepPanel";
+import { PerfiladorWa5InstitutionalPanel } from "@/components/PerfiladorWa5InstitutionalPanel";
 import { SweepIntegrationModal } from "@/components/SweepIntegrationModal";
 import {
   addDoc,
@@ -478,6 +479,7 @@ function InstitutionalProjectWorkspacePage() {
               <GangGeoSweepPanel projectId={project.id} project={project} onUpdateProject={async()=>{await loadProject(project.id);}} />
             </div></PerfiladorFlowSection><PerfiladorFlowSection step="cifa"><div id="perfilador-whatsapp-sweep" className="scroll-mt-52 rounded-2xl border border-sky-500/50 bg-sky-950/15 p-2 sm:p-4">
               <WhatsappProjectSweepPanel projectId={project.id} project={project} hasPhotoAlbum={Array.isArray(album) && album.length > 0} hasGangsData={Boolean((project as any)?.gangs || (project as any)?.pandillas)} />
+              <div className="mt-4"><PerfiladorWa5InstitutionalPanel projectId={project.id} /></div>
             </div></PerfiladorFlowSection></>}
               onDeletePhoto={handleDeletePhoto}
               projectId={project.id}

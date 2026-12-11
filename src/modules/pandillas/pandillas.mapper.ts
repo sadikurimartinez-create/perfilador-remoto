@@ -8,13 +8,33 @@ import {
   type PandillasPendingNominalAssociationsProjection,
 } from '@/types/pandillasInfluenceZones';
 
+export interface MemberDomicile {
+  captureMode?: 'INEGI' | 'MANUAL';
+  capturedAddress?: import('@/lib/providers/googleProvider').GoogleAddressInput;
+  inegiReference?: import('@/types/inegiAddressReference').InegiAddressReference;
+  id: string;
+  domicilio: string;
+  principal: boolean;
+  georreferencia?: {lat:number;lng:number;confidence?:number;status?:string};
+}
 export interface GangMember {
+  memberRecordId?: string;
+  galleryIdentityKey?: string;
+  /** Versioned edit intent; removed by server before persistence. */
+  previousMemberFingerprint?: string;
+  newMemberRecord?: boolean;
+  domicilios?: MemberDomicile[];
+  blancoPrioritario?: boolean;
+  motivoBlancoPrioritario?: string;
+  otraClasificacionPrioritaria?: string;
   /** Private contract; institutional persistence/export not activated. */
   domicilioPrivado?: DossierPrivateAddress;
   nombre: string;
   alias: string;
   rol: string; // Legacy field, kept for backward compatibility
   edad?: number | string;
+  fechaNacimiento?: string;
+  estadoCivil?: string;
   antecedentes?: string;
   señasParticulares?: string;
   tatuajes?: string;
@@ -108,8 +128,14 @@ export interface GraffitiImage {
 }
 
 export interface GangEntity extends PandillasPendingNominalAssociationsProjection {
+  informationReservation?: import('./informationReservation').InformationReservation|null;
+  inegiInfluenceSelection?: {schemaVersion:string;cvegeo:string;municipalityCode:string;decisionReference:string;datasetVersionId:string;geometryFingerprint:string;sourcePackageSha256:string;colonyName:string;coverage:{center:{lat:number;lng:number};radiusMeters:number};selectedAt:string;selectedBy:string;executionMode:string};
+  /** Explicit colony coverage for DENUE; no implicit fixed-radius fallback. */
+  denueSweepArea?: import("./pandillasDenueArea").PandillasDenueArea;
   id?: string;
   projectId?: string;
+  /** Server-created module locator; not a CASE, grant or R4 member binding. */
+  pandillasCustody?: { schema: 'PANDILLAS_CUSTODY_V1'; masterGangId: string; custodyProjectId: string };
   nombre: string;
   aliasConocidos?: string;
   fechaRegistro?: number;

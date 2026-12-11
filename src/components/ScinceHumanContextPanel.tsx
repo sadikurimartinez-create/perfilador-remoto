@@ -1,17 +1,22 @@
 "use client";
 
+import {OrderedFlowAnalysisPanel} from '@/components/OrderedFlowAnalysisPanel';
+import {useAuth} from '@/context/AuthContext';
 import officialCatalog from "@/data/scince/inegi-cpv2020-catalog.json";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getCanonicalScinceData } from "@/lib/osintActions";
-import { getScinceQueryCapability, getScinceContextFreshness, prepareScinceContextIncorporation } from "@/lib/scinceHumanContextActions";
+import { getScinceQueryCapability, getPersistedScinceContextFreshness, prepareScinceContextIncorporation } from "@/lib/scinceHumanContextActions";
 import { createScinceHumanContextFlow, type ScinceHumanState } from "@/utils/scinceHumanContextFlow";
 import type { CanonicalProjectGeography } from "@/utils/canonicalProjectGeography";
 import type { ScinceCanonicalSuccess, ScinceSnapshotFreshness } from "@/types/scinceCanonicalSnapshot";
 import { CEIPOLButton } from "@/components/ui/CEIPOLButton";
 
 import { readScinceCanonicalGeography } from "@/utils/scinceQueryGeometry";
+import {SCINCE_CENSUS_COVERAGE_NOTE} from '@/utils/scinceReferenceTotals';
 
 type Props = {
+  coverageRadiusMeters?: number;
+  onCoverageSaved?: () => Promise<void>;
   canAnalyzeScince?: boolean;
   projectId: string;
   canonicalGeography: CanonicalProjectGeography | null | undefined;
@@ -42,11 +47,15 @@ export function ScinceObservedResult({ result }: { result: ScinceCanonicalSucces
   if(result.compactSnapshot) {
     const s=result.compactSnapshot,v=result.reviewView;
     if(!v || v.snapshotFingerprint!==s.audit.contentFingerprint)return <p className="text-xs text-amber-300">Vista SCINCE inválida. Consulte nuevamente.</p>;
+    const references=v.referenceTotals;
+    const presented=v.aggregateIndicators.map((row,index)=>({...row,referenceValue:references?.values[index]??null,missingUnits:references?.missingUnits[index]??0}));
     return <div className="space-y-3 text-xs" data-testid="scince-compact-result">
       <p>REQUIERE REVISIÓN PPC · Dato oficial INEGI 2020 · Sin estimación al año actual</p>
       <p>Dataset: {v.dataset.datasetId} · {v.dataset.referenceYear} · {v.dataset.version}</p>
       <p>Geografía: {v.geography.geographyType} · {v.geography.geographyId} · Vigencia: {freshnessLabels[v.freshness]}</p>
       <p>Unidades: {v.unitCount} · Completas: {v.coverageSummary.FULL_UNIT} · Parciales: {v.coverageSummary.PARTIAL_UNIT} · Sólo borde: {v.coverageSummary.TOUCHED_UNIT}</p>
+      <p className="rounded border border-cyan-800 p-3" role="note">{SCINCE_CENSUS_COVERAGE_NOTE}</p>
+      {references&&<p>Totales de referencia de {references.unitCount} {references.geographicLevel==='MANZANA'?'manzanas':'AGEB'} completas consultadas. No equivalen a cifras exactas dentro del radio.</p>}
       <details><summary>Metodología del entorno territorial</summary><dl className="grid grid-cols-2 gap-2">
         <dt>Centro de análisis</dt><dd>{v.analysisArea.center.lat}, {v.analysisArea.center.lng}</dd>
         <dt>Radio de cobertura</dt><dd>{v.analysisArea.coverageRadiusMeters.toFixed(2)} m</dd>
@@ -55,8 +64,8 @@ export function ScinceObservedResult({ result }: { result: ScinceCanonicalSucces
         <dt>Área aproximada analizada</dt><dd>{v.analysisArea.approximateAreaSquareMeters.toFixed(2)} m²</dd>
       </dl><p>Cifras de unidades fuente completas; sin prorrateo de población por área.</p></details>
       <div aria-label="Perfil oficial INEGI 2020">{Object.entries(dimensionLabels).map(([dimension,label])=>{
-        const values=v.aggregateIndicators.filter(i=>i.dimension===dimension);if(!values.length)return null;
-        return <details key={dimension}><summary>{label}</summary>{values.map(i=><p key={i.code}>{i.name}: {display(i.value)} · {i.status==='NOT_AGGREGATED'?'Sin agregado metodológicamente admisible':'Suma de unidades completas seleccionadas'}{i.reasonCode?` · ${i.reasonCode}`:''}</p>)}</details>;
+        const values=presented.filter(i=>i.dimension===dimension);if(!values.length)return null;
+        return <details key={dimension}><summary>{label}</summary>{values.map(i=><p key={i.code}>{i.name}: {references?(i.referenceValue===null?'No disponible':`${i.missingUnits?'Al menos':'Aprox.'} ${i.referenceValue.toLocaleString('es-MX')}${i.missingUnits?` · ${i.missingUnits} unidades sin dato publicable`:''}`):display(i.value)} · {references?'Referencia censal de unidades completas; sin prorrateo':i.status==='NOT_AGGREGATED'?'Sin agregado metodológicamente admisible':'Suma de unidades completas seleccionadas'}{!references&&i.reasonCode?` · ${i.reasonCode}`:''}</p>)}</details>;
       })}</div>
       <details><summary>Derivaciones reproducibles</summary>{v.derivedIndicators.map(i=><p key={i.name}>{i.name}: {i.value} · {i.formula}</p>)}</details>
       <details><summary>Procedencia INEGI</summary><p>{v.provenanceSummary.productName} · {v.provenanceSummary.censusSourceUrl}</p><p>Release: {v.release.releaseId} · Catálogo: {v.catalog.catalogVersion}</p><p>Importación: {v.provenanceSummary.completedAt} · Huella censal: {v.provenanceSummary.censusSha256}</p></details>
@@ -124,6 +133,7 @@ export function ScinceObservedResult({ result }: { result: ScinceCanonicalSucces
 }
 
 export function ScinceHumanContextPanel(props: Props) {
+  const {user}=useAuth();
   const [canAnalyze, setCanAnalyze] = useState(props.canAnalyzeScince === true);
   useEffect(() => { let active=true;setCanAnalyze(props.canAnalyzeScince === true);
     if (props.canAnalyzeScince === undefined) getScinceQueryCapability(props.projectId).then(allowed=>{if(active)setCanAnalyze(allowed);}).catch(()=>{if(active)setCanAnalyze(false);});
@@ -132,7 +142,7 @@ export function ScinceHumanContextPanel(props: Props) {
   const latest = useRef({...props, canAnalyze});
   latest.current = {...props, canAnalyze};
   // A change while consulting/incorporating cancels the pending decision, including local map edits.
-  const territoryRevision = JSON.stringify(props.canonicalGeography ?? null);
+  const territoryRevision = JSON.stringify([props.canonicalGeography ?? null,props.analysis?.scinceQueryConfiguration??null]);
   const [state, setState] = useState<ScinceHumanState>({ status: "IDLE", result: null, message: null });
   const [freshness, setFreshness] = useState<ScinceSnapshotFreshness | "CHECKING" | "UNAVAILABLE">("CHECKING");
   const [freshnessMessage, setFreshnessMessage] = useState<string | null>(null);
@@ -142,13 +152,14 @@ export function ScinceHumanContextPanel(props: Props) {
     return ()=>{publish(null);};
   },[props.projectId,props.canonicalGeography,state.result]);
   const snapshot = props.analysis?.scinceCanonicalSnapshot;
+  const snapshotFingerprint=(snapshot as {audit?:{contentFingerprint?:unknown}}|null)?.audit?.contentFingerprint;
   const hasLegacy = props.analysis?.scinceDemographics != null;
   const freshnessScope = useMemo(() => ({ projectId: props.projectId, territoryRevision, snapshot }),
     [props.projectId, territoryRevision, snapshot]);
   const [evaluatedScope, setEvaluatedScope] = useState<typeof freshnessScope | null>(null);
   const flow = useMemo(() => createScinceHumanContextFlow({
     context: () => ({ projectId: latest.current.projectId, readOnly: latest.current.isReadOnly,
-      canQuery: latest.current.canAnalyze, analysis: latest.current.analysis, territoryRevision: JSON.stringify(latest.current.canonicalGeography ?? null) }),
+      canQuery: latest.current.canAnalyze, analysis: latest.current.analysis, territoryRevision: JSON.stringify([latest.current.canonicalGeography??null,latest.current.analysis?.scinceQueryConfiguration??null]) }),
     query: getCanonicalScinceData, prepare: prepareScinceContextIncorporation,
     updateProjectDetails: details => latest.current.updateProjectDetails(details),
     setAnalysisResult: analysis => latest.current.setAnalysisResult(analysis), changed: setState,
@@ -164,7 +175,7 @@ export function ScinceHumanContextPanel(props: Props) {
     setFreshnessMessage(null);
     // Absence remains absence; legacy data is never submitted as a canonical snapshot.
     if (snapshot == null) { setFreshness("MISSING"); setEvaluatedScope(freshnessScope); return () => { active = false; }; }
-    getScinceContextFreshness(props.projectId, snapshot, props.canonicalGeography ?? null).then(response => {
+    getPersistedScinceContextFreshness(props.projectId, typeof snapshotFingerprint==='string'?snapshotFingerprint:null, props.canonicalGeography ?? null).then(response => {
       if (!active) return;
       setEvaluatedScope(freshnessScope);
       if (response.success) setFreshness(response.freshness.territorialFreshness);
@@ -180,14 +191,16 @@ export function ScinceHumanContextPanel(props: Props) {
   const busy = state.status === "CONSULTANDO" || state.status === "INCORPORANDO";
   const incompatible = !readScinceCanonicalGeography(props.canonicalGeography);
   return <section className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50" aria-label="SCINCE canónico">
-    <h3 className="font-bold text-cyan-300">Demografía territorial — INEGI (Paso 5)</h3>
+    <h3 className="font-bold text-cyan-300">Barrido SCINCE — contexto territorial INEGI</h3>
     <p className="text-xs text-slate-300">La consulta caracteriza el entorno territorial mediante un radio institucional y conserva la geometría canónica del expediente. Revise el resultado antes de decidir su incorporación.</p>
+    <p className="text-xs text-slate-300">{SCINCE_CENSUS_COVERAGE_NOTE}</p>
+    {typeof props.coverageRadiusMeters==='number' && <p className="text-xs text-slate-300">Radio rector automático: {props.coverageRadiusMeters.toLocaleString('es-MX')} m. SCINCE utiliza el mismo círculo del mapa; no requiere configurar una expansión adicional.</p>}
     <ScinceFreshnessStatus freshness={visibleFreshness} />
     {evaluatedScope === freshnessScope && freshnessMessage && <p className="text-xs text-amber-300">{freshnessMessage}</p>}
     {hasLegacy && <p className="text-xs text-slate-400">Contexto SCINCE legacy conservado; no acredita un snapshot canónico vigente.</p>}
     {incompatible && <p className="text-xs text-amber-300">Se requiere geometría canónica válida para consultar SCINCE.</p>}
     <CEIPOLButton disabled={!props.projectId || !canAnalyze || busy || incompatible}
-      loading={state.status === "CONSULTANDO"} onClick={() => void flow.consult()}>CONSULTAR SCINCE</CEIPOLButton>
+      loading={state.status === "CONSULTANDO"} onClick={() => void flow.consult()}>BARRER SCINCE</CEIPOLButton>
     <p className="text-xs text-slate-400" role="status">{state.status === "IDLE" && !canAnalyze ? "CONSULTA NO AUTORIZADA" : state.status === "IDLE" && incompatible ? "GEOMETRÍA INVÁLIDA" : ({IDLE:"LISTO PARA CONSULTAR",CONSULTANDO:"CONSULTANDO",RESULTADO_DISPONIBLE:"RESULTADO DISPONIBLE — REQUIERE REVISIÓN PPC",INCORPORANDO:"INCORPORANDO",INCORPORADO:"INCORPORADO",ERROR:"ERROR",NO_DISPONIBLE:"NO DISPONIBLE POR FUENTE",GEOMETRIA_NO_COMPATIBLE:"GEOMETRÍA INVÁLIDA",ACCESO_DENEGADO:"ACCESO DENEGADO"})[state.status]}</p>
     {state.message && <p className="text-xs text-amber-300" role="status">{state.message}</p>}
     {state.result && <div className="space-y-3 border border-slate-700 rounded-lg p-4" aria-label="Revisión humana SCINCE">
@@ -199,5 +212,6 @@ export function ScinceHumanContextPanel(props: Props) {
           loading={state.status === "INCORPORANDO"} onClick={() => void flow.incorporate()}>INCORPORAR AL CONTEXTO</CEIPOLButton>
       </div>
     </div>}
+    <OrderedFlowAnalysisPanel projectId={props.projectId} stage="scince" actorId={String(user?.id||"")} readOnly={props.isReadOnly} revision={JSON.stringify([props.canonicalGeography,props.analysis])}/>
   </section>;
 }

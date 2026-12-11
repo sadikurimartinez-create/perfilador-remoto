@@ -1,3 +1,5 @@
+import { RSS_FEEDS } from "./newsRssSources";
+
 export type OsintSourceLevel = "NACIONAL" | "REGIONAL" | "FEDERAL" | "ESTATAL" | "DATOS_ABIERTOS";
 export type OsintSourceType = "RSS" | "SCRAPING" | "API";
 
@@ -8,6 +10,8 @@ export interface OsintSource {
   type: OsintSourceType;
   level: OsintSourceLevel;
   region?: string;
+  enabled?: boolean;
+  unavailableReason?: string;
 }
 
 export const OSINT_SOURCES: OsintSource[] = [
@@ -15,19 +19,19 @@ export const OSINT_SOURCES: OsintSource[] = [
   // NIVEL 1: NOTICIAS EN TIEMPO REAL (NATIVAS RSS)
   // ==========================================
   // Aguascalientes (Foco Principal)
-  { id: "rss_ags_bi", name: "BI Noticias", url: "https://binoticias.com/rss.xml", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
+  { id: "rss_ags_bi", name: "BI Noticias", url: "https://binoticias.com/rss.xml", type: "RSS", level: "REGIONAL", region: "Aguascalientes", enabled:false, unavailableReason:'RSS_PUBLISHER_FEED_UNAVAILABLE' },
   { id: "rss_ags_sol", name: "El Sol del Centro", url: "https://www.elsoldelcentro.com.mx/rss", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
   { id: "rss_ags_lja", name: "LJA.MX", url: "https://www.lja.mx/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
-  { id: "rss_ags_newsweek", name: "Newsweek Aguascalientes", url: "https://newsweekespanol.com/aguascalientes/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
+  { id: "rss_ags_newsweek", name: "Newsweek Aguascalientes", url: "https://newsweekespanol.com/aguascalientes/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes", enabled:false, unavailableReason:'RSS_PUBLISHER_DOMAIN_CHANGED' },
   { id: "rss_ags_hidro", name: "Hidrocálido Digital", url: "https://www.hidrocalidodigital.com/feed", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
   
   // Nacionales
   { id: "rss_nac_aristegui", name: "Aristegui Noticias", url: "https://editorial.aristeguinoticias.com/feed/", type: "RSS", level: "NACIONAL" },
   { id: "rss_nac_sinembargo", name: "SinEmbargo", url: "https://www.sinembargo.mx/feed/", type: "RSS", level: "NACIONAL" },
   { id: "rss_nac_proceso", name: "Proceso", url: "https://www.proceso.com.mx/feed/", type: "RSS", level: "NACIONAL" },
-  { id: "rss_nac_heraldo", name: "El Heraldo de México", url: "https://heraldodemexico.com.mx/rss", type: "RSS", level: "NACIONAL" },
+  { id: "rss_nac_heraldo", name: "El Heraldo de México", url: "https://heraldodemexico.com.mx/rss/feed.html?r=4", type: "RSS", level: "NACIONAL" },
   { id: "rss_nac_24hrs", name: "24 Horas", url: "https://24-horas.mx/feed", type: "RSS", level: "NACIONAL" },
-  { id: "rss_nac_excelsior", name: "Excélsior", url: "https://www.excelsior.com.mx/rss.xml", type: "RSS", level: "NACIONAL" },
+  { id: "rss_nac_excelsior", name: "Excélsior", url: "https://www.excelsior.com.mx/rss", type: "RSS", level: "NACIONAL" },
 
   // ==========================================
   // NIVEL 2: GUBERNAMENTAL (REQUERIRÁ SCRAPING FUTURO)
@@ -78,6 +82,24 @@ export const OSINT_SOURCES: OsintSource[] = [
   { id: "api_reddit_ags", name: "Reddit r/Aguascalientes JSON", url: "https://www.reddit.com/r/Aguascalientes/new.json", type: "API", level: "REGIONAL", region: "Aguascalientes" },
   { id: "api_reddit_search_ags", name: "Reddit Search Aguascalientes", url: "https://www.reddit.com/search.json?q=Aguascalientes", type: "API", level: "REGIONAL", region: "Aguascalientes" }
 ];
+
+// Compartir el listado de prensa con el barrido CIFA y la ruta OSINT regional.
+// Mantener la URL explícita del catálogo existente cuando el medio ya está registrado.
+const sourceIdentity = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+for (const feed of RSS_FEEDS) {
+  const identity = sourceIdentity(feed.nombre);
+  if (OSINT_SOURCES.some(source => source.type === "RSS" &&
+    (sourceIdentity(source.name) === identity || source.url.replace(/\/$/, "") === feed.url.replace(/\/$/, "")))) continue;
+  OSINT_SOURCES.push({
+    id: `rss_press_${identity}`,
+    name: feed.nombre,
+    url: feed.url,
+    ...('enabled' in feed ? {enabled:feed.enabled,unavailableReason:feed.unavailableReason} : {}),
+    type: "RSS",
+    level: feed.region ? "REGIONAL" : "NACIONAL",
+    ...(feed.region ? { region: feed.region } : {}),
+  });
+}
 
 /**
  * Filtra las fuentes según el estado o el nivel táctico requerido.

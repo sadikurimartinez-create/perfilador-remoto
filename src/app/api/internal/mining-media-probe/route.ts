@@ -1,0 +1,7 @@
+import {openPrivateReading} from '@/modules/incidence-analysis/privateReadingSeal';
+import {runSyntheticMiningMediaProbe} from '@/modules/incidence-analysis/syntheticMediaProbe';
+import {OAuth2Client} from 'google-auth-library';
+export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
+export async function POST(request:Request){try{const header=request.headers.get('x-mining-diagnostic')||'';if(header.length>2000)return new Response(null,{status:403});const token=openPrivateReading('__diagnostic__','mining-media-runtime','v1',Buffer.from(header,'base64url'));let authorized=!!token&&Number.isSafeInteger(token.minute)&&Math.abs(token.minute-Math.floor(Date.now()/60000))<=1;
+ if(!authorized){const bearer=request.headers.get('authorization')||'';if(!/^Bearer [^\s]{20,4000}$/.test(bearer))return new Response(null,{status:403});try{const identity=await new OAuth2Client().getTokenInfo(bearer.slice(7));authorized=identity.email===process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim()&&identity.expiry_date>Date.now()&&identity.scopes.includes('https://www.googleapis.com/auth/cloud-platform');}catch{return new Response(null,{status:403});}}
+ if(!authorized)return new Response(null,{status:403});return Response.json(await runSyntheticMiningMediaProbe(true),{headers:{'Cache-Control':'private, no-store'}});}catch(error){return Response.json({error:(error as any)?.code||'MINING_MEDIA_DIAGNOSTIC_FAILED'},{status:503,headers:{'Cache-Control':'private, no-store'}});}}

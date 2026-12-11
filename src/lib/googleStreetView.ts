@@ -2,31 +2,20 @@ export type StreetViewComparison = {
   streetViewImageUrl: string | null;
 };
 
-const STREET_VIEW_BASE_URL =
-  "https://maps.googleapis.com/maps/api/streetview";
-
 export function buildStreetViewUrl(
   lat: number,
   lng: number,
-  options?: { size?: string; fov?: number; pitch?: number; heading?: number }
+  options?: { size?: string; fov?: number; pitch?: number; heading?: number; pano?: string }
 ): string | null {
-  const apiKey =
-    process.env.GOOGLE_MAPS_API_KEY ??
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ??
-    null;
-  if (!apiKey) {
-    console.warn(
-      "[googleStreetView] Falta GOOGLE_MAPS_API_KEY o NEXT_PUBLIC_GOOGLE_MAPS_API_KEY en variables de entorno."
-    );
-    return null;
-  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) return null;
 
   const size = options?.size ?? "640x640";
 
-  const url = new URL(STREET_VIEW_BASE_URL);
+  const url = new URL('/api/proxy-image', 'http://internal');
   url.searchParams.set("size", size);
-  url.searchParams.set("location", `${lat},${lng}`);
-  url.searchParams.set("key", apiKey);
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lng", String(lng));
+  if (options?.pano) url.searchParams.set("pano", options.pano);
 
   if (typeof options?.fov === "number") {
     url.searchParams.set("fov", String(options.fov));
@@ -38,7 +27,7 @@ export function buildStreetViewUrl(
     url.searchParams.set("heading", String(options.heading));
   }
 
-  return url.toString();
+  return url.pathname + url.search;
 }
 
 export function getStreetViewComparison(

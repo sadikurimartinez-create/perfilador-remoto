@@ -1,10 +1,133 @@
 "use client";
+import {MemberSheetDialog} from './components/MemberSheetDialog';
+import {PandillasExecutivePanel} from './components/PandillasExecutivePanel';
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
+
+import "./pandillas-visual.css";
+import {PandillasPending} from "./components/PandillasPending";
+import {MemberTransferControl} from './components/MemberTransferControl';
+import {PandillasMemberSearch} from './components/PandillasMemberSearch';
+import {parseInformationReservation,informationReservationText,INFORMATION_RESERVATION_NOTICE,type InformationReservation} from './informationReservation';
+import {PandillasCatalogList} from './components/PandillasCatalogList';
+import {ExecutivePinEditor} from './components/ExecutivePinEditor';
+import {PandillasExecutivePinLayer} from './components/PandillasExecutivePinLayer';
+import {PandillasExecutiveSheet} from './components/PandillasExecutiveSheet';
+import {MemberDraftUploads,type MemberDraftFiles} from './components/MemberDraftUploads';
+import {MemberPhotoInput} from './components/MemberPhotoInput';
+import {validateMemberFileDetails} from './memberFileDetails';
+import {memberGalleryKey} from './memberGallery';
+import {PandillasInfluenceColonySelector} from './components/PandillasInfluenceColonySelector';
+import type {InfluenceChoice} from './pandillasInfluenceSelection';
+import {MemberAddressesEditor} from './components/MemberAddressesEditor';
+import {memberSaveReadbackMatches} from './memberSaveVerification';
+import {validateMemberCapture} from './memberCaptureValidation';
+import {memberDomicilesText} from './memberDomiciles';
+import {PandillasGangImageGallery} from './components/PandillasGangImageGallery';
+import {DeleteGangMemberButton} from './components/DeleteGangMemberButton';
+import {PandillasExecutiveEditor} from './components/PandillasExecutiveEditor';
+import {executiveEditsVerified,executiveDraftCapture} from './pandillasExecutiveEditor';
+import {GooglePlacesSourcePanel} from './components/GooglePlacesSourcePanel';
+import {RssNewsSourcePanel} from './components/RssNewsSourcePanel';
+import {XSourcePanel} from './components/XSourcePanel';
+import {GoogleWebSourcePanel} from './components/GoogleWebSourcePanel';
+import {PandillasReportSetup} from './components/PandillasReportSetup';
+import {PandillasPolygonDiagnostic} from './components/PandillasPolygonDiagnostic';
+import {PandillasReportEntry} from './components/PandillasReportEntry';
+import {PandillasSocioeconomicContext} from './components/PandillasSocioeconomicContext';
+import {PandillasReportAttachments} from './components/PandillasReportAttachments';
+import {PandillasReportPrintControls} from './components/PandillasReportPrintControls';
+import {PandillasReportSourceRun} from './components/PandillasReportSourceRun';
+import {requestReportDraft} from './pandillasReportDraftClient';
+import {reportDraftFieldsKey,type ReportDraftView} from './pandillasReportDraftContract';
+import {reportGangIdsFromNames,reportGangNamesFromIds} from './pandillasReportGangSelection';
+import {PandillasReportDraftControls} from './components/PandillasReportDraftControls';
+import {PandillasReportTerritorySelector} from './components/PandillasReportTerritorySelector';
+import {reportAlbumSelection} from './pandillasReportAlbumSelection';
+import {usePandillasSelectedBaseMap,PandillasSelectedBaseMapLayer,PandillasSelectedBaseMapNotice} from './components/PandillasSelectedBaseMap';
+import {selectableReportGangs} from './pandillasReportGangSelection';
+import {PandillasReportOutlinePreview} from './components/PandillasReportOutlinePreview';
+import {PandillasReportNavigation} from './components/PandillasReportNavigation';
+import {PandillasStreetViewCoverageLayer,PandillasStreetViewCoverageLegend} from './components/PandillasStreetViewCoverage';
+import {buildStreetViewCoverage} from './pandillasStreetViewCoverage';
+import {useScopedPandillasAnalysis} from './useScopedPandillasAnalysis';
+import {documentedRoleMarker,ROLE_MARKER_SYMBOLS} from './pandillasMapSymbols';
+import {emptyPandillasReportPlan,buildReportGangPalette} from './pandillasReportPlan';
+import {TelegramSourcePanel} from './components/TelegramSourcePanel';
+import { canDeleteInstitutionalRecords } from '@/utils/institutionalDeletionPolicy';
+import {createMemberGranularHttpClient,type MemberMutationState} from './pandillasMemberGranularHttpClient';
+import {prepareOrganizationDocument,type OrganizationDocumentaryProvider} from './organizationDocumentaryEvidence';
+import {downloadDirectOrganizationPdf} from './organizationDirectPdf';
+import {waitForOrganizationSelection} from './organizationLayoutSelectionWait';
+import { TacticalOrganizationPdf, resolveTacticalLayoutPositions, type TacticalOrganizationSnapshot, type OrganizationRecoveryInput } from './components/TacticalOrganizationPdf';
+import {validateOrganizationLoadResult, validateOrganizationEnvelope, validateOrganizationSaveResult, sanitizedOrganizationError, type OrganizationPersistenceContext} from './organizationLayoutPersistenceContract';
+import type {SimulatedSaveRequest,SimulatedSelection} from './organizationLayoutSimulationService';
+import type {OrganizationLayoutPosition} from './organizationLayoutContract';
+import type {createOrganizationLayoutSimulation} from './organizationLayoutSimulationService';
+import {createDisconnectedOrganizationSaveCycle} from './organizationLayoutDisconnectedComposition';
+import type {OrganizationInitialContext} from './organizationLayoutInitialContext';
+import {createOrganizationLayoutTransport,type OrganizationTransportHandler} from './organizationLayoutTransport';
+
+/** Injected host must independently resolve session, READ and current MASTER/R4.
+ * Opening hints are structural correlation, never authority. No default host exists. */
+export type OrganizationLoadProvider = (opening: Readonly<{gangId: string; custodyProjectId: string; masterRevision: number;
+  selectionGeneration: number; memberIdentityIds: readonly string[]}>, options: {signal: AbortSignal}) => Promise<{
+    outcome: Awaited<ReturnType<ReturnType<typeof createOrganizationLayoutSimulation>['load']>>;
+    validationContext?: OrganizationPersistenceContext;
+    initialContext?: OrganizationInitialContext;
+  }>;
+/** Disconnected UI port. Opening is correlation only: a future server host must
+ * independently resolve session, selection, custody, R4 and explicit WRITE. */
+export type OrganizationSaveProvider = (opening: Parameters<OrganizationLoadProvider>[0], proposal: Omit<SimulatedSaveRequest, 'selection'>,
+  options: {signal: AbortSignal}) => Promise<Awaited<ReturnType<ReturnType<typeof createOrganizationLayoutSimulation>['save']>>>;
+type OrganizationSaveStatus = {state: 'VALIDATED' | 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED'; code?: string; confirmedPositions?: OrganizationLayoutPosition[]};
+
+function createOrganizationSaveCycle(input: {provider: OrganizationSaveProvider; opening: Parameters<OrganizationLoadProvider>[0];
+  baseline: Extract<Awaited<ReturnType<ReturnType<typeof createOrganizationLayoutSimulation>['load']>>, {ok: true}>['result'];
+  context: OrganizationPersistenceContext; isCurrent: () => boolean; operationId: () => string; status: (value: OrganizationSaveStatus) => void}) {
+  if (input.baseline.status !== 'FOUND') return undefined;
+  const envelope = input.baseline.envelope;
+  let revision = envelope.revision, digest = envelope.canonicalDigest, closed = false, pending = false, confirmed = '';
+  let attempt: {key: string; proposal: Omit<SimulatedSaveRequest, 'selection'>} | undefined;
+  let controller: AbortController | undefined;
+  const current = () => !closed && input.isCurrent();
+  return {
+    cancel() {const notify = current() && pending; closed = true; controller?.abort(); if (notify) input.status({state: 'CANCELLED'});},
+    async submit(positions: OrganizationLayoutPosition[]) {
+      if (!current() || pending) return;
+      const values = positions.map(p => ({...p}));
+      const validation = validateOrganizationEnvelope({...envelope, revision, canonicalDigest: digest, positions: values}, {...input.context, currentRevision: revision});
+      if (!validation.valid) {input.status({state: 'REJECTED', code: validation.code}); return;}
+      const key = JSON.stringify(values);
+      if (key === confirmed) return;
+      input.status({state: 'VALIDATED'});
+      if (!attempt || attempt.key !== key) attempt = {key, proposal: {expectedRevision: revision, expectedDesignReference: envelope.designId,
+        operationId: input.operationId(), expectedMasterRevision: envelope.masterRevision, expectedMembers: envelope.members.map(m => ({...m})),
+        positions: values, reasonCode: 'MANUAL_LAYOUT_UPDATE'}};
+      const ticket = attempt; controller = new AbortController(); const signal = controller.signal;
+      pending = true; input.status({state: 'PENDING'});
+      try {
+        const result = await input.provider(input.opening, {...ticket.proposal, positions: ticket.proposal.positions.map(p => ({...p})),
+          expectedMembers: ticket.proposal.expectedMembers.map(m => ({...m}))}, {signal});
+        if (!current() || signal.aborted) return;
+        if (result?.ok !== true) {input.status({state: 'REJECTED', code: sanitizedOrganizationError(result && 'code' in result ? result.code : undefined).code}); return;}
+        if (!validateOrganizationSaveResult(result.result).valid || result.result.designReference !== envelope.designId
+          || result.result.revision !== ticket.proposal.expectedRevision + 1 || result.result.selectionGeneration !== input.opening.selectionGeneration) {
+          input.status({state: 'REJECTED', code: 'INVALID_REQUEST'}); return;
+        }
+        revision = result.result.revision; digest = result.result.canonicalDigest; confirmed = ticket.key; attempt = undefined;
+        input.status({state: 'CONFIRMED', confirmedPositions: values});
+      } catch {if (current() && !signal.aborted) input.status({state: 'REJECTED', code: 'DEPENDENCY_UNAVAILABLE'});}
+      finally {pending = false;}
+    },
+  };
+}
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import {PandillasIncidenceCrossPanel,PandillasIncidenceCrossLayer,type IncidenceMapOptions} from "./components/PandillasIncidenceCrossPanel";
+import {defaultIncidenceCrossFilters,type IncidenceCrossResult} from "./incidenceCross";
 import type { InfluenceCategoryCode, PendingNominalAssociation } from '@/types/pandillasInfluenceZones';
 import type { NominalTerritoryRequest } from '@/services/institutionalGangBoundary';
 import { PandillasGisViewport } from "./components/PandillasGisViewport";
-import { PandillasTerritoryLayer, PandillasTerritoryLegend } from './components/PandillasTerritoryLayer';
 import { useAuth } from "@/context/AuthContext";
 import { useProject } from "@/context/ProjectContext";
 import {
@@ -19,24 +142,31 @@ import {
   mapGangNominalTerritory
 } from "./pandillas.mapper";
 import { PandillasService } from "./pandillas.service";
-import { canWriteInstitutionalProject } from "@/lib/institutionalCollectionActions";
+import { canWriteInstitutionalProject, checkInstitutionalProjectWrite } from "@/lib/institutionalCollectionActions";
+import { listPandillasWriteCustodies } from '@/lib/pandillasCustodyActions';
 import { CEIPOLButton } from "@/components/ui/CEIPOLButton";
-import { GangOrganizationPrintView, GANG_ROLE_OPTIONS, createGangOrganizationSnapshot, type GangOrganizationSnapshot } from "./components/GangOrganizationPrintView";
+import { GANG_ROLE_OPTIONS, createGangOrganizationSnapshot } from "./components/GangOrganizationPrintView";
 import { DossierPrimaryPhoto } from './components/DossierPrimaryPhoto';
-import { useMasterDossierPhotos, loadMasterDossierPhotos } from './components/useMasterDossierPhotos';
-import { readInstitutionalMasterMember } from '@/lib/institutionalPandillasReadActions';
-import { resolvePandillasUiScope, canEditPandillasLegacy, selectPandillasMasterGang, PANDILLAS_LEGACY_EDIT_MESSAGE, PANDILLAS_CASE_MESSAGE } from './pandillasUiScope';
+import { useMasterDossierPhotos, loadMasterOrganizationEvidence } from './components/useMasterDossierPhotos';
+import { readInstitutionalMasterMember, readInstitutionalMasterVersion } from '@/lib/institutionalPandillasReadActions';
+import { resolvePandillasUiScope, resolvePandillasWriteProject, selectPandillasMasterGang, PANDILLAS_LEGACY_EDIT_MESSAGE, PANDILLAS_CASE_MESSAGE } from './pandillasUiScope';
 import { legacyMemberFingerprint } from './photo-evidence/identity';
-import { MemberDossierPanel } from './components/MemberDossierConsultation';
+import { MemberDossierPanel, memberWriteDiagnostic } from './components/MemberDossierConsultation';
+import { MemberImageGallery } from './components/MemberImageGallery';
+import {INEGI_MUNICIPALITY_OPTIONS} from './pandillasInfluenceSelection';
+import { usePandillasMasterSelection } from './usePandillasMasterSelection';
+import {assistanceFragment} from './pandillasWriteAssistance';
 import { reviseSyntheticPrivateAddress } from './dossierPrivateAddress';
 import { DossierAddressEditor } from './components/DossierAddressEditor';
+import { presentPrivateAddress, type PrivatePresentationContext } from './dossierPrivateAddressPresentation';
+import { invalidatePrivateAddressSelection, type PrivateHydrationResult } from './dossierPrivateAddressHydration';
 import { buildMemberDossierView, initialDossierConsultation, dossierConsultationTransition, isDossierExportCurrent, resolveDossierWordTarget, prepareAuthorizedDossierWordView, logDossierWordStage, DossierWordError, type DossierConsultationState } from './memberDossierView';
 import { parseAndValidateDossierImportPayload, reviewDossierImport, canApplyDossierImport,
   buildDossierImportResult, verifyDossierImportWrite, type DossierImportPayload, type DossierImportReview, parseAndValidateR3Payload, reviewR3Update, canApplyR3Update, buildR3UpdateResult, type R3DossierPayload, type R3Review } from "./pandillasDossierImport";
 import { PandillasEngine } from "./pandillas.engine";
 import { PandillasSweepError, type PandillasSweepStatus } from "./pandillas.sweepStatus";
 import { adaptPandillasCanonicalInput } from "@/services/geoint/pandillasCanonicalInputAdapter";
-import { GoogleMap, Polygon, Polyline, Marker, Circle, InfoWindow, useJsApiLoader } from "@react-google-maps/api";
+import { GoogleMap, Polygon, Polyline, Marker, Circle, useJsApiLoader } from "@react-google-maps/api";
 import { GangGISAnalysisLayer, GISRelationshipLine } from "@/lib/providers/gangGISAnalysisLayer";
 import { GISMemberNode, InfluenceZone } from "@/lib/providers/gangInfluenceEngine";
 import { getDb } from "@/lib/firebase";
@@ -45,6 +175,218 @@ import { GangIntelligenceProfile } from "./components/GangIntelligenceProfile";
 import { GangProfile, GangMemberCandidate, ILEMemory, Evidence } from "./types";
 
 const MAP_LIBRARIES: ("places" | "visualization" | "drawing")[] = ["places", "visualization", "drawing"];
+/** Projection of the existing authorized batch binding, not an identity issuer or grant. */
+function organizationViewerEditingContext(snapshot: TacticalOrganizationSnapshot, members: GangMember[],
+  bindings: ReadonlyMap<GangMember, string> | undefined,
+  scope: {gangId: string; custodyProjectId: string; masterRevision: number | null; generation: number}) {
+  const opaque = (id: unknown): id is string => typeof id === 'string' && /^[-A-Za-z0-9_]{1,128}$/.test(id);
+  if (!opaque(scope.gangId) || scope.gangId.startsWith('static-gang-') || !opaque(scope.custodyProjectId)
+    || !Number.isSafeInteger(scope.masterRevision) || scope.masterRevision === null || scope.masterRevision < 0
+    || !Number.isSafeInteger(scope.generation) || scope.generation < 0 || !bindings
+    || !members.length || members.length > 200 || new Set(members).size !== members.length
+    || bindings.size !== members.length || snapshot.members.length !== members.length) return undefined;
+  const ids = members.map(member => bindings.get(member));
+  if (!ids.every(opaque) || new Set(ids).size !== members.length
+    || snapshot.members.some(member => !opaque(member.id) || !ids.includes(member.id))
+    || new Set(snapshot.members.map(member => member.id)).size !== members.length) return undefined;
+  return {gangId: scope.gangId, custodyProjectId: scope.custodyProjectId, dossierVersion: String(scope.masterRevision),
+    selectionGeneration: scope.generation,
+    currentMembers: snapshot.members.map(member => ({memberIdentityId: member.id!, identityState: 'VERIFIED_R4' as const}))};
+}
+function organizationViewerRecovery(snapshot: TacticalOrganizationSnapshot, editing: Omit<OrganizationRecoveryInput, 'layout'>,
+  delivery: Awaited<ReturnType<OrganizationLoadProvider>>): OrganizationRecoveryInput | undefined {
+  if (!delivery?.outcome?.ok || delivery.outcome.result.status !== 'FOUND') return undefined;
+  const result = delivery.outcome.result, context = delivery.validationContext;
+  if (!context || result.selectionGeneration !== editing.selectionGeneration || context.gangId !== editing.gangId
+    || context.custodyProjectId !== editing.custodyProjectId || String(context.masterRevision) !== editing.dossierVersion
+    || !Array.isArray(context.identities) || context.identities.length !== editing.currentMembers.length
+    || context.identities.some(i => !editing.currentMembers.some(m => m.memberIdentityId === i.memberIdentityId))
+    || !validateOrganizationLoadResult(result, context).valid) return undefined;
+  const e = result.envelope;
+  const recovery: OrganizationRecoveryInput = {...editing, currentMembers: context.identities.map(i => ({memberIdentityId: i.memberIdentityId, identityState: i.identityState})),
+    layout: {schemaVersion: 1, gangId: e.gangId, dossierVersion: String(e.masterRevision), pageWidth: e.pageWidth, pageHeight: e.pageHeight,
+      positions: e.positions.map(p => ({...p}))}};
+  return resolveTacticalLayoutPositions(snapshot, recovery) ? recovery : undefined;
+}
+
+type ProvisionalR4Selection={gangId:string;expectedCustodyProjectId:string;legacyMemberName:string;
+  legacyMemberFingerprint:string;expectedMasterUpdatedAt:number;expectedIdentityVersion:number|null};
+type R4TransportOptions={selectionGeneration:number;signal:AbortSignal};
+type R4TransportResult=PrivatePresentationContext['resolvedIdentity']|{status:'SESSION_REJECTED'|'READ_DENIED';code:string};
+
+/** Only identity resolution. Browser-managed same-origin cookies; no private address transport. */
+export async function requestR4IdentityEndpoint(selection:ProvisionalR4Selection|PrivatePresentationContext['current'],options?:R4TransportOptions):Promise<R4TransportResult>{
+  const blocked=(code:string):R4TransportResult=>({status:'BLOCKED',code});
+  if(!options||!('legacyMemberFingerprint' in selection))return blocked('SELECTION_INCOMPLETE');
+  try{
+    const response=await fetch('/api/pandillas/dossier/identity',{method:'POST',credentials:'same-origin',cache:'no-store',
+      signal:options.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({gangId:selection.gangId,
+        expectedCustodyProjectId:selection.expectedCustodyProjectId,legacyMemberName:selection.legacyMemberName,
+        legacyMemberFingerprint:selection.legacyMemberFingerprint,expectedMasterUpdatedAt:selection.expectedMasterUpdatedAt,
+        expectedIdentityVersion:selection.expectedIdentityVersion,selectionGeneration:options.selectionGeneration})});
+    if(response.status===401)return {status:'SESSION_REJECTED',code:'SESSION_REJECTED'};
+    if(response.status===403)return {status:'READ_DENIED',code:'READ_DENIED'};
+    if(response.status===503)return blocked('DEPENDENCY_UNAVAILABLE');
+    if(response.status===400)return blocked('INPUT_INVALID');
+    let value:any;
+    try{value=await response.json();}catch{return blocked('RESPONSE_INVALID');}
+    if(!value||value.selectionGeneration!==options.selectionGeneration)return blocked('STALE_RESPONSE');
+    if(response.status===409){
+      if(value.status==='RECONCILIATION_REQUIRED')return {status:'RECONCILIATION_REQUIRED',code:'RECONCILIATION_REQUIRED'};
+      const codes=['CUSTODY_MISMATCH','GANG_MISMATCH','MASTER_VERSION_CONFLICT','IDENTITY_VERSION_CONFLICT','IDENTITY_RETIRED','SELECTION_STALE'];
+      return blocked(value.status==='BLOCKED'&&codes.includes(value.code)?value.code:'RESPONSE_INVALID');
+    }
+    if(response.status!==200||value.status!=='VERIFIED'||value.privateStorageEligibility!=='BLOCKED'
+      ||value.scope?.gangId!==selection.gangId||value.scope?.custodyProjectId!==selection.expectedCustodyProjectId
+      ||typeof value.scope?.memberIdentityId!=='string'||!/^[-A-Za-z0-9_]{1,128}$/.test(value.scope.memberIdentityId)
+      ||!Number.isSafeInteger(value.identityVersion)||value.identityVersion<1
+      ||selection.expectedIdentityVersion!==null&&value.identityVersion!==selection.expectedIdentityVersion
+      ||value.masterUpdatedAt!==selection.expectedMasterUpdatedAt)return blocked('RESPONSE_INVALID');
+    return {status:'VERIFIED',scope:{gangId:value.scope.gangId,custodyProjectId:value.scope.custodyProjectId,
+      memberIdentityId:value.scope.memberIdentityId},identityVersion:value.identityVersion,masterUpdatedAt:value.masterUpdatedAt,
+      privateStorageEligibility:'BLOCKED'};
+  }catch{return blocked(options.signal.aborted?'REQUEST_CANCELLED':'NETWORK_UNAVAILABLE');}
+}
+/** CAT083: isolated lifecycle, no reader, writer or client-side identity resolution. */
+export function usePrivatePresentationLifecycle(input:{session:object|null;gangId:string;projectId:string|null;
+  declaredCustody:string|null;memberSelection:object|null;formOpen:boolean;verifiedContext?:PrivatePresentationContext|null;
+  /** Locators only, never evidence of an R4 identity or custody. */
+  provisionalSelection?:ProvisionalR4Selection|null;
+  selectionProjectId?:string|null;expectedMasterRevision?:number|null;deduplicateRequests?:boolean;
+  /** Optional trusted transport supplied by a future server integration; absent in the real UI.
+   * This representation cannot authorize private READ or WRITE. */
+  identitySource?:(selection:ProvisionalR4Selection|PrivatePresentationContext['current'],options?:R4TransportOptions)=>Promise<
+    PrivatePresentationContext['resolvedIdentity']|{status:'SESSION_REJECTED'|'READ_DENIED';code:string}>}) {
+  const epoch=useRef(0),alive=useRef(true),instance=useRef({});
+  const receivedIdentity=useRef<PrivatePresentationContext['resolvedIdentity']|null>(null);
+  const receivedContext=useRef<PrivatePresentationContext|null>(null);
+  const transport=useRef<{request:number;epoch:number;controller:AbortController}|null>(null);
+  const invalidationReason=useRef<'SELECTION_INCOMPLETE'|null>(null);
+  const [identityCode,setIdentityCode]=useState('IDLE');
+  const [identityStatus,setIdentityStatus]=useState<'IDLE'|'PENDING'|'VERIFIED'|'SESSION_REJECTED'|'READ_DENIED'|'RECONCILIATION_REQUIRED'|'BLOCKED'>('IDLE');
+  const identityRejected=useRef(false),identityRequest=useRef(0);
+  const boundary=useRef(input);
+  const verified=input.verifiedContext;
+  const verifiedKey=JSON.stringify([verified?.current.scope,verified?.current.identity,verified?.current.generation,
+    verified?.current.minimumRevision,verified?.currentSessionGeneration,verified?.resolvedIdentity,input.provisionalSelection,
+    input.selectionProjectId,input.expectedMasterRevision]);
+  const lastVerifiedKey=useRef(verifiedKey);
+  const selection=useRef(input.verifiedContext?.current??null);
+  const [response,setResponse]=useState<{epoch:number;result:PrivateHydrationResult;context:PrivatePresentationContext}|null>(null);
+  const advance=()=>{
+    invalidationReason.current=null;
+    transport.current?.controller.abort();transport.current=null;
+    epoch.current++;
+    identityRequest.current++;receivedIdentity.current=null;receivedContext.current=null;identityRejected.current=false;
+    // There are no placeholder identities: CAT080 is used only for a real supplied selection.
+    if(selection.current)selection.current=invalidatePrivateAddressSelection(selection.current);
+  };
+  const previous=boundary.current;
+  const changed=previous.session!==input.session||previous.gangId!==input.gangId||previous.projectId!==input.projectId
+    ||previous.declaredCustody!==input.declaredCustody||previous.memberSelection!==input.memberSelection
+    ||previous.formOpen!==input.formOpen||previous.verifiedContext!==input.verifiedContext||lastVerifiedKey.current!==verifiedKey
+    ||previous.identitySource!==input.identitySource;
+  if(changed){advance();boundary.current=input;lastVerifiedKey.current=verifiedKey;selection.current=input.verifiedContext?.current??null;}
+  const currentEpoch=epoch.current;
+  useEffect(()=>{setResponse(null);setIdentityStatus(invalidationReason.current?'BLOCKED':'IDLE');setIdentityCode(invalidationReason.current??'IDLE');invalidationReason.current=null;},[currentEpoch]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;advance();};},[]);
+  const invalidate=(reason?:'SELECTION_INCOMPLETE')=>{advance();invalidationReason.current=reason??null;setResponse(null);setIdentityStatus(reason?'BLOCKED':'IDLE');setIdentityCode(reason??'IDLE');};
+  const capture=()=>{
+    const supplied=receivedContext.current??boundary.current.verifiedContext;
+    const context=supplied?{...supplied,resolvedIdentity:receivedIdentity.current??supplied.resolvedIdentity}:null;
+    const b=boundary.current;
+    if(!alive.current||identityRejected.current||!b.session||!b.memberSelection||!b.formOpen||!context||context.resolvedIdentity.status!=='VERIFIED'
+      ||context.requested.generation!==context.current.generation||context.requestedSessionGeneration!==context.currentSessionGeneration
+      ||context.current.scope.gangId!==b.gangId||context.current.scope.custodyProjectId!==b.declaredCustody
+      ||context.current.scope.custodyProjectId!==(b.selectionProjectId??b.projectId)
+      ||!/^[-A-Za-z0-9_]{1,128}$/.test(context.current.scope.memberIdentityId)
+      ||!Number.isSafeInteger(context.current.identity.expectedIdentityVersion)||context.current.identity.expectedIdentityVersion<1
+      ||!Number.isSafeInteger(context.current.identity.expectedMasterUpdatedAt)||Number(context.current.identity.expectedMasterUpdatedAt)<0
+      ||presentPrivateAddress({status:'ABSENT'},context).status!=='ABSENT')return null;
+    const selected={...context.current,generation:epoch.current};
+    return {instance:instance.current,epoch:epoch.current,context:{...context,requested:selected,current:selected,
+      requestedSessionGeneration:epoch.current,currentSessionGeneration:epoch.current}};
+  };
+  // Only the injected source can supply a new verdict. No browser-declared actor, role or VERIFIED flag is accepted.
+  const requestVerifiedIdentity=async(provisionalOverride?:ProvisionalR4Selection,expectedGeneration?:number)=>{
+    if(expectedGeneration!==undefined&&expectedGeneration!==epoch.current)return false;
+    const b=boundary.current,source=b.identitySource,prior=capture();
+    if(b.deduplicateRequests&&transport.current?.epoch===epoch.current)return false;
+    const provisional=provisionalOverride??b.provisionalSelection;
+    const ticket={epoch:epoch.current,selection:b.memberSelection,session:b.session};
+    const expected=provisional?{gangId:provisional.gangId,custody:provisional.expectedCustodyProjectId,
+      master:provisional.expectedMasterUpdatedAt,version:provisional.expectedIdentityVersion,member:null as string|null}
+      :prior?{gangId:prior.context.current.scope.gangId,custody:prior.context.current.scope.custodyProjectId,
+        master:prior.context.current.identity.expectedMasterUpdatedAt,version:prior.context.current.identity.expectedIdentityVersion,
+        member:prior.context.current.scope.memberIdentityId}:null;
+    if(!source||!alive.current||!b.session||!b.formOpen||!b.memberSelection||!expected
+      ||expected.gangId!==b.gangId||expected.custody!==(b.selectionProjectId??b.projectId)||expected.custody!==b.declaredCustody
+      ||b.expectedMasterRevision!==undefined&&b.expectedMasterRevision!==null&&expected.master!==b.expectedMasterRevision
+      ||!Number.isSafeInteger(expected.master)||Number(expected.master)<0
+      ||expected.version!==null&&(!Number.isSafeInteger(expected.version)||expected.version<1)
+      ||provisional&&(typeof provisional.legacyMemberName!=='string'||!provisional.legacyMemberName.trim()
+        ||!/^[a-f0-9]{64}$/i.test(provisional.legacyMemberFingerprint))){
+      if(alive.current){transport.current?.controller.abort();transport.current=null;identityRequest.current++;identityRejected.current=true;receivedIdentity.current=null;receivedContext.current=null;
+        setResponse(null);setIdentityStatus(b.session?'BLOCKED':'SESSION_REJECTED');setIdentityCode(!b.session?'SESSION_REJECTED':!source?'SOURCE_UNAVAILABLE':'SELECTION_INCOMPLETE');}
+      return false;
+    }
+    const request=++identityRequest.current;
+    transport.current?.controller.abort();const controller=new AbortController();transport.current={request,epoch:ticket.epoch,controller};
+    identityRejected.current=true;receivedIdentity.current=null;receivedContext.current=null;setResponse(null);setIdentityStatus('PENDING');
+    const isCurrent=()=>alive.current&&ticket.epoch===epoch.current&&request===identityRequest.current
+      &&ticket.selection===boundary.current.memberSelection&&ticket.session===boundary.current.session&&boundary.current.formOpen;
+    const reject=(status:typeof identityStatus,code:string=status)=>{identityRejected.current=true;receivedIdentity.current=null;
+      receivedContext.current=null;setResponse(null);setIdentityStatus(status);setIdentityCode(code);return false;};
+    try {
+      const locator=provisional?{gangId:provisional.gangId,expectedCustodyProjectId:provisional.expectedCustodyProjectId,
+        legacyMemberName:provisional.legacyMemberName,legacyMemberFingerprint:provisional.legacyMemberFingerprint,
+        expectedMasterUpdatedAt:provisional.expectedMasterUpdatedAt,expectedIdentityVersion:provisional.expectedIdentityVersion}
+        :prior!.context.current;
+      const result=await source(structuredClone(locator),{selectionGeneration:ticket.epoch,signal:controller.signal});
+      if(!isCurrent())return false;
+      if(result.status!=='VERIFIED'){
+        const codes=['SESSION_REJECTED','READ_DENIED','READ_REVOKED','RECONCILIATION_REQUIRED','MASTER_VERSION_CONFLICT',
+          'IDENTITY_VERSION_CONFLICT','IDENTITY_RETIRED','CUSTODY_MISMATCH','GANG_MISMATCH','DEPENDENCY_UNAVAILABLE',
+          'NETWORK_UNAVAILABLE','STALE_RESPONSE','REQUEST_CANCELLED','SELECTION_INCOMPLETE','RESPONSE_INVALID','INPUT_INVALID'];
+        return reject(['SESSION_REJECTED','READ_DENIED','RECONCILIATION_REQUIRED'].includes(result.status)
+          ?result.status as typeof identityStatus:'BLOCKED',codes.includes(result.code)?result.code:'BLOCKED');
+      }
+      if(result.status!=='VERIFIED'||result.privateStorageEligibility!=='BLOCKED'
+        ||!/^[-A-Za-z0-9_]{1,128}$/.test(result.scope.memberIdentityId)
+        ||expected.member!==null&&result.scope.memberIdentityId!==expected.member
+        ||result.scope.gangId!==expected.gangId||result.scope.custodyProjectId!==expected.custody
+        ||!Number.isSafeInteger(result.identityVersion)||result.identityVersion<1
+        ||expected.version!==null&&result.identityVersion!==expected.version
+        ||result.masterUpdatedAt!==expected.master)return reject('BLOCKED');
+      const verifiedResult={status:'VERIFIED' as const,scope:{gangId:result.scope.gangId,
+        custodyProjectId:result.scope.custodyProjectId,memberIdentityId:result.scope.memberIdentityId},
+        identityVersion:result.identityVersion,masterUpdatedAt:result.masterUpdatedAt,privateStorageEligibility:'BLOCKED' as const};
+      const selected={scope:verifiedResult.scope,identity:{gangId:result.scope.gangId,memberIdentityId:result.scope.memberIdentityId,
+        expectedIdentityVersion:result.identityVersion,expectedMasterUpdatedAt:result.masterUpdatedAt},generation:ticket.epoch,minimumRevision:null};
+      receivedContext.current=structuredClone({requested:selected,current:selected,resolvedIdentity:verifiedResult,
+        requestedSessionGeneration:ticket.epoch,currentSessionGeneration:ticket.epoch,territorialReference:null});
+      receivedIdentity.current=structuredClone(verifiedResult);identityRejected.current=false;setIdentityStatus('VERIFIED');setIdentityCode('VERIFIED');setResponse(null);return true;
+    } catch {
+      if(isCurrent())return reject('BLOCKED');
+      return false;
+    }finally{if(transport.current?.request===request)transport.current=null;}
+  };
+  const receive=(result:PrivateHydrationResult,ticket:ReturnType<typeof capture>)=>{
+    const current=capture();
+    if(!ticket||!current||ticket.instance!==current.instance||ticket.epoch!==current.epoch)return false;
+    const context={...ticket.context,current:current.context.current,resolvedIdentity:current.context.resolvedIdentity,
+      currentSessionGeneration:current.context.currentSessionGeneration};
+    const value=presentPrivateAddress(result,context);
+    if(value.status==='DISCARDED')return false;
+    setResponse({epoch:current.epoch,result,context});return true;
+  };
+  const current=capture();
+  const privatePresentation=response&&current&&response.epoch===current.epoch
+    ?{value:presentPrivateAddress(response.result,{...response.context,current:current.context.current,
+        resolvedIdentity:current.context.resolvedIdentity,currentSessionGeneration:current.context.currentSessionGeneration}),
+      context:{...response.context,current:current.context.current,currentSessionGeneration:current.context.currentSessionGeneration}}:undefined;
+  return {privatePresentation,capture,receive,invalidate,requestVerifiedIdentity,identityStatus,identityCode,selectionGeneration:currentEpoch};
+}
 
 type DcahNominalChoice = { cvegeo: string; municipalityCode: string; name: string; originalSettlementType: string | null };
 type DcahProvisionalChoice = DcahNominalChoice & { category: InfluenceCategoryCode; basis: string;
@@ -217,14 +559,14 @@ export function DcahProvisionalSelector({ gang = null, onRequestChange }: { gang
         <span>{row.name} — {row.originalSettlementType ?? 'Tipo no disponible'}<br /><span className="text-xs text-slate-400">{row.cvegeo} · Municipio {row.municipalityCode}</span></span>
       </label>)}
     </div>
-    {cursor && <button type="button" disabled={busy} onClick={() => void loadPage(municipality,cursor)} className="text-sky-300">Cargar más asentamientos</button>}
+    {cursor && <button aria-busy={!!(busy)} type="button" disabled={busy} onClick={() => void loadPage(municipality,cursor)} className="text-sky-300">Cargar más asentamientos</button>}
     <label className="block text-sm text-slate-200">Categoría documental
       <select className={fieldClass} value={category} onChange={e => setCategory(e.target.value as InfluenceCategoryCode)}>{dcahCategories.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select>
     </label>
     <label className="block text-sm text-slate-200">Referencia y fundamento documental (incluya aprobación si corresponde)
       <textarea className={fieldClass} value={basis} onChange={e => setBasis(e.target.value)} rows={2} />
     </label>
-    <button type="button" disabled={!!hydrated.error || !basis.trim() || (editing === null && (busy || !checked.length || !checked.every(id => rows.some(row => row.cvegeo === id))))} onClick={addSelections} className="rounded-lg bg-sky-900 px-4 py-2 text-sm text-white disabled:opacity-40">{editing === null ? 'Añadir selecciones provisionales' : 'Aplicar modificación provisional'}</button>
+    <button aria-busy={!!(busy)} type="button" disabled={!!hydrated.error || !basis.trim() || (editing === null && (busy || !checked.length || !checked.every(id => rows.some(row => row.cvegeo === id))))} onClick={addSelections} className="rounded-lg bg-sky-900 px-4 py-2 text-sm text-white disabled:opacity-40">{editing === null ? 'Añadir selecciones provisionales' : 'Aplicar modificación provisional'}</button>
     {notice && <p role="status" className="text-sm text-amber-200">{notice}</p>}
     <h4 className="font-semibold text-slate-200">Asociaciones activas y selecciones provisionales ({drafts.length}) — varios municipios permitidos</h4>
     <ul className="space-y-2">{drafts.map((d,i) => <li key={JSON.stringify([d.cvegeo,d.category,d.basis])} className="rounded-lg border border-slate-700 p-3 text-sm text-slate-200">
@@ -353,14 +695,9 @@ const calculateCentroid = (points: { lat: number; lng: number }[]) => {
   return { lat: latSum / points.length, lng: lngSum / points.length };
 };
 
-const ICON_PATHS = {
-  star: "M 0,-8 L 2.4,-2.4 L 8,-2.4 L 3.4,1 L 5.2,6.4 L 0,3 L -5.2,6.4 L -3.4,1 L -8,-2.4 L -2.4,-2.4 Z",
-  crosshair: "M -6,0 L -2,0 M 2,0 L 6,0 M 0,-6 L 0,-2 M 0,2 L 0,6 M -4,0 A 4,4 0 1,0 4,0 A 4,4 0 1,0 -4,0",
-  eye: "M -8,0 C -5,5 5,5 8,0 C 5,-5 -5,-5 -8,0 Z M -2,0 A 2,2 0 1,0 2,0 A 2,2 0 1,0 -2,0",
-  dot: "M 0,0 A 4,4 0 1,0 0,-0.01 Z"
-};
+const ICON_PATHS = {dot:ROLE_MARKER_SYMBOLS.member.path};
 
-const getGangColor = (gangName: string): string => {
+const getFallbackGangColor = (gangName: string): string => {
   const colors = ["#06b6d4", "#f59e0b", "#a855f7", "#ec4899", "#10b981", "#ef4444", "#3b82f6", "#f43f5e", "#14b8a6", "#84cc16"];
   let hash = 0;
   for (let i = 0; i < gangName.length; i++) {
@@ -370,30 +707,7 @@ const getGangColor = (gangName: string): string => {
   return colors[index];
 };
 
-const getMarkerIcon = (rol: string | undefined, gangColor: string) => {
-  const r = (rol || "").toLowerCase();
-  let path = ICON_PATHS.dot;
-  let scale = 1.5;
-  if (r.includes("lider") || r.includes("segundo")) {
-    path = ICON_PATHS.star;
-    scale = 1.8;
-  } else if (r.includes("sicario")) {
-    path = ICON_PATHS.crosshair;
-    scale = 2.0;
-  } else if (r.includes("halcon") || r.includes("vigilante")) {
-    path = ICON_PATHS.eye;
-    scale = 1.8;
-  }
-  
-  return {
-    path,
-    scale,
-    fillColor: gangColor,
-    fillOpacity: 1,
-    strokeColor: "#ffffff",
-    strokeWeight: 1.5,
-  };
-};
+const getMarkerIcon = documentedRoleMarker;
 
 const parseCoordinates = (str: string | undefined): { lat: number; lng: number } | null => {
   if (!str) return null;
@@ -408,20 +722,57 @@ const parseCoordinates = (str: string | undefined): { lat: number; lng: number }
   return null;
 };
 
+export type IsolatedMemberWriteQuery = Readonly<{
+  audience: 'E259_ISOLATED_ONLY';
+  identity: NonNullable<ReturnType<typeof useAuth>['user']>;
+  projectId: string; gangId: string; scopeKey: string;
+  selection: Readonly<SimulatedSelection>;
+}>;
+export interface OrganizationIsolatedUiPorts {
+  /** Synthetic presentation authorization only; never grants institutional persistence. */
+  authorizeMemberWrite?: (input: IsolatedMemberWriteQuery) => Promise<IsolatedMemberWriteQuery & {allowed: boolean; code: string}>;
+  /** Presentation only; server verifies its own signed cookie, never this object. */
+  user: NonNullable<ReturnType<typeof useAuth>['user']>;
+  projectContext: ReturnType<typeof useProject>;
+  catalog: Pick<typeof PandillasService, 'getAllGangs' | 'getGangByProjectId'>;
+  selection: import('./usePandillasMasterSelection').SelectionTransport;
+  masterVersion: typeof readInstitutionalMasterVersion;
+  masterMember: typeof readInstitutionalMasterMember;
+  evidence: typeof loadMasterOrganizationEvidence;
+  relationships: (gangId:string,expected:{custodyProjectId:string;masterUpdatedAt:number})=>Promise<NonNullable<TacticalOrganizationSnapshot['relationships']>>;
+}
 interface PandillasUIProps {
+  organizationDocumentaryProvider?: OrganizationDocumentaryProvider;
+  organizationSelectionTransport?: import('./usePandillasMasterSelection').SelectionTransport;
+  organizationOrdinaryMode?: boolean;
+  organizationIsolatedPorts?: OrganizationIsolatedUiPorts;
   projectId?: string;
   onSaveAnalysisToCloud?: (content: string) => Promise<void>;
   project?: any;
+  organizationLoadProvider?: OrganizationLoadProvider;
+  organizationSaveProvider?: OrganizationSaveProvider;
+  organizationTransport?: OrganizationTransportHandler;
 }
 
-export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: PandillasUIProps = {}) {
-  const { user } = useAuth();
+export function PandillasUI(props: PandillasUIProps = {}) {
+  return props.organizationIsolatedPorts ? <PandillasUiCore {...props} environment={{user:props.organizationIsolatedPorts.user,projectContext:props.organizationIsolatedPorts.projectContext}} /> : <PandillasInstitutionalUi {...props} />;
+}
+function PandillasInstitutionalUi(props:PandillasUIProps){
+  const {user}=useAuth(); const projectContext=useProject();
+  return <PandillasUiCore {...props} environment={{user,projectContext}} />;
+}
+function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLoadProvider,organizationSaveProvider,organizationTransport,organizationIsolatedPorts,organizationSelectionTransport,organizationOrdinaryMode,organizationDocumentaryProvider,environment}:PandillasUIProps & {environment:{user:ReturnType<typeof useAuth>['user'];projectContext:ReturnType<typeof useProject>}}){
+  const { user } = environment;
+  const gangService = organizationIsolatedPorts ? new Proxy({} as typeof PandillasService,{get(_target,key){
+    if(key==='getAllGangs'||key==='getGangByProjectId')return organizationIsolatedPorts.catalog[key].bind(organizationIsolatedPorts.catalog);
+    return async()=>{throw new Error('ISOLATED_NON_ORGANIZATION_OPERATION_REJECTED');};
+  }}) : PandillasService;
   const {
     project: activeProject,
     album,
     inSituOrchestrationItems,
     registerSweep
-  } = useProject();
+  } = environment.projectContext;
 
   const [caseRequested, setCaseRequested] = useState(!!projectId);
   const uiScope = resolvePandillasUiScope(caseRequested, projectId || activeProject?.id);
@@ -453,13 +804,26 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const [storedGangs, setStoredGangs] = useState<GangEntity[]>([]);
   const [gangCatalogStatus, setGangCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [selectedGangId, setSelectedGangId] = useState<string>("");
+  const [executiveEditingGang,setExecutiveEditingGang]=useState<GangEntity|null>(null);
+  const [executiveEditNotice,setExecutiveEditNotice]=useState('');
+  useEffect(()=>{setExecutiveEditingGang(null);setExecutiveEditNotice('');},[username,projectId,activeProject?.id]);
+  const [selectedGangVersion, setSelectedGangVersion] = useState<number | null>(null);
   const gangReloadSequence = useRef(0);
   const gangSaveSequence = useRef(0);
+  // Changes synchronously on every selection/reset, including selecting the same MASTER again.
+  const gangDraftEpoch = useRef(0);
+  const catalogRefreshSequence=useRef(0);
+  const catalogRefreshBusy=useRef<number|null>(null);
+  const [catalogRefreshPending,setCatalogRefreshPending]=useState(false);
+  const [catalogRefreshNotice,setCatalogRefreshNotice]=useState('');
   const gangSaveContext = useRef('');
+  const gangCatalogContext = useRef('');
+  // Catalogue reads belong to the authenticated session and page scope. Draft
+  // selection and asynchronous WRITE discovery must not invalidate a READ.
+  gangCatalogContext.current = JSON.stringify([username,user?.id,user?.role,projectId,caseEnabled]);
   const [territoryGang, setTerritoryGang] = useState<GangEntity | null>(null);
   const [territoryGeneration, setTerritoryGeneration] = useState(0);
   const [territoryRequest,setTerritoryRequest] = useState<NominalTerritoryRequest|null>(null);
-  gangSaveContext.current = `${selectedGangId}\u0000${projectId || activeProject?.id || ''}\u0000${username}\u0000${territoryGeneration}\u0000${JSON.stringify(territoryRequest)}`;
   const [dossierPayload, setDossierPayload] = useState<DossierImportPayload | null>(null);
   const [dossierReview, setDossierReview] = useState<DossierImportReview | null>(null);
   const [r3Payload, setR3Payload] = useState<R3DossierPayload | null>(null);
@@ -481,13 +845,152 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   }, [dossierContextKey]);
   const dossierTarget = useMemo(() => {
     const selected = storedGangs.filter(gang => gang.id === selectedGangId);
-    const selectedProjectId = projectId || activeProject?.id;
-    if (!caseEnabled || !user || !selectedGangId || selectedGangId.startsWith('static-gang-') || !selectedProjectId
-      || selected.length !== 1 || selected[0].projectId !== selectedProjectId) return null;
+    if (!user || !selectedGangId || selectedGangId.startsWith('static-gang-')
+      || selected.length !== 1 || !selected[0].projectId) return null;
     return selected[0];
-  }, [storedGangs, selectedGangId, projectId, activeProject?.id, user, caseEnabled]);
+  }, [storedGangs, selectedGangId, user]);
   const selectedMasterGang = selectPandillasMasterGang(storedGangs, selectedGangId);
-  const legacyWriteEnabled = canEditPandillasLegacy(uiScope, !!user, selectedMasterGang);
+  const masterSelection = usePandillasMasterSelection(
+    selectedMasterGang && !selectedGangId.startsWith('static-gang-') ? selectedGangId : null,
+    `${username}\u0000${selectedGangId}\u0000${selectedMasterGang?.projectId || ''}\u0000${activeProject?.id || ''}\u0000${selectedMasterGang?.updatedAt ?? ''}`,
+    user,
+    organizationIsolatedPorts?.selection ?? organizationSelectionTransport,
+  );
+  const previewScope = `${username}\u0000${selectedGangId}\u0000${selectedMasterGang?.projectId || ''}`;
+  const [previewReadScope, setPreviewReadScope] = useState<string | null>(null);
+  const [previewOpenScope, setPreviewOpenScope] = useState<string | null>(null);
+  const [previewGeneration, setPreviewGeneration] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewReadScope(null); setPreviewOpenScope(null);
+    if (user && username && selectedMasterGang?.projectId && !selectedGangId.startsWith('static-gang-')) {
+      // Existing server action resolves session, active custody and explicit READ.
+      void (organizationIsolatedPorts ? organizationIsolatedPorts.masterVersion : readInstitutionalMasterVersion)(selectedGangId).then(version => {
+        if (!cancelled && version !== null) setPreviewReadScope(previewScope);
+      }).catch(() => { if (!cancelled) setPreviewReadScope(null); });
+    }
+    return () => { cancelled = true; };
+  }, [previewScope, user, selectedMasterGang?.projectId]);
+  const domicilePreviewEnabled = !!user && !!selectedMasterGang?.projectId
+    && !selectedGangId.startsWith('static-gang-') && previewReadScope === previewScope;
+  const [registryInfluence,setRegistryInfluence]=useState<InfluenceChoice|null>(null);
+  const [newGangCustody, setNewGangCustody] = useState('');
+  const [writeCustodies, setWriteCustodies] = useState<{custodyProjectId:string;label:string}[]>([]);
+  const [custodyLoading, setCustodyLoading] = useState(false);
+  const [custodyUnavailable, setCustodyUnavailable] = useState(false);
+  const newGangOperation = useRef<{scope:string;id:string}|null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setNewGangCustody(''); setWriteCustodies([]); setCustodyLoading(false); setCustodyUnavailable(false);
+    if (user && !organizationIsolatedPorts) {
+      setCustodyLoading(true);
+      void listPandillasWriteCustodies().then(result => {
+        if (!cancelled && result?.status === 'AVAILABLE') { setWriteCustodies(result.custodies); if(result.custodies.length===1)setNewGangCustody(result.custodies[0].custodyProjectId); }
+        if (!cancelled && result?.status === 'UNAVAILABLE') setCustodyUnavailable(true);
+      }).catch(() => { if (!cancelled) { setWriteCustodies([]); setCustodyUnavailable(true); } })
+        .finally(() => { if (!cancelled) setCustodyLoading(false); });
+    }
+    return () => { cancelled = true; };
+  }, [user, organizationIsolatedPorts]);
+  const chosenWriteCustody = writeCustodies.some(c => c.custodyProjectId === newGangCustody) ? newGangCustody : undefined;
+  const writeProjectId = resolvePandillasWriteProject(uiScope, selectedGangId, selectedMasterGang, chosenWriteCustody);
+  gangSaveContext.current = `${selectedGangId}\u0000${projectId || activeProject?.id || ''}\u0000${username}\u0000${territoryGeneration}\u0000${JSON.stringify(territoryRequest)}\u0000${writeProjectId || ''}`;
+  const isolatedWriteSelection = organizationIsolatedPorts ? masterSelection.reference?.() : undefined;
+  const ordinaryWriteScopeKey = `${username}\u0000${selectedGangId}\u0000${writeProjectId || ''}`;
+  const writeScopeKey = organizationIsolatedPorts
+    ? ordinaryWriteScopeKey + '\u0000' + JSON.stringify(isolatedWriteSelection ?? null) + '\u0000' + String(selectedGangVersion)
+    : ordinaryWriteScopeKey;
+  const isolatedWriteGuard = useRef({key: writeScopeKey, identity: user, ports: organizationIsolatedPorts});
+  isolatedWriteGuard.current = {key: writeScopeKey, identity: user, ports: organizationIsolatedPorts};
+  const [writeAuthorization, setWriteAuthorization] = useState<{ key: string; allowed: boolean; code?: string | null; checkFailed?: boolean } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setWriteAuthorization(null);
+    if (organizationIsolatedPorts) {
+      const authorize = organizationIsolatedPorts.authorizeMemberWrite;
+      const current = () => !cancelled && isolatedWriteGuard.current.key === writeScopeKey
+        && isolatedWriteGuard.current.identity === user && isolatedWriteGuard.current.ports === organizationIsolatedPorts;
+      if (!user || !username || !writeProjectId || !isolatedWriteSelection || !authorize
+        || selectedMasterGang?.id !== selectedGangId || selectedMasterGang.projectId !== writeProjectId) {
+        setWriteAuthorization({key: writeScopeKey, allowed: false, code: 'ISOLATED_WRITE_UNAVAILABLE'});
+        return () => { cancelled = true; };
+      }
+      const query: IsolatedMemberWriteQuery = Object.freeze({audience: 'E259_ISOLATED_ONLY', identity: user,
+        projectId: writeProjectId, gangId: selectedGangId, scopeKey: writeScopeKey, selection: isolatedWriteSelection});
+      void Promise.resolve().then(() => authorize(query)).then(result => {
+        if (!current()) return;
+        const matches = result?.audience === query.audience && result.identity === query.identity
+          && result.projectId === query.projectId && result.gangId === query.gangId && result.scopeKey === query.scopeKey
+          && result.selection?.contextId === query.selection.contextId && result.selection.tabId === query.selection.tabId
+          && result.selection.selectionRevision === query.selection.selectionRevision && result.selection.generation === query.selection.generation
+          && typeof result.allowed === 'boolean' && typeof result.code === 'string';
+        setWriteAuthorization({key: writeScopeKey, allowed: matches && result.allowed === true,
+          code: matches ? result.code : 'ISOLATED_WRITE_SCOPE_REJECTED'});
+      }).catch(() => { if (current()) setWriteAuthorization({key: writeScopeKey, allowed: false, code: 'ISOLATED_WRITE_UNAVAILABLE', checkFailed: true}); });
+      return () => { cancelled = true; };
+    }
+    if (!organizationIsolatedPorts && username && writeProjectId) {
+      void checkInstitutionalProjectWrite(writeProjectId, selectedGangId).then(result => {
+        if (!cancelled) setWriteAuthorization({ key: writeScopeKey, allowed: result.allowed, code: result.code });
+      }).catch(() => { if (!cancelled) setWriteAuthorization({ key: writeScopeKey, allowed: false, checkFailed: true }); });
+    }
+    return () => { cancelled = true; };
+  }, [username, writeProjectId, writeScopeKey, user, organizationIsolatedPorts]);
+  // P27 TEMPORARY: sanitized read-only diagnosis, never used by WRITE availability.
+  const [p27Result, setP27Result] = useState<string>('');
+  const [p27Pending, setP27Pending] = useState(false);
+  const p27Lease = useRef(0);
+  useEffect(() => { p27Lease.current++; setP27Result(''); setP27Pending(false); return () => { p27Lease.current++; }; }, [writeScopeKey, user, organizationIsolatedPorts]);
+  const runP27Diagnostic = async (downloadReceipt = false) => {
+    if (p27Pending || organizationIsolatedPorts || process.env.NODE_ENV !== 'development' || !writeProjectId
+      || !selectedMasterGang || !['http://localhost:3000','http://127.0.0.1:3000'].includes(window.location.origin)) return;
+    const ticket = ++p27Lease.current;
+    let selectionScope:string|undefined;
+    setP27Pending(true); setP27Result('');
+    try {
+      const selection=masterSelection.reference?.();
+      if(!selection)throw new Error('DIAGNOSTIC_UNAVAILABLE');
+      selectionScope=JSON.stringify(selection);
+      const current=()=>ticket===p27Lease.current&&JSON.stringify(masterSelection.reference?.()??null)===JSON.stringify(selection);
+      const endpoint = downloadReceipt ? '/api/pandillas/dossier/canonical-scope' : '/api/pandillas/dossier/write-diagnostic';
+      const csrfReply = await fetch(endpoint + '/csrf', {credentials:'same-origin',cache:'no-store'});
+      if (!csrfReply.ok) throw new Error('DIAGNOSTIC_UNAVAILABLE');
+      const csrf = await csrfReply.json();
+      if (typeof csrf.csrf !== 'string') throw new Error('DIAGNOSTIC_UNAVAILABLE');
+      if(!current())return;
+      const reply = await fetch(endpoint, {method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json','x-organization-csrf':csrf.csrf},body:JSON.stringify({gangId:selectedGangId,writeProjectId,selection})});
+      const result = await reply.json();
+      if(!current())return;
+      if(downloadReceipt){
+        if(!reply.ok || result.purpose!=='CAT148_EXACT_SELF_SCOPE' || result.WRITE_GRANTED!==false || typeof result.sha256!=='string') throw new Error('DIAGNOSTIC_UNAVAILABLE');
+        const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+        const link=document.createElement('a');link.href=url;link.download='CAT148-ambito-canonico.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        setP27Result('RECIBO DESCARGADO. Conservar en custodia administrativa. No concede WRITE.');
+        return;
+      }
+      const fields = ['MASTER_CUSTODY_MATCH','WRITE_PROJECT_MATCH','INSTITUTIONAL_IDENTITY_MATCH','RELATION_EXISTS','RELATION_ASSIGNED','RELATION_REVOKED','WRITE_ALLOWED'];
+      if (!reply.ok || Object.keys(result).length !== fields.length || !fields.every(k => ['YES','NO','UNVERIFIED'].includes(result[k]))) throw new Error('DIAGNOSTIC_UNAVAILABLE');
+      if (current()) setP27Result(fields.map(k => k + '=' + result[k]).join('\n'));
+    } catch { if (ticket === p27Lease.current && (selectionScope===undefined||JSON.stringify(masterSelection.reference?.()??null)===selectionScope)) setP27Result('DIAGNOSTIC_UNAVAILABLE'); }
+    finally { if (ticket === p27Lease.current) setP27Pending(false); }
+  };
+  // UI availability only: the institutional writer always revalidates session and WRITE.
+  const legacyWriteEnabled = !!username && !!writeProjectId
+    && writeAuthorization?.key === writeScopeKey && writeAuthorization.allowed;
+  // Member capture requires an existing, unique MASTER target; CASE is not its custody.
+  const memberWriteEnabled = legacyWriteEnabled && !!selectedMasterGang
+    && selectedMasterGang.id === selectedGangId && !!selectedMasterGang.projectId
+    && !selectedGangId.startsWith('static-gang-');
+  const administrativeDeletionEnabled = legacyWriteEnabled && canDeleteInstitutionalRecords(user?.role);
+  const adminMemberDeleteEnabled = administrativeDeletionEnabled && memberWriteEnabled;
+  const memberWriteDiagnosticCode = memberWriteDiagnostic({
+    hasSession:!!username,hasWriteProject:!!writeProjectId,hasMaster:!!selectedMasterGang,
+    masterMatches:!!selectedMasterGang && selectedMasterGang.id===selectedGangId && !!selectedMasterGang.projectId && !selectedGangId.startsWith('static-gang-'),
+    authorizationPresent:writeAuthorization!==null,scopeCurrent:writeAuthorization?.key===writeScopeKey,
+    allowed:writeAuthorization?.allowed===true,checkFailed:writeAuthorization?.checkFailed===true,
+  });
   const dossierCanApply = !!dossierTarget && (r3Payload
     ? !!r3Review?.preview.summary.UPDATE_FIELDS && canApplyR3Update(dossierTarget, r3Payload, r3Review)
     : !!dossierPayload && canApplyDossierImport(dossierTarget, dossierPayload, dossierReview));
@@ -512,6 +1015,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const [relaciones, setRelaciones] = useState<GangRelationship[]>([]);
   const [geometrias, setGeometrias] = useState<GeointeligenciaShape[]>([]);
   const [cronologiaEventos, setCronologiaEventos] = useState<TimelineEvent[]>([]);
+  const [pendingGroupImages,setPendingGroupImages]=useState<File[]>([]);
+  const [groupImagesNotice,setGroupImagesNotice]=useState('');
+  const [groupImagesBusy,setGroupImagesBusy]=useState(false);
+  useEffect(()=>{setPendingGroupImages([]);setGroupImagesNotice('');},[username,projectId,activeProject?.id]);
   const [imagenesGrafiti, setImagenesGrafiti] = useState<GraffitiImage[]>([]);
 
   // --- INEGI WMS STATE ---
@@ -613,16 +1120,41 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const [archivos, setArchivos] = useState<{ nombre: string; size: number; tipo: string; contexto?: string }[]>([]);
 
   // --- INTERACTION & EDITING SUB-STATES ---
-  const [activeTab, setActiveTab] = useState<"dashboard" | "registro" | "integrantes" | "relaciones" | "geointeligencia" | "barridos" | "gip">("dashboard");
+  const [activeTab, setActiveTab] = useState<"dashboard" | "registro" | "locations" | "integrantes" | "relaciones" | "geointeligencia" | "barridos" | "gip">("dashboard");
   // READ scope belongs to the consulted gang, independently of the write/import target.
   const consultationTarget = useMemo(() => resolveDossierWordTarget(storedGangs, selectedGangId), [storedGangs, selectedGangId]);
   const consultationScope = `${selectedGangId}\u0000${username}`;
   const dossierPhotos = useMasterDossierPhotos(selectedGangId, integrantes,
-    activeTab === 'integrantes' && !!consultationTarget && !!user, username);
+    !organizationIsolatedPorts && activeTab === 'integrantes' && !!consultationTarget && !!user, username);
 
   const [organizationLoading, setOrganizationLoading] = useState(false);
-  const [organization, setOrganization] = useState<{ scope: string; snapshot: GangOrganizationSnapshot; source: GangMember[] } | null>(null);
-  useEffect(() => { setOrganization(null); }, [consultationScope, integrantes, activeTab]);
+  const transportProviders = useMemo(() => organizationTransport ? createOrganizationLayoutTransport({handler:organizationTransport,
+    selection:() => masterSelection.reference?.()}) : undefined,[organizationTransport,masterSelection.reference]);
+  const selectionReferenceKey = organizationTransport ? JSON.stringify(masterSelection.reference?.() ?? null) : undefined;
+  const injectedOrganizationLoad = organizationTransport ? transportProviders?.load : typeof organizationLoadProvider === 'function' ? organizationLoadProvider : undefined;
+  const injectedOrganizationSave = organizationTransport ? transportProviders?.save : typeof organizationSaveProvider === 'function' ? organizationSaveProvider : undefined;
+  const organizationSelectionInvalid = ['INACTIVE', 'SELECTION_STALE', 'SELECTION_CONFLICT', 'MASTER_SCOPE_STALE', 'MASTER_SCOPE_MISMATCH',
+    'SESSION_SCOPE_MISMATCH', 'SESSION_REJECTED', 'READ_DENIED', 'RELATION_REVOKED', 'CUSTODY_UNAVAILABLE'].includes(masterSelection.diagnostic);
+  const organizationScope = useMemo(() => ({consultationScope, dossierContextKey, activeProject, selectedGangVersion,
+    custodyProjectId: consultationTarget?.projectId || '', integrantes, user, activeTab, invalid: organizationSelectionInvalid, loadProvider: injectedOrganizationLoad, saveProvider: injectedOrganizationSave,
+    transport:organizationTransport,selectionReferenceKey}),
+    [consultationScope, dossierContextKey, activeProject, selectedGangVersion, consultationTarget?.projectId, integrantes, user, activeTab, organizationSelectionInvalid, injectedOrganizationLoad, injectedOrganizationSave,organizationTransport,selectionReferenceKey]);
+  const organizationGuard = useRef(organizationScope);
+  organizationGuard.current = organizationScope;
+  const [organization, setOrganization] = useState<{ scope: string; context: typeof organizationScope;
+    snapshot: TacticalOrganizationSnapshot; source: GangMember[]; editingContext?: Omit<OrganizationRecoveryInput, 'layout'>; recovery?: OrganizationRecoveryInput;
+    loadState?: 'UNAVAILABLE'; saveStatus?: OrganizationSaveStatus } | null>(null);
+  const organizationSaveCycle = useRef<ReturnType<typeof createOrganizationSaveCycle> | ReturnType<typeof createDisconnectedOrganizationSaveCycle>>(undefined);
+  const organizationViewerSaveCycle = organizationSaveCycle.current;
+  const organizationRequest = useRef(0);
+  const organizationOpenIntent = useRef(0), organizationSelectionWaiting = useRef(false);
+  useEffect(()=>()=>{organizationOpenIntent.current++;organizationSelectionWaiting.current=false;},
+    [consultationScope,dossierContextKey,activeProject,selectedGangVersion,consultationTarget?.projectId,integrantes,user,activeTab]);
+  const organizationLoadAbort = useRef<AbortController | null>(null);
+  useEffect(() => { organizationRequest.current++; setOrganizationLoading(false); setOrganization(null);
+    organizationSaveCycle.current?.cancel(); organizationSaveCycle.current = undefined;
+    organizationLoadAbort.current?.abort();
+    return () => { organizationRequest.current++; organizationLoadAbort.current?.abort(); organizationSaveCycle.current?.cancel(); }; }, [organizationScope]);
   // --- NEW GOVERNANCE GIP STATES ---
   const [candidates, setCandidates] = useState<GangMemberCandidate[]>([]);
   const [ileMemories, setIleMemories] = useState<ILEMemory[]>([]);
@@ -685,14 +1217,18 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   useEffect(() => { setConsultationState({ ...initialDossierConsultation, scope: consultationScope }); }, [consultationScope]);
   const consultationGuard = useRef({ scope: consultationScope, selected: consultation.selected, members: integrantes, enabled: activeTab === 'integrantes' });
   consultationGuard.current = { scope: consultationScope, selected: consultation.selected, members: integrantes, enabled: activeTab === 'integrantes' };
-  const changeConsultation = (action: Parameters<typeof dossierConsultationTransition>[1]) =>
+  const changeConsultation = (action: Parameters<typeof dossierConsultationTransition>[1]) => {
+    if (action === 'CLOSE' || action === 'CLEAR') masterSelection.close();
+    invalidatePrivatePresentation();
     setConsultationState({ ...dossierConsultationTransition(consultation, action), scope: consultationScope });
+  };
   const memberReadSequence = useRef(0);
   const consultMasterMember = async (member: GangMember) => {
+    masterSelection.resume();
     const sequence = ++memberReadSequence.current;
     const scope = consultationScope;
     try {
-      const fresh = await readInstitutionalMasterMember(selectedGangId, member.nombre);
+      const fresh = await (organizationIsolatedPorts ? organizationIsolatedPorts.masterMember : readInstitutionalMasterMember)(selectedGangId, member.nombre);
       if (!fresh || await legacyMemberFingerprint(fresh) !== await legacyMemberFingerprint(member)) {
         throw new Error('PANDILLAS_MEMBER_CHANGED');
       }
@@ -700,38 +1236,68 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     } catch { if (sequence === memberReadSequence.current) alert('No fue posible consultar la ficha vigente. Actualice el catálogo.'); }
   };
   const consultedIndex = consultation.selected ? integrantes.indexOf(consultation.selected) : -1;
-  const consultedView = consultedIndex >= 0 ? buildMemberDossierView(integrantes[consultedIndex], consultationTarget?.nombre || nombre, dossierPhotos[consultedIndex]) : null;
+  const consultedView = consultedIndex >= 0 ? buildMemberDossierView(integrantes[consultedIndex], consultationTarget?.nombre || nombre, dossierPhotos[consultedIndex],selectedMasterGang?.informationReservation) : null;
+  const [memberSheet,setMemberSheet]=useState<{gangId:string;memberKey:string}|null>(null);
+  useEffect(()=>{setMemberSheet(null);},[consultation.selected,selectedGangId,user]);
   const exportConsultedMember = async () => {
-    if (!user) throw new DossierWordError('SESSION_EXPIRED', 'AUTHORIZATION');
-    const wordTarget = consultationTarget;
-    if (!consultedView || !wordTarget) throw new DossierWordError('CONTEXT_CHANGED', 'AUTHORIZATION');
-    const member = integrantes[consultedIndex];
-    const expected = consultationGuard.current;
-    const isCurrent = () => isDossierExportCurrent(consultationGuard.current, expected);
-    const memberId = await legacyMemberFingerprint(member);
-    let fresh: typeof consultedView;
-    let exporter: typeof import('@/lib/exportToWord');
-    const diagnostics = { memberId, gangId: selectedGangId, hasPrimaryPhoto: consultedView.photos.some(photo => photo.label === 'Fotografía principal'),
-      additionalPhotoCount: consultedView.photos.filter(photo => photo.label === 'Otra fotografía asociada').length, hasActiveProject: !!activeProject, projectDependencyDetected: false,
-      directPandillasEntry: window.location.pathname === '/pandillas' };
-    logDossierWordStage('DOSSIER_WORD_STAGE_1_VIEWMODEL', 'START', diagnostics);
-    try {
-      fresh = await prepareAuthorizedDossierWordView(consultedView, member, wordTarget.projectId!, selectedGangId);
-      exporter = await import('@/lib/exportToWord');
-      if (!isCurrent()) throw new DossierWordError('CONTEXT_CHANGED', 'BUILD');
-      logDossierWordStage('DOSSIER_WORD_STAGE_1_VIEWMODEL', 'PASS', diagnostics);
-    } catch (error) { logDossierWordStage('DOSSIER_WORD_STAGE_1_VIEWMODEL', 'FAIL', diagnostics, error); throw error; }
-    const { exportMemberDossierToWord } = exporter;
-    await exportMemberDossierToWord(fresh, { projectId: wordTarget.projectId!, gangId: selectedGangId, actor: username,
-      memberId, hasActiveProject: !!activeProject }, isCurrent);
+    if(!user)throw new DossierWordError('SESSION_EXPIRED','AUTHORIZATION');
+    if(!consultedView||!consultationTarget||consultedIndex<0)throw new DossierWordError('CONTEXT_CHANGED','AUTHORIZATION');
+    const expected=consultationGuard.current;
+    const {memberGalleryKey}=await import('./memberGallery');
+    const memberKey=await memberGalleryKey(integrantes[consultedIndex]);
+    if(!isDossierExportCurrent(consultationGuard.current,expected))throw new DossierWordError('CONTEXT_CHANGED','AUTHORIZATION');
+    setMemberSheet({gangId:selectedGangId,memberKey});
   };
+  const [dashboardMember,setDashboardMember]=useState<{gangId:string;fingerprint:string}|null>(null);
+  useEffect(()=>{if(!dashboardMember||activeTab!=='integrantes'||selectedGangId!==dashboardMember.gangId)return;let live=true;void Promise.all(integrantes.map(legacyMemberFingerprint)).then(keys=>{if(!live)return;const index=keys.indexOf(dashboardMember.fingerprint);if(index>=0&&keys.lastIndexOf(dashboardMember.fingerprint)===index){changeConsultation(integrantes[index]);setDashboardMember(null);}});return()=>{live=false;};},[dashboardMember,selectedGangId,integrantes,activeTab]);
   const [editingMemberIndex, setEditingMemberIndex] = useState<number | null>(null);
   const [tempMember, setTempMember] = useState<Partial<GangMember>>({
-    nombre: "", alias: "", edad: "", curp: "", domicilioConocido: "",
+    nombre: "", alias: "", edad: "", fechaNacimiento: "", curp: "", domicilioConocido: "",
     telefono: "", detencionesPrevias: "", ingresosCentrosInternamiento: "", consumoDrogas: "",
     cicatrices: "", marcasDistintivas: "", lugarTrabajo: "", actividadEconomica: "", escuela: "",
     tatuajes: "", complexion: "", estatura: "", vestimentaUsual: "", telefonoRedes: "", vehiculosAsociados: ""
   });
+  // Merge into the latest draft; queued field edits must not replace one another.
+  const patchMemberDraft=(patch:Partial<GangMember>)=>setTempMember(previous=>({...previous,...patch}));
+  // Declared custody is a locator only; the endpoint reconstructs and authorizes it.
+  // No private reader or hydration source is connected here.
+  let r4Lifecycle:ReturnType<typeof usePrivatePresentationLifecycle>;
+  const {privatePresentation,invalidate:invalidatePrivatePresentation}=r4Lifecycle=usePrivatePresentationLifecycle({
+    session:user,gangId:selectedGangId,projectId:activeProject?.id??null,
+    declaredCustody:selectedMasterGang?.projectId??null,memberSelection:consultation.selected,
+    selectionProjectId:selectedMasterGang?.projectId??null,expectedMasterRevision:selectedGangVersion,
+    identitySource:requestR4IdentityEndpoint,deduplicateRequests:true,
+    formOpen:activeTab==='integrantes'&&(!!consultation.selected||consultation.formOpen&&memberWriteEnabled),
+  });
+  const {requestVerifiedIdentity,identityStatus,identityCode}=r4Lifecycle;
+  const r4Preparation=useRef(false);
+  const r4ResolutionEnabled=!!user&&!!consultation.selected&&!!selectedMasterGang?.projectId
+    &&selectedMasterGang.id===selectedGangId&&!selectedGangId.startsWith('static-gang-')
+    &&Number.isSafeInteger(selectedGangVersion)&&Number(selectedGangVersion)>=0;
+  const resolveSelectedR4Identity=async()=>{
+    if(!r4ResolutionEnabled||r4Preparation.current||identityStatus==='PENDING')return;
+    r4Preparation.current=true;
+    const member=consultation.selected!,target=selectedMasterGang!,guard=consultationGuard.current;
+    const knownIdentityVersion=r4Lifecycle.capture()?.context.current.identity.expectedIdentityVersion??null;
+    try{
+      const fingerprint=await legacyMemberFingerprint(member);
+      const current=consultationGuard.current;
+      if(current.scope!==guard.scope||current.selected!==member||current.members!==guard.members||!current.enabled)return;
+      await requestVerifiedIdentity({gangId:selectedGangId,expectedCustodyProjectId:target.projectId!,legacyMemberName:member.nombre,
+        legacyMemberFingerprint:fingerprint,expectedMasterUpdatedAt:selectedGangVersion!,expectedIdentityVersion:knownIdentityVersion},r4Lifecycle.selectionGeneration);
+    }catch{invalidatePrivatePresentation('SELECTION_INCOMPLETE');}finally{r4Preparation.current=false;}
+  };
+  const r4ResolutionMessage=identityStatus==='VERIFIED'?'Identidad R4 verificada por el servidor. Acceso domiciliario bloqueado.'
+    :identityStatus==='PENDING'?'Verificando identidad R4…'
+    :identityStatus==='SESSION_REJECTED'?'Sesión inválida o expirada. Inicie sesión nuevamente.'
+    :identityStatus==='READ_DENIED'?'No dispone de READ vigente para el proyecto custodio.'
+    :identityStatus==='RECONCILIATION_REQUIRED'?'La identidad requiere reconciliación institucional.'
+    :identityCode==='NETWORK_UNAVAILABLE'?'No fue posible conectar con el servidor.'
+    :identityCode==='DEPENDENCY_UNAVAILABLE'?'El servicio institucional no está disponible.'
+    :identityCode==='MASTER_VERSION_CONFLICT'||identityCode==='IDENTITY_VERSION_CONFLICT'?'La versión cambió. Actualice el catálogo.'
+    :identityStatus==='BLOCKED'?'La resolución R4 fue rechazada. Actualice la selección.'
+    :r4ResolutionEnabled?'Resolución R4 disponible únicamente bajo solicitud explícita.'
+    :'Faltan una selección vigente, sesión o revisión MASTER para resolver la identidad R4.';
 
   // ADR-020.34 C9A:
   // Manual coordinates remain draft values until a complete valid pair exists.
@@ -774,6 +1340,17 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
   // --- GANG GIS ANALYSIS LAYER STATES ---
   const [geointSubTab, setGeointSubTab] = useState<"mapa" | "album">("mapa");
+  const [reportPlan,setReportPlan]=useState(emptyPandillasReportPlan);
+  const [reportActiveDraft,setReportActiveDraft]=useState<ReportDraftView|null>(null);
+  const reportSaveLock=useRef(false);
+  const reportDraftScopeKey=JSON.stringify([uiScope.caseProjectId,user?.id]);
+  const reportDraftScopeGuard=useRef(reportDraftScopeKey);reportDraftScopeGuard.current=reportDraftScopeKey;
+  useEffect(()=>{setReportPlan(emptyPandillasReportPlan());setReportActiveDraft(null);},[uiScope.caseProjectId,user?.id]);
+  const reportGangPalette=useMemo(()=>buildReportGangPalette(storedGangs),[storedGangs]);
+  const getGangColor = (name:string):string => {
+    const gang=storedGangs.find(item=>item.nombre===name);
+    return (gang?.id && reportGangPalette[gang.id]) || getFallbackGangColor(name);
+  };
   const [albumGangId, setAlbumGangId] = useState<string>("");
   const [gisSidebarTab, setGisSidebarTab] = useState<"drawing" | "analysis">("analysis");
   const [activeGisLayers, setActiveGisLayers] = useState<Record<string, boolean>>({
@@ -786,6 +1363,33 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const showGisNodes = activeGisLayers.domiciles;
   const showGisZones = activeGisLayers.influence;
   const [selectedGangsForGis, setSelectedGangsForGis] = useState<string[]>([]);
+  const [incidenceFilters,setIncidenceFilters]=useState(defaultIncidenceCrossFilters);
+  const [incidenceMapOptions,setIncidenceMapOptions]=useState<IncidenceMapOptions>({density:true,points:false,zones:true,domiciles:true});
+  const incidenceGangIds=useMemo(()=>storedGangs.filter(g=>g.id&&selectedGangsForGis.includes(g.nombre)).map(g=>g.id!).sort(),[storedGangs,selectedGangsForGis]);
+  const incidenceCrossScope=JSON.stringify([user?.id,username,user?.role,incidenceGangIds.map(id=>[id,storedGangs.find(g=>g.id===id)?.updatedAt]),incidenceFilters]);
+  const incidenceScopeGuard=useRef(incidenceCrossScope);incidenceScopeGuard.current=incidenceCrossScope;
+  const [incidenceCrossState,setIncidenceCrossState]=useState<{scope:string;result:IncidenceCrossResult|null}|null>(null);
+  const onIncidenceCrossResult=useCallback((result:IncidenceCrossResult|null)=>setIncidenceCrossState({scope:incidenceCrossScope,result}),[incidenceCrossScope]);
+  const visibleIncidenceCross=incidenceCrossState?.scope===incidenceCrossScope?incidenceCrossState.result:null;
+
+  async function saveReportFields(draft:ReportDraftView|null):Promise<ReportDraftView>{
+    if(!draft||reportSaveLock.current)throw Error('Espere a que termine el guardado del informe.');
+    const ids=reportGangIdsFromNames(selectedGangsForGis,storedGangs);
+    if(reportDraftFieldsKey(draft.plan,draft.selectedGangIds)===reportDraftFieldsKey(reportPlan,ids))return draft;
+    reportSaveLock.current=true;const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),25000);
+    try{const saved=await requestReportDraft(draft.projectId,abort.signal,{expectedVersion:draft.version,plan:reportPlan,selectedGangIds:ids});
+      if(!saved||reportDraftScopeGuard.current!==reportDraftScopeKey)throw Error('El contexto del informe cambió.');setReportActiveDraft(saved);return saved;
+    }finally{clearTimeout(timer);reportSaveLock.current=false;}
+  }
+  const albumSelection=useMemo(()=>reportAlbumSelection(storedGangs,selectedGangsForGis,albumGangId),[storedGangs,selectedGangsForGis,albumGangId]);
+  const activeReportAlbumGang=storedGangs.find(g=>g.id===albumSelection.gangId);
+  const albumMembers=useMemo(()=>activeReportAlbumGang?.integrantes??[],[activeReportAlbumGang?.integrantes]);
+  const albumDossierPhotos=useMasterDossierPhotos(albumSelection.gangId,albumMembers,activeTab==='geointeligencia'&&geointSubTab==='album'&&!!user,username);
+  const selectedBaseMapIds=useMemo(()=>selectableReportGangs(storedGangs).filter(g=>selectedGangsForGis.includes(g.nombre)).map(g=>g.id!),[storedGangs,selectedGangsForGis]);
+  const selectedBaseMap=usePandillasSelectedBaseMap(selectedBaseMapIds,activeTab==='geointeligencia'&&geointSubTab==='mapa'&&showGisZones,`${user?.id??''}:${username}:${user?.role??''}:${uiScope.caseProjectId??''}:${storedGangs.filter(g=>selectedBaseMapIds.includes(g.id!)).map(g=>g.updatedAt??'').join(',')}`);
+  const [radiusPreview,setRadiusPreview]=useState<{view:typeof selectedBaseMap.view;enabled:boolean}|null>(null);
+  const previewSelectedRadii=selectedBaseMap.status==='READY'&&!!selectedBaseMap.view&&radiusPreview?.view===selectedBaseMap.view&&radiusPreview.enabled;
+  useEffect(()=>{setSelectedGangsForGis([]);},[uiScope.caseProjectId,user?.id]);
   const [editingGeometryId, setEditingGeometryId] = useState<string | null>(null);
   const [gisStructuredOutput, setGisStructuredOutput] = useState<any | null>(null);
   const [activeModalTab, setActiveModalTab] = useState<"report" | "json">("report");
@@ -802,12 +1406,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   sweepContextGuard.current = { caseProjectId: uiScope.caseProjectId, propProjectId: projectId, activeProjectId: activeProject?.id };
 
   const [hoveredGisElement, setHoveredGisElement] = useState<any | null>(null);
+  const [hoveredMiniPin, setHoveredMiniPin] = useState<any | null>(null);
+  const [executiveSheetGangId,setExecutiveSheetGangId]=useState<string|null>(null);
   const [selectedGisElement, setSelectedGisElement] = useState<any | null>(null);
   const [projectPhotos, setProjectPhotos] = useState<any[]>([]);
 
   // Load project photos
   useEffect(() => {
-    if (caseEnabled && projectId) {
+    if (!organizationIsolatedPorts && caseEnabled && projectId) {
       const fetchProjectPhotos = async () => {
         try {
           const firestore = getDb();
@@ -825,14 +1431,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     } else setProjectPhotos([]);
   }, [projectId, caseEnabled]);
 
-  // Synchronize albumGangId with active selectedGangId or default to first gang
-  useEffect(() => {
-    if (selectedGangId) {
-      setAlbumGangId(selectedGangId);
-    } else if (storedGangs.length > 0 && !albumGangId) {
-      setAlbumGangId(storedGangs[0].id || "");
-    }
-  }, [selectedGangId, storedGangs, albumGangId]);
+  // Album identity is derived synchronously from the report selection above.
 
   // Process and memoize GIS Layer structures
   const gisAnalysisResult = useMemo(() => {
@@ -1044,7 +1643,19 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   const [selectedTargetId, setSelectedTargetId] = useState<string>("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeStep, setAnalyzeStep] = useState("");
-  const [analysisResult, setAnalysisResult] = useState<any | null>(null);
+  const analysisScope=JSON.stringify([
+    uiScope.caseProjectId,projectId,activeProject?.id,user?.id,username,user?.role,selectedGangId,
+    selectedMasterGang?.updatedAt,selectedMasterGang?.denueSweepArea?.colonyName,
+    selectedMasterGang?.denueSweepArea?.center.lat,selectedMasterGang?.denueSweepArea?.center.lng,
+    selectedMasterGang?.denueSweepArea?.radiusMeters,incidenceFilters
+  ]);
+  const [analysisResult,setAnalysisResult,analysisStillCurrent]=useScopedPandillasAnalysis<any>(analysisScope);
+  useEffect(()=>{setIsAnalyzing(false);setAnalyzeStep('');},[analysisScope]);
+  const [showStreetViewCoverage,setShowStreetViewCoverage]=useState(false);
+  useEffect(()=>{setShowStreetViewCoverage(false);},[analysisResult,selectedGangsForGis]);
+  const streetViewCoverage=useMemo(()=>buildStreetViewCoverage(
+    selectedMasterGang&&selectedGangsForGis.includes(selectedMasterGang.nombre)?analysisResult?.streetViewInfo:null
+  ),[analysisResult,selectedMasterGang,selectedGangsForGis]);
   const [activeReport, setActiveReport] = useState<"estructura" | "riesgo" | "completo">("estructura");
 
   // --- AUTOMATIC ALERTS SYSTEM ---
@@ -1059,16 +1670,20 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
   // Load registered gangs on mount
   useEffect(() => {
+    setStoredGangs([]);
+    setGangCatalogStatus('loading');
+    if (!username) return;
     void loadSavedGangs();
     return () => { gangReloadSequence.current++; gangSaveSequence.current++; };
-  }, [projectId, caseEnabled]);
+  }, [projectId, caseEnabled, username, user?.id, user?.role]);
 
   const loadSavedGangs = async () => {
+    const draftEpoch = gangDraftEpoch.current;
     const sequence = ++gangReloadSequence.current;
-    const context = gangSaveContext.current;
+    const context = gangCatalogContext.current;
     try {
-      const list = await PandillasService.getAllGangs();
-      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
+      const list = await gangService.getAllGangs();
+      if(sequence !== gangReloadSequence.current || context !== gangCatalogContext.current) return;
       
       const getHaversineDistance = (
         pt1: { lat: number; lng: number },
@@ -1115,7 +1730,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       
       setStoredGangs(processedList);
       setGangCatalogStatus('ready');
-      if (!caseEnabled) return;
+      if (!caseEnabled || draftEpoch !== gangDraftEpoch.current) return;
 
       // Resolve the contextual selection from this same authorized catalog snapshot.
       // A second initial request would invalidate this request's sequence.
@@ -1156,7 +1771,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         }
       }
     } catch (e) {
-      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
+      if(sequence !== gangReloadSequence.current || context !== gangCatalogContext.current) return;
       setGangCatalogStatus('error');
       console.error("[Gangs UI] Error al cargar pandillas:", e);
     }
@@ -1164,11 +1779,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
   const loadGangForProject = async () => {
     if (!caseEnabled || !projectId) return;
+    const draftEpoch = gangDraftEpoch.current;
     const sequence = ++gangReloadSequence.current;
     const context = gangSaveContext.current;
     try {
-      const existing = await PandillasService.getGangByProjectId(projectId);
-      if(sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
+      const existing = await gangService.getGangByProjectId(projectId);
+      if(draftEpoch !== gangDraftEpoch.current || sequence !== gangReloadSequence.current || context !== gangSaveContext.current) return;
       if (existing) {
         loadGangIntoState(existing);
       }
@@ -1177,12 +1793,20 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     }
   };
 
-  const loadGangIntoState = (gang: GangEntity) => {
+  const loadGangIntoState = (gang: GangEntity,provisional=false) => {
+    setPendingGroupImages([]);setGroupImagesNotice('');
+    setInformationReservation(gang.informationReservation??null);
+    setModuleSaveFeedback('');setGeneralGangDraft(null);
+    gangDraftEpoch.current++;
+    memberReadSequence.current++;
+    setRegistryInfluence(null);
+    setEditingMemberIndex(null);setTempMember({});setTempGeoLat('');setTempGeoLng('');setMemberAddressesValid(true);setPendingMemberFiles({});setPendingUploadTarget(null);changeConsultation('RESET');
     setTerritoryRequest(null);
     setTerritoryGang(gang);
     setTerritoryGeneration(value => value + 1);
-    setStoredGangs(previous => [...previous.filter(item => item.id !== gang.id), gang]);
+    if(!provisional)setStoredGangs(previous => [...previous.filter(item => item.id !== gang.id), gang]);
     setSelectedGangId(gang.id || "");
+    setSelectedGangVersion(gang.updatedAt ?? null);
     setNombre(gang.nombre || "");
     setAliasConocidos(gang.aliasConocidos || "");
     setEstatus(gang.estatus);
@@ -1253,10 +1877,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     try {
       if (!canApplyR3Update(dossierTarget, r3Payload, r3Review)) throw new Error('IMPORT_PREVIEW_INVALIDATED');
       const result = buildR3UpdateResult(dossierTarget, r3Payload);
-      const savedId = await PandillasService.saveExistingGangWithVersion(result, r3Review.expectedUpdatedAt);
+      const savedId = await gangService.saveExistingGangWithVersion(result, r3Review.expectedUpdatedAt);
       writeSucceeded = true;
       if (savedId !== r3Review.gangId) throw new Error('IMPORT_WRITE_UNVERIFIED');
-      const records = await PandillasService.getAllGangs();
+      const records = await gangService.getAllGangs();
       const matches = records.filter(item => item.id === r3Review.gangId);
       if (matches.length !== 1 || !verifyDossierImportWrite(result, matches[0], r3Review.expectedUpdatedAt)
         || context !== dossierContext.current) throw new Error('IMPORT_WRITE_UNVERIFIED');
@@ -1285,10 +1909,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       const freshReview = reviewDossierImport(dossierTarget, dossierPayload);
       if (freshReview.preview.conflicts.length) throw new Error('IMPORT_PREVIEW_CONFLICT');
       const result = buildDossierImportResult(dossierTarget, dossierPayload.members);
-      const savedId = await PandillasService.saveExistingGangWithVersion(result, dossierReview.expectedUpdatedAt);
+      const savedId = await gangService.saveExistingGangWithVersion(result, dossierReview.expectedUpdatedAt);
       writeSucceeded = true;
       if (savedId !== dossierReview.gangId) throw new Error('IMPORT_WRITE_UNVERIFIED');
-      const records = await PandillasService.getAllGangs();
+      const records = await gangService.getAllGangs();
       const matches = records.filter(item => item.id === dossierReview.gangId);
       if (matches.length !== 1 || !verifyDossierImportWrite(result, matches[0], dossierReview.expectedUpdatedAt)
         || context !== dossierContext.current) throw new Error('IMPORT_WRITE_UNVERIFIED');
@@ -1319,8 +1943,21 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   }, [tempShapePoints, geometrias, canonicalProjectCenter]);
 
   // --- SAVE TO FIRESTORE ---
-  const handleSaveGangToCloud = async () => {
-    if (integrantes.some(member => member.domicilioPrivado)) {
+  const [savingGang,setSavingGang]=useState(false);
+  const moduleSaveLock=useRef(false);
+  const [savingModule,setSavingModule]=useState(false);
+  const [moduleSaveFeedback,setModuleSaveFeedback]=useState('');
+  const [informationReservation,setInformationReservation]=useState<InformationReservation|null>(null);
+  const [generalGangDraft,setGeneralGangDraft]=useState<GangEntity|null>(null);
+  const informationReservationDirty=JSON.stringify(informationReservation)!==JSON.stringify(selectedMasterGang?.informationReservation??null);
+  const gangPersistenceLock = useRef(false);
+  const handleSaveGangToCloud = async (membersToSave: GangMember[] = integrantes,memberSave=false) => {
+    if (gangPersistenceLock.current||groupImagesBusy) { alert('Hay un guardado o una carga de imágenes en curso. Espere su confirmación antes de guardar otra pandilla.'); return; }
+    if (!selectedGangId && membersToSave.length) {
+      alert('La nueva pandilla debe guardarse sin integrantes. Inicie una captura nueva; después agregue sus integrantes desde su propio dossier.');
+      return;
+    }
+    if (membersToSave.some(member => member.domicilioPrivado)) {
       alert("PRIVATE_DOSSIER_ADDRESS_STORAGE_NOT_ACTIVATED: el domicilio privado requiere autorización independiente.");
       return;
     }
@@ -1330,7 +1967,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       return;
     }
 
-    if (!nombre) {
+    if (!nombre.trim() || !/[\p{L}\p{N}]/u.test(nombre)) {
       alert("⚠️ El nombre oficial de la pandilla es obligatorio para guardar el registro.");
       return;
     }
@@ -1343,12 +1980,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       return;
     }
 
+    const draftEpoch = gangDraftEpoch.current;
     const saveSequence = ++gangSaveSequence.current;
     const reloadSequence = ++gangReloadSequence.current;
     const saveContext = gangSaveContext.current;
-    const isCurrentSave = () => saveSequence === gangSaveSequence.current
+    const isCurrentSave = () => draftEpoch === gangDraftEpoch.current && saveSequence === gangSaveSequence.current
       && reloadSequence === gangReloadSequence.current && saveContext === gangSaveContext.current;
     let committedId: string | null = null;
+    gangPersistenceLock.current = true;setSavingGang(true);
     try {
       const colArray = coloniasAsociadas.split(",").map(c => c.trim()).filter(Boolean);
       const munArray = municipiosAsociados.split(",").map(m => m.trim()).filter(Boolean);
@@ -1360,10 +1999,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
           ? geoReportId.trim()
           : null;
 
-      const data: GangEntity = {
+      const data: GangEntity = executiveDraftCapture({
+        ...(generalGangDraft?.id===selectedGangId?generalGangDraft:{}),
         id: selectedGangId || undefined,
-        projectId: projectId || activeProject?.id || undefined,
+        projectId: writeProjectId,
         nombre,
+        informationReservation:parseInformationReservation(informationReservation),
         aliasConocidos,
         ...(estatus ? { estatus } : {}),
         ...(selectedGangId
@@ -1380,7 +2021,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         modusOperandi,
         simbolosIdentificacion,
         ...(peligrosidad ? { peligrosidad } : {}),
-        integrantes,
+        integrantes: membersToSave,
         relaciones,
         geometrias,
         cronologiaEventos,
@@ -1391,10 +2032,20 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
           ? { geoReportId: legacyGeoReportId }
           : {}),
 
-        resumenInteligencia: `${nombre}${peligrosidad ? ` presenta un nivel de peligrosidad registrado como ${peligrosidad}` : " no cuenta con una clasificacion de peligrosidad registrada"}. Cuenta con ${integrantes.length} integrantes documentados en el Dossier de Inteligencia Criminal${zonaInfluencia ? `, con zona de influencia registrada en ${zonaInfluencia}` : ""}.`
-      };
+        resumenInteligencia: `${nombre}${peligrosidad ? ` presenta un nivel de peligrosidad registrado como ${peligrosidad}` : " no cuenta con una clasificacion de peligrosidad registrada"}. Cuenta con ${membersToSave.length} integrantes documentados en el Dossier de Inteligencia Criminal${zonaInfluencia ? `, con colonia de influencia registrada en ${zonaInfluencia}` : ""}.`
+      },generalGangDraft?.id===selectedGangId?generalGangDraft:null);
 
-      const savedId = territoryRequest ? await PandillasService.saveGang(data,username,territoryRequest) : await PandillasService.saveGang(data,username);
+      if (!selectedGangId && (!newGangOperation.current || newGangOperation.current.scope !== writeScopeKey)) {
+        newGangOperation.current = {scope: writeScopeKey, id: globalThis.crypto.randomUUID()};
+      }
+      const createNewGang = async () => {
+        const operation = newGangOperation.current;
+        if (!writeProjectId || !operation) throw Error('PANDILLAS_CREATE_CONTEXT_REQUIRED');
+        return gangService.saveNewGangInCustody(data, writeProjectId, operation.id,registryInfluence??undefined);
+      };
+      const savedId = territoryRequest ? await gangService.saveGang(data,username,territoryRequest)
+        : selectedGangId ? await gangService.saveExistingGangWithVersion(data, selectedGangVersion,registryInfluence??undefined)
+        : await createNewGang();
       if(!isCurrentSave()) return;
       if(typeof savedId!=='string') {
         alert('Solicitud territorial preparada sin guardar. La escritura institucional continúa bloqueada.');
@@ -1405,26 +2056,60 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         return;
       }
       committedId = savedId;
-      const list = await PandillasService.getAllGangs();
+      if (!selectedGangId) newGangOperation.current = null;
+      const list = await gangService.getAllGangs();
       if(!isCurrentSave()) return;
       const matches = list.filter(gang => gang.id === savedId);
       if(matches.length !== 1) {
         setSelectedGangId(savedId);
-        alert('Guardado confirmado por el servidor. Sincronización pendiente: no se pudo recuperar un registro único por su ID. Se conservan los cambios provisionales.');
+        alert(`Sincronización pendiente. No se pudo confirmar que el registro aparezca en el catálogo. ID: ${savedId}. Conserve la captura y consulte este ID antes de intentar otra alta.`);
         return;
+      }
+      if (matches[0].integrantes.length !== membersToSave.length) {
+        alert('Guardado recibido, pero la lista recuperada no confirma el cambio de integrantes. Recargue y verifique antes de reintentar.');
+        return;
+      }
+      if(JSON.stringify(matches[0].informationReservation??null)!==JSON.stringify(data.informationReservation??null)){alert('No se confirmó la reserva de información en la nube. Conserve la captura y reintente.');return;}
+      if(matches[0].nombre!==data.nombre){
+        alert(`No se confirmó el nombre enviado en el registro recuperado. ID: ${savedId}. Conserve la captura y revise el catálogo antes de salir.`);return;
+      }
+      if(memberSave&&!memberSaveReadbackMatches(membersToSave,matches[0].integrantes)){
+        alert('No se pudo confirmar la edición del integrante: los datos recuperados no coinciden con los enviados. Conserve la ficha y reintente antes de salir.');return;
+      }
+      if(generalGangDraft&&selectedMasterGang){
+        const influence=matches[0].inegiInfluenceSelection;
+        const expected=influence?{...data,integrantes:matches[0].integrantes,zonaInfluencia:influence.colonyName,coloniasAsociadas:[influence.colonyName,...(data.coloniasAsociadas??[]).filter(name=>name!==influence.colonyName)]}:{...data,integrantes:matches[0].integrantes};
+        if(!executiveEditsVerified(selectedMasterGang,expected,matches[0])||registryInfluence&&influence?.cvegeo!==registryInfluence.cvegeo){alert('No se pudo confirmar el contenido de los cambios generales. Conserve la captura y revise el registro antes de salir.');return;}
+      }
+      const remainingGroupImages=[...pendingGroupImages];
+      let groupUploadFailed=false;
+      for(const file of pendingGroupImages){
+        try{
+          const response=await fetch('/api/pandillas/gang-gallery',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','x-gang-image':encodeURIComponent(JSON.stringify({gangId:savedId,kind:'GROUP',name:file.name}))},body:file});
+          const result=await response.json().catch(()=>null);
+          if(!isCurrentSave())return;
+          if(!response.ok||!result?.image?.id)throw Error('GROUP_UPLOAD_UNCONFIRMED');
+          remainingGroupImages.shift();
+          setPendingGroupImages([...remainingGroupImages]);
+        }catch{if(!isCurrentSave())return;groupUploadFailed=true;break;}
       }
       setStoredGangs(list);
       loadGangIntoState(matches[0]);
+      if(generalGangDraft)setExecutiveEditNotice('Cambios de la pandilla guardados y verificados en la nube.');
+      setPendingGroupImages(remainingGroupImages);
+      setGroupImagesNotice(groupUploadFailed?'La pandilla está guardada, pero hay fotografías pendientes. Pulse Guardar cambios en la nube para reintentar.':pendingGroupImages.length?'Fotografías grupales guardadas.':'');
+      setEditingMemberIndex(null);setTempMember({});changeConsultation('RESET');
       if (legacyGeoReportId) {
         setGeoReportId(legacyGeoReportId);
       }
 
-      alert(`Registro de Inteligencia Criminal guardado correctamente.\nID t\u00e9cnico del registro: ${savedId}${legacyGeoReportId ? `\nAlias GEOINT heredado: ${legacyGeoReportId}` : ""}`);
+      if(!memberSave)alert(`${groupUploadFailed?'Hay fotografías grupales pendientes de carga. Sus archivos se conservan para reintentar.\n':''}Pandilla «${matches[0].nombre}» guardada y localizada en el catálogo.\nID t\u00e9cnico del registro: ${savedId}${legacyGeoReportId ? `\nAlias GEOINT heredado: ${legacyGeoReportId}` : ""}`);
+      return matches[0];
     } catch (e: any) {
       if(!isCurrentSave()) return;
       if(committedId) {
         setSelectedGangId(committedId);
-        alert('Guardado confirmado por el servidor. Sincronización pendiente: no se pudo recuperar el snapshot actualizado. Se conservan los cambios provisionales.');
+        alert(`Sincronización pendiente. No se pudo comprobar el registro actualizado en la nube. ID: ${committedId}. Conserve la captura y consulte este ID antes de reintentar.`);
         return;
       }
       if(e?.message==='NOMINAL_TERRITORY_WRITE_NOT_ACTIVATED') {
@@ -1432,14 +2117,41 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         return;
       }
       const code = typeof e?.message === 'string' ? e.message : '';
-      const message = /VERSION_CONFLICT/.test(code) ? 'Conflicto de concurrencia. Recargue el registro antes de reintentar; se conservan sus cambios provisionales.'
+      const message = /PANDILLAS_CREATE_MASTER_FIRST/.test(code)?'La nueva pandilla debe guardarse sin integrantes; agregue las fichas después de confirmar su alta.' : /PANDILLAS_CUSTODY_ACCESS_DENIED|PANDILLAS_CUSTODY_INVALID/.test(code)?'No se confirmó una custodia autorizada para el alta. Seleccione una custodia vigente y reintente.' : /PANDILLAS_CUSTODY_UNAVAILABLE/.test(code)?'No se pudo verificar la custodia. Sus datos siguen en el formulario; reintente cuando el servicio esté disponible.' : /PANDILLAS_OPERATION_CONFLICT|PANDILLAS_OPERATION_DIVERGENT/.test(code)?'Este intento de alta ya tiene otros datos registrados. Consulte el catálogo antes de iniciar otra captura.' : /INFLUENCE_GEOMETRY_UNAVAILABLE/.test(code)?'No se pudieron verificar los límites de la colonia seleccionada. No se confirmó el alta; conserve la captura y reintente.' : /MEMBER_BIRTHDATE_INVALID/.test(code)?'Capture una fecha de nacimiento real y no futura.' : /MEMBER_DOMICILES|MEMBER_MANUAL_ADDRESS/.test(code)?'Revise los domicilios: seleccione un municipio oficial, complete los datos y coordenadas e indique uno como principal.' : /MEMBER_PRIORITY/.test(code)?'Indique el motivo y la otra clasificación de Blanco Prioritario.' : /VERSION_CONFLICT/.test(code) ? 'Conflicto de concurrencia. Recargue el registro antes de reintentar; se conservan sus cambios provisionales.'
+        : /GANG_DELETE_ADMIN_REQUIRED/.test(code) ? 'Solo un administrador puede eliminar registros del dossier. Se conservan sus cambios provisionales.'
+        : /PANDILLAS_WRITE_UNCONFIRMED/.test(code) ? 'No se pudo confirmar el resultado del guardado. Se conservan los cambios; consulte el registro antes de reintentar.'
+        : /PANDILLAS_CREATION_AUTHORITY_UNCERTAIN|PANDILLAS_CREATION_UNCONFIRMED/.test(code) ? 'Resultado de alta incierto. El registro puede haberse guardado; conserve los cambios y verifique antes de iniciar otra alta.'
         : /ACCESS_DENIED/.test(code) ? 'No tiene autorización WRITE para guardar esta pandilla.'
         : /SESSION|AUTHENTICAT|IDENTITY/.test(code) ? 'La sesión institucional no es válida. Inicie sesión antes de reintentar.'
         : /DCAH|NOMINAL_/.test(code) ? 'No se pudo validar la solicitud territorial. Revise las referencias y conserve sus cambios para reintentar.'
         : 'No se pudo guardar la pandilla. Se conservan sus cambios provisionales.';
       alert(message);
+    } finally { gangPersistenceLock.current = false;setSavingGang(false); }
+  };
+
+  // Refresh catalogue totals independently of the selected/unsaved gang draft.
+  const refreshCatalogOnly=async()=>{
+    if(!username||gangPersistenceLock.current||catalogRefreshBusy.current!==null)return;
+    const ticket=++catalogRefreshSequence.current,context=gangCatalogContext.current,saveSequence=gangSaveSequence.current;
+    catalogRefreshBusy.current=ticket;setCatalogRefreshPending(true);setCatalogRefreshNotice('');
+    try{
+      const list=await gangService.getAllGangs();
+      if(ticket!==catalogRefreshSequence.current||context!==gangCatalogContext.current||saveSequence!==gangSaveSequence.current||gangPersistenceLock.current)return;
+      setStoredGangs(list);setGangCatalogStatus('ready');
+    }catch{
+      if(ticket===catalogRefreshSequence.current&&context===gangCatalogContext.current)setCatalogRefreshNotice('No se pudo actualizar el catálogo. Se muestran los últimos datos confirmados; reintente.');
+    }finally{
+      if(catalogRefreshBusy.current===ticket){catalogRefreshBusy.current=null;setCatalogRefreshPending(false);}
     }
   };
+  useEffect(()=>{
+    if(!username||organizationIsolatedPorts)return;
+    const refresh=()=>{if(document.visibilityState==='visible')void refreshCatalogOnly();};
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    const timer=window.setInterval(refresh,60000);
+    if(activeTab==='dashboard'&&gangCatalogStatus==='ready')refresh();
+    return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer);catalogRefreshSequence.current++;catalogRefreshBusy.current=null;};
+  },[username,user?.id,user?.role,projectId,caseEnabled,activeTab,organizationIsolatedPorts]);
 
   // --- AUTOMATIC ALERTS CALCULATOR ---
   useEffect(() => {
@@ -1608,23 +2320,60 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   };
 
   // --- GANG MEMBERS (INTEGRANTES) METHODS ---
-  const handleMemberPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setTempMember(prev => ({
-          ...prev,
-          fotografiaUrl: reader.result as string
-        }));
-      };
-      reader.readAsDataURL(file);
-    }
+  const [memberMutationState,setMemberMutationState]=useState<MemberMutationState>({state:'LOCAL'});
+  const memberMutationKey=JSON.stringify([writeScopeKey,selectedGangId,selectedGangVersion,editingMemberIndex,activeTab,consultation.formOpen,masterSelection.reference?.()??null]);
+  const memberMutationGuard=useRef({key:memberMutationKey,user});
+  memberMutationGuard.current={key:memberMutationKey,user};
+  const memberMutationClient=useMemo(()=>createMemberGranularHttpClient({
+    isCurrent:()=>memberMutationGuard.current.key===memberMutationKey&&memberMutationGuard.current.user===user,
+    status:setMemberMutationState,
+  }),[memberMutationKey,user]);
+  useEffect(()=>{setMemberMutationState({state:'LOCAL'});return()=>memberMutationClient.cancel();},[memberMutationClient]);
+  const handleRequestMemberGranular = async () => {
+    if(!memberWriteEnabled){setMemberMutationState({state:'REJECTED',code:'WRITE_DENIED'});return;}
+    const selection=masterSelection.reference?.();
+    if(!selection||!selectedMasterGang||selectedMasterGang.id!==selectedGangId||selectedMasterGang.projectId!==writeProjectId){setMemberMutationState({state:'REJECTED',code:'SELECTION_STALE'});return;}
+    const label=(v:unknown)=>typeof v==='string'&&v.replace(/\s+/g,' ').trim().length>0;
+    if(!label(tempMember.nombre)&&!label(tempMember.alias)){setMemberMutationState({state:'REJECTED',code:'MEMBER_LABEL_REQUIRED'});return;}
+    const prior=editingMemberIndex===null?undefined:integrantes[editingMemberIndex];
+    if(editingMemberIndex!==null&&!prior){setMemberMutationState({state:'REJECTED',code:'CANONICAL_TARGET_REQUIRED'});return;}
+    if(tempGeoLat.trim()!==(prior?.georreferencia?.lat===undefined?'':String(prior.georreferencia.lat))
+      ||tempGeoLng.trim()!==(prior?.georreferencia?.lng===undefined?'':String(prior.georreferencia.lng))){setMemberMutationState({state:'REJECTED',code:'PROTECTED_FIELDS_REQUIRE_SEPARATE_FLOW'});return;}
+    const scope=memberMutationKey,draft={...tempMember};
+    try{const memberReference=prior?await legacyMemberFingerprint(prior):null;
+      if(memberMutationGuard.current.key!==scope||memberMutationGuard.current.user!==user)return;
+      await memberMutationClient.submit({intent:prior?'UPDATE':'CREATE',gangId:selectedGangId,custodyProjectId:writeProjectId,
+        ...selection,expectedUpdatedAt:selectedGangVersion,memberReference,draft:draft as Record<string,unknown>,
+        prior:prior?{...prior} as Record<string,unknown>:undefined});
+    }catch{if(memberMutationGuard.current.key===scope&&memberMutationGuard.current.user===user)setMemberMutationState({state:'REJECTED',code:'DEPENDENCY_UNAVAILABLE'});}
+    // This action never resets the draft or presents a synthetic receipt as LIVE persistence.
   };
 
-  const handleAddMember = () => {
-    if (!legacyWriteEnabled) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
-    if (!tempMember.nombre && !tempMember.alias) {
+  const [pendingMemberFiles,setPendingMemberFiles]=useState<MemberDraftFiles>({});
+  const [pendingUploadTarget,setPendingUploadTarget]=useState<{gangId:string;member:GangMember}|null>(null);
+  const [memberAddressesValid,setMemberAddressesValid]=useState(true);
+  const [savingMember, setSavingMember] = useState(false);
+  const flushMemberFiles=async(gangId:string,member:GangMember,queue:MemberDraftFiles)=>{
+    const draftEpoch=gangDraftEpoch.current;
+    const memberKey=await memberGalleryKey(member);if(draftEpoch!==gangDraftEpoch.current)return;let remaining={...queue};
+    for(const [kind,files] of Object.entries(queue))for(const item of files||[]){
+      const {file,fileDetails}=item;
+      const response=await fetch('/api/pandillas/gang-gallery',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream','x-gang-image':encodeURIComponent(JSON.stringify({gangId,kind,name:file.name,memberKey,...(kind==='MEMBER_FILE'?{fileDetails:validateMemberFileDetails(fileDetails)}:{})}))},body:file}).catch(()=>null);
+      if(draftEpoch!==gangDraftEpoch.current)return;
+      if(!response?.ok){setPendingMemberFiles(remaining);setPendingUploadTarget({gangId,member});throw Error('La ficha está guardada; quedaron archivos pendientes. Use Reintentar archivos pendientes.');}
+      remaining={...remaining,[kind]:(remaining[kind as keyof MemberDraftFiles]||[]).filter(value=>value!==item)};setPendingMemberFiles(remaining);
+    }
+    setPendingUploadTarget(null);setPendingMemberFiles({});window.dispatchEvent(new Event('pandillas-gallery-updated'));
+  };
+  const handleAddMember = async () => {
+    const draftEpoch = gangDraftEpoch.current;
+    if (savingMember) return;
+    try{for(const item of pendingMemberFiles.MEMBER_FILE??[])validateMemberFileDetails(item.fileDetails);}catch{alert('Indique el tipo de contenido y el motivo de incorporación de cada archivo en Archivos varios.');return;}
+    if (!memberAddressesValid) {alert('Revise o descarte la captura de domicilio pendiente antes de guardar. Los cambios del integrante siguen en el formulario.');return;}
+    if (!memberWriteEnabled || (organizationIsolatedPorts && !masterSelection.reference?.())) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
+    // Validate non-empty normalized whitespace only; retain source spelling and R4 bindings.
+    const hasMemberLabel = (value: unknown) => typeof value === 'string' && value.replace(/\s+/g, ' ').trim().length > 0;
+    if (!hasMemberLabel(tempMember.nombre) && !hasMemberLabel(tempMember.alias)) {
       alert("⚠️ El integrante requiere por lo menos un nombre o alias identificatorio.");
       return;
     }
@@ -1678,17 +2427,29 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       };
     }
 
+    const previousFingerprint=editingMemberIndex===null?undefined:await legacyMemberFingerprint(integrantes[editingMemberIndex]);
+    if (draftEpoch !== gangDraftEpoch.current) return;
     const danger = calculateMemberDanger(tempMember as GangMember);
 
-    const newMember: GangMember = {
+    let newMember: GangMember = {
+      // Preserve historical identity/evidence and fields not exposed by this editor.
+      ...(editingMemberIndex !== null ? integrantes[editingMemberIndex] : {}),
+      ...(previousFingerprint?{previousMemberFingerprint:previousFingerprint}:{newMemberRecord:true}),
+      ...(tempMember.domicilios!==undefined?{domicilios:tempMember.domicilios}:{}),
+      blancoPrioritario:tempMember.blancoPrioritario??false,
+      motivoBlancoPrioritario:tempMember.motivoBlancoPrioritario||'',
+      otraClasificacionPrioritaria:tempMember.otraClasificacionPrioritaria||'',
       nombre: tempMember.nombre || "",
       alias: tempMember.alias || "",
-      rol: tempMember.estatusPandilla === "Otro" ? tempMember.rol || "" : tempMember.estatusPandilla || "",
+      rol: tempMember.estatusPandilla === "Otro" ? tempMember.rol || "" : tempMember.estatusPandilla || tempMember.rol || "",
       edad: tempMember.edad || "",
+      fechaNacimiento: tempMember.fechaNacimiento || undefined,
       ...(tempMember.sexo ? { sexo: tempMember.sexo } : {}),
       curp: tempMember.curp,
       domicilioConocido: tempMember.domicilioConocido,
       telefono: tempMember.telefono,
+      antecedentes: tempMember.antecedentes,
+      señasParticulares: tempMember.señasParticulares,
       detencionesPrevias: tempMember.detencionesPrevias,
       ingresosCentrosInternamiento: tempMember.ingresosCentrosInternamiento,
       consumoDrogas: tempMember.consumoDrogas,
@@ -1707,10 +2468,28 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       vehiculosAsociados: tempMember.vehiculosAsociados,
       ...(tempMember.estatusPandilla ? { estatusPandilla: tempMember.estatusPandilla } : {}),
       ...(danger != null ? { peligrosidadCalculada: danger } : {}),
-      ...(tempMember.fotografiaUrl ? { fotografiaUrl: tempMember.fotografiaUrl } : {}),
+      ...(tempMember.fotografiaUrl && !tempMember.fotografiaUrl.startsWith("data:") ? { fotografiaUrl: tempMember.fotografiaUrl } : {}),
       ...(tempMember.domicilioPrivado ? { domicilioPrivado: structuredClone(tempMember.domicilioPrivado) } : {}),
       georreferencia: validatedMemberGeoreference
     };
+
+    try{newMember=validateMemberCapture(newMember);}catch(error){alert(error instanceof Error?error.message:'Revise los datos del integrante.');return;}
+
+    if (!organizationIsolatedPorts) {
+      const updatedMembers = editingMemberIndex === null ? [...integrantes, newMember]
+        : integrantes.map((member, index) => index === editingMemberIndex ? newMember : member);
+      setSavingMember(true);
+      try {
+        const queue=pendingMemberFiles,confirmed=await handleSaveGangToCloud(updatedMembers,true);
+        if(confirmed?.id){const member=confirmed.integrantes[editingMemberIndex===null?confirmed.integrantes.length-1:editingMemberIndex];
+          if(Object.values(queue).some(files=>files?.length))await flushMemberFiles(confirmed.id,member,queue);
+          alert(`Expediente del integrante guardado en la nube.\nIntegrante: ${member.nombre||member.alias}\nFecha de nacimiento: ${member.fechaNacimiento||'Sin registrar'}\nBlanco Prioritario: ${member.blancoPrioritario?'Habilitado; motivo y clasificación verificados':'No habilitado'}`);
+          return confirmed;
+        }
+      } catch(error){alert(error instanceof Error?error.message:'No se confirmó la carga de archivos.');}
+      finally { setSavingMember(false); }
+      return;
+    }
 
     if (editingMemberIndex !== null) {
       const list = [...integrantes];
@@ -1723,7 +2502,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
     // Reset member form
     setTempMember({
-      nombre: "", alias: "", edad: "", curp: "", domicilioConocido: "",
+      nombre: "", alias: "", edad: "", fechaNacimiento: "", curp: "", domicilioConocido: "",
       telefono: "", detencionesPrevias: "", ingresosCentrosInternamiento: "", consumoDrogas: "",
       cicatrices: "", marcasDistintivas: "", lugarTrabajo: "", actividadEconomica: "", escuela: "",
       tatuajes: "", complexion: "", estatura: "", vestimentaUsual: "", telefonoRedes: "", vehiculosAsociados: "", fotografiaUrl: "",
@@ -1731,11 +2510,29 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     });
     setTempGeoLat("");
     setTempGeoLng("");
-    changeConsultation("CLOSE");
+    // Finish the local draft without closing its live MASTER selection; no R4 binding is created.
+    changeConsultation("RESET");
   };
 
+  const memberDraftDirty=consultation.formOpen&&(
+    JSON.stringify(tempMember)!==JSON.stringify(editingMemberIndex===null?{}:integrantes[editingMemberIndex]??{})
+    ||tempGeoLat!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lat??''))
+    ||tempGeoLng!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lng??''))
+    ||Object.values(pendingMemberFiles).some(files=>files?.length));
+  useEffect(()=>{if(memberDraftDirty&&!savingModule)setModuleSaveFeedback('Hay cambios de integrante pendientes de guardar en la nube.');},[memberDraftDirty,tempMember,tempGeoLat,tempGeoLng,savingModule]);
+  const handleSaveModule=async()=>{
+    if(moduleSaveLock.current||savingGang||savingMember||groupImagesBusy){alert('Hay un guardado en curso. Espere la confirmación.');return;}
+    moduleSaveLock.current=true;setSavingModule(true);setModuleSaveFeedback('Guardando cambios en la nube…');
+    try{
+      const confirmed=consultation.formOpen?await handleAddMember():await handleSaveGangToCloud();
+      setModuleSaveFeedback(confirmed?.id?'Guardado confirmado en la nube para '+confirmed.nombre+'. ID: '+confirmed.id:'No se confirmó el guardado. Revise el aviso y conserve la captura antes de salir.');
+    }catch{
+      setModuleSaveFeedback('No se pudo confirmar el guardado. Los cambios siguen en el formulario; reintente antes de salir.');
+    }finally{moduleSaveLock.current=false;setSavingModule(false);}
+  };
   const handleEditMember = (index: number) => {
-    if (!legacyWriteEnabled) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
+    if(memberDraftDirty){if(editingMemberIndex===index)return;alert('Guarde la ficha abierta con Guardar cambios en la nube, o cancele su edición, antes de abrir otro integrante.');return;}
+    if (!memberWriteEnabled || (organizationIsolatedPorts && !masterSelection.reference?.())) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
     const member = integrantes[index];
 
     setEditingMemberIndex(index);
@@ -1821,7 +2618,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         activeGisLayers.influence && "influence_zones",
         activeGisLayers.corridors && "corridors",
         activeGisLayers.graffiti && "graffiti",
-        activeGisLayers.history && "history"
+        activeGisLayers.history && "history",
+        "incidence"
       ].filter(Boolean) as string[];
 
       const contextId = uiScope.caseProjectId;
@@ -1840,7 +2638,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         projectId: contextId,
         selectedGangIds: gangs.map(g => g.id!),
         activeLayers,
-        geometryRefs: geometrias.map(g => ({ gangId: owner!.id!, geometryId: g.id }))
+        geometryRefs: geometrias.map(g => ({ gangId: owner!.id!, geometryId: g.id })),
+        incidenceFilters
       };
       const canonical = (v: any): string => {
         if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
@@ -1851,7 +2650,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       const snapshot = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(b => b.toString(16).padStart(2, '0')).join('');
 
       const contextStillCurrent = () => gisContextGuard.current.caseProjectId === contextId
-        && gisContextGuard.current.propProjectId === projectId && gisContextGuard.current.activeProjectId === activeProject?.id;
+        && gisContextGuard.current.propProjectId === projectId && gisContextGuard.current.activeProjectId === activeProject?.id
+        && incidenceScopeGuard.current===incidenceCrossScope;
       if (!contextStillCurrent()) throw new Error("El contexto cambió durante la preparación. Vuelva a solicitar el análisis.");
       const response = await fetch("/api/pandillas/analyze-gis", {
         method: "POST",
@@ -1889,7 +2689,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     }
     const contextStillCurrent = () => sweepContextGuard.current.caseProjectId === contextId
       && sweepContextGuard.current.activeProjectId === contextId
-      && sweepContextGuard.current.propProjectId === projectId;
+      && sweepContextGuard.current.propProjectId === projectId && analysisStillCurrent();
     if (!nombre) {
       alert("⚠️ Complete los datos generales de la pandilla antes de lanzar el barrido de geointeligencia.");
       return;
@@ -1899,7 +2699,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
     setAnalysisResult(null);
 
     try {
-      if (!(await canWriteInstitutionalProject(contextId)) || !contextStillCurrent()) {
+      if (!(await (organizationIsolatedPorts ? async()=>false : canWriteInstitutionalProject)(contextId)) || !contextStillCurrent()) {
         alert("No se pudo autorizar el barrido en el expediente contextual actual.");
         return;
       }
@@ -1915,11 +2715,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       ];
 
       for (let i = 0; i < steps.length; i++) {
+        if(!contextStillCurrent())return;
         setAnalyzeStep(steps[i]);
         await new Promise(r => setTimeout(r, 700 + Math.random() * 400));
       }
 
-      if (!contextStillCurrent() || !(await canWriteInstitutionalProject(contextId)) || !contextStillCurrent()) {
+      if (!contextStillCurrent() || !(await (organizationIsolatedPorts ? async()=>false : canWriteInstitutionalProject)(contextId)) || !contextStillCurrent()) {
         alert("El contexto o la autorización cambió. No se ejecutó el barrido.");
         return;
       }
@@ -1930,7 +2731,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         const targetM = integrantes.find(m => m.nombre === selectedTargetId || m.alias === selectedTargetId);
         filterPrompt += `Integrante: "${targetM?.alias || "Sin alias"}" (Nombre: ${targetM?.nombre || "No ident."})`;
       } else if (barridoTarget === "zone") {
-        filterPrompt += `Zona de Influencia: "${zonaInfluencia}"`;
+        filterPrompt += `Colonia de Influencia: "${zonaInfluencia}"`;
       } else if (barridoTarget === "shape") {
         const targetShape = geometrias.find(s => s.id === selectedTargetId);
         filterPrompt += `Geometría GIS: "${targetShape?.nombre || "Polígono"}" de tipo ${targetShape?.tipo || ""}`;
@@ -1944,6 +2745,9 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       });
 
       const inputGang: GangEntity = {
+        informationReservation,
+        id: storedGangs.find(g => g.id === selectedGangId)?.id,
+        denueSweepArea: storedGangs.find(g => g.id === selectedGangId)?.denueSweepArea,
         projectId: contextId,
         nombre,
         zonaInfluencia,
@@ -1958,7 +2762,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         },
       };
 
-      const result = await PandillasEngine.executeFullSweep(inputGang, filterPrompt);
+      const result = await PandillasEngine.executeFullSweep(inputGang, filterPrompt, (processed,total)=>{
+        if(contextStillCurrent())setAnalyzeStep(`Street View: ${processed} de ${total} muestras consultadas.`);
+      },incidenceFilters);
+      if (result.exito === false && result.warning) throw new Error(result.warning);
       if (!contextStillCurrent()) {
         alert("El expediente cambió durante el barrido. El resultado no se incorporó al contexto actual.");
         return;
@@ -1984,18 +2791,30 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         } as any);
       }
     } catch (err: any) {
+      if(!contextStillCurrent())return;
       console.error(err);
       const status = err instanceof PandillasSweepError ? err.sweepStatus : "PROVIDER_ERROR";
-      const message = PANDILLAS_SWEEP_MESSAGES[status as PandillasSweepStatus] || err.message || PANDILLAS_SWEEP_MESSAGES.PROVIDER_ERROR;
+      const message = err.message?.startsWith("DENUE_COLONY_COVERAGE_REQUIRED")
+        ? "Defina la colonia, su centroide y el radio de cobertura antes del barrido DENUE."
+        : PANDILLAS_SWEEP_MESSAGES[status as PandillasSweepStatus] || err.message || PANDILLAS_SWEEP_MESSAGES.PROVIDER_ERROR;
       setAnalyzeStep(message);
       alert(`❌ ${message}`);
     } finally {
-      setIsAnalyzing(false);
+      if(contextStillCurrent())setIsAnalyzing(false);
     }
   };
 
-  const handleResetForm = () => {
-    if (confirm("🚨 ¿Seguro de reiniciar la mesa de inteligencia? Esto borrará la captura local no guardada.")) {
+  const resetGangDraft = (tab:'dashboard'|'registro'='registro') => {
+    setPendingGroupImages([]);setGroupImagesNotice('');
+    setInformationReservation(null);
+    setModuleSaveFeedback('');setGeneralGangDraft(null);
+    gangDraftEpoch.current++;memberReadSequence.current++;masterSelection.close();
+    gangSaveSequence.current++;gangReloadSequence.current++;dossierReadSequence.current++;
+    newGangOperation.current=null;setSelectedGangVersion(null);setRegistryInfluence(null);setPendingMemberFiles({});setPendingUploadTarget(null);
+    setEditingMemberIndex(null);setTempMember({});setTempGeoLat('');setTempGeoLng('');setMemberAddressesValid(true);changeConsultation('RESET');
+    setExecutiveEditingGang(null);setExecutiveEditNotice('');setSelectedGangsForGis([]);
+    setR3Payload(null);setR3Review(null);setDossierPayload(null);setDossierReview(null);setDossierFile(null);setDossierError('');setDossierStatus('');
+    if(dossierFileInput.current)dossierFileInput.current.value='';
       setSelectedGangId("");
       setTerritoryGang(null); setTerritoryGeneration(value => value + 1);
       setTerritoryRequest(null);
@@ -2019,8 +2838,11 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       setImagenesGrafiti([]);
       setArchivos([]);
       setAnalysisResult(null);
-      setActiveTab("dashboard");
-    }
+    setActiveTab(tab);
+  };
+  const handleResetForm = () => {
+    if(gangPersistenceLock.current||savingMember){alert('Espere a que termine el guardado antes de iniciar una nueva pandilla.');return;}
+    if(confirm('¿Iniciar una nueva pandilla? Se descartará la captura local sin guardar. Las pandillas guardadas se conservan.'))resetGangDraft('registro');
   };
 
   const handleAttachReportToWorkspace = async () => {
@@ -2047,14 +2869,48 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="pandillas-workspace w-full space-y-6">
+{(catalogRefreshPending||dossierBusy||custodyLoading||organizationLoading||savingGang||savingMember||savingModule||isGisAnalyzing||isAnalyzing||groupImagesBusy||p27Pending)&&<div className="pandillas-operation-banner"><PandillasPending label={savingGang||savingMember||savingModule?"Guardando cambios…":isGisAnalyzing||isAnalyzing?"Analizando información…":groupImagesBusy?"Procesando imágenes…":"Cargando información…"} /></div>}
       <div className="text-xs text-slate-300 flex flex-wrap items-center gap-3">
         <span>{caseEnabled ? 'Contexto de expediente' : 'Consulta institucional de Pandillas'}</span>
         {(projectId || activeProject?.id) && <label><input type="checkbox" checked={caseEnabled}
           onChange={event => setCaseRequested(event.target.checked)} /> Contextualizar con expediente activo</label>}
         {!legacyWriteEnabled && <span>{PANDILLAS_LEGACY_EDIT_MESSAGE}</span>}
-        {!caseEnabled && <span>{PANDILLAS_CASE_MESSAGE}</span>}
+        {caseRequested && !caseEnabled && <span>{PANDILLAS_CASE_MESSAGE}</span>}
       </div>
+      {executiveEditingGang&&<PandillasExecutiveEditor key={`${username}:${executiveEditingGang.id}`} gang={executiveEditingGang}
+        enabled={legacyWriteEnabled&&selectedGangId===executiveEditingGang.id&&writeProjectId===executiveEditingGang.projectId}
+        canDeleteMembers={adminMemberDeleteEnabled&&selectedGangId===executiveEditingGang.id}
+        onManageMembers={async index=>{
+          const opening=executiveEditingGang,scope=gangSaveContext.current,draftEpoch=gangDraftEpoch.current;
+          if(!memberWriteEnabled||selectedGangId!==opening.id||writeProjectId!==opening.projectId)throw Error('No tiene permiso para editar los integrantes de esta pandilla.');
+          let targetIndex:number|undefined;
+          if(index!==undefined){
+            const member=opening.integrantes[index];if(!member)throw Error('El integrante ya no está disponible. Actualice la pandilla.');
+            const fingerprint=await legacyMemberFingerprint(member),fingerprints=await Promise.all(integrantes.map(member=>legacyMemberFingerprint(member)));
+            const matches=fingerprints.map((value,i)=>value===fingerprint?i:-1).filter(i=>i>=0);
+            if(matches.length!==1)throw Error('La ficha tiene cambios provisionales o una identidad ambigua. Revísela desde el dossier antes de continuar.');
+            targetIndex=matches[0];
+          }
+          if(draftEpoch!==gangDraftEpoch.current||scope!==gangSaveContext.current)throw Error('La selección de pandilla cambió. Vuelva a abrir el editor.');
+          setExecutiveEditingGang(null);setActiveTab('integrantes');
+          if(targetIndex!==undefined)handleEditMember(targetIndex);
+        }}
+        onClose={()=>setExecutiveEditingGang(null)} onSave={async (value,influenceChoice)=>{
+          const id=executiveEditingGang.id!,scope=gangSaveContext.current,draftEpoch=gangDraftEpoch.current;
+          if(!legacyWriteEnabled||selectedGangId!==id||writeProjectId!==executiveEditingGang.projectId)throw Error('GANG_ACCESS_DENIED');
+          if(draftEpoch!==gangDraftEpoch.current||scope!==gangSaveContext.current)throw Error('EDITOR_SCOPE_CHANGED');
+          loadGangIntoState(value,true);setGeneralGangDraft(value);setRegistryInfluence(influenceChoice??null);
+          setActiveTab('registro');
+          setExecutiveEditNotice('Cambios incorporados al formulario. Pulse Guardar cambios en la nube para confirmarlos.');
+          requestAnimationFrame(()=>document.getElementById('pandillas-executive-save-notice')?.scrollIntoView({block:'center',behavior:'smooth'}));
+        }}/>}
+      {executiveEditNotice&&<div id="pandillas-executive-save-notice" role="status" className="rounded border border-emerald-700 bg-emerald-950 p-3 text-sm text-emerald-100"><p>{executiveEditNotice}</p>{generalGangDraft&&<button type="button" aria-busy={savingGang||savingMember||savingModule} disabled={!legacyWriteEnabled||savingGang||savingMember||savingModule||groupImagesBusy} onClick={()=>void handleSaveModule()} className="mt-2 rounded bg-sky-500 px-4 py-2 font-bold text-slate-950 disabled:opacity-50">{savingGang||savingMember||savingModule?'Guardando en la nube…':'Guardar estos cambios en la nube'}</button>}</div>}
+      {selectedGangId&&<section aria-label="Reserva de información de la pandilla y sus integrantes" className="rounded-xl border border-amber-700 bg-amber-950/30 p-4 space-y-2">
+        <label className="font-bold text-amber-200"><input type="checkbox" disabled={!legacyWriteEnabled||savingModule||savingGang} checked={!!informationReservation} onChange={event=>setInformationReservation(event.target.checked?{unverified:true,notes:''}:null)}/> Información no validada · usar con reservas</label>
+        {informationReservation&&<><p className="text-sm text-amber-100">{INFORMATION_RESERVATION_NOTICE}</p><label className="block text-sm">Anotaciones para el informe<textarea maxLength={1000} disabled={!legacyWriteEnabled||savingModule||savingGang} value={informationReservation.notes} onChange={event=>{const notes=event.target.value;setInformationReservation(previous=>previous?{...previous,notes}:previous);}} className="mt-1 block w-full rounded border border-amber-800 bg-slate-950 p-2"/></label></>}
+        <p className="text-xs text-slate-400">Aplica a esta pandilla y todos sus integrantes. Se conserva con Guardar cambios en la nube. La reserva acompaña al contexto del dossier en el informe; las anotaciones libres requieren revisión antes de su incorporación formal. Quitar la marca no acredita validación.</p>
+      </section>}
       {/* GLOWING HEADER BAR */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-slate-800 p-6 md:p-8 shadow-2xl">
         <div className="absolute right-0 top-0 h-40 w-40 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
@@ -2064,47 +2920,44 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-sky-500/30 bg-sky-950/60 text-[10px] font-black tracking-widest text-sky-400 uppercase">
               <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
-              SISTEMA DE GEOPOLÍTICA CRIMINAL Y MAPEO TÁCTICO
+              INTELIGENCIA TERRITORIAL
             </div>
             <h1 className="text-2xl font-black text-slate-100 uppercase tracking-tight md:text-3xl">
-              Módulo de Inteligencia de Pandillas
+              Pandillas
             </h1>
             <p className="text-xs text-slate-400 max-w-3xl leading-relaxed">
-              Mesa táctica de control para el registro, análisis relacional de clicas y delineación multifiguras de polígonos de influencia en Aguascalientes.
+              Registro, integrantes, vínculos y análisis territorial.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button
+            <button aria-busy={!!(savingGang||savingMember||savingModule)}
               onClick={handleResetForm}
+              disabled={savingGang||savingMember||savingModule}
               className="px-3.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 text-xs font-bold text-slate-300 transition-all flex items-center gap-1.5 shadow"
             >
-              🔄 Reiniciar
+              ➕ Nueva pandilla
             </button>
-            <button
-              disabled={!legacyWriteEnabled} title={!legacyWriteEnabled ? PANDILLAS_LEGACY_EDIT_MESSAGE : undefined}
-              onClick={handleSaveGangToCloud}
-              className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-slate-950 transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/10 uppercase"
-            >
-              💾 Guardar en Nube
-            </button>
+
           </div>
         </div>
       </div>
 
       {/* OPERATIONAL MATRIX TABS */}
-      <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-1.5 gap-1.5 shadow-xl overflow-x-auto">
+      <div aria-label="Secciones de Pandillas" className="pandillas-tabs flex flex-wrap rounded-xl border border-slate-800 bg-slate-950 p-1.5 gap-1.5 shadow-xl">
         {[
           { id: "dashboard", label: "📊 Panel Ejecutivo" },
           { id: "gip", label: "🛡️ Expediente GIP" },
           { id: "registro", label: "📋 Registro Pandilla" },
+          { id: "locations", label: "📍 Zonas y reunión" },
           { id: "integrantes", label: "👥 Dossier Integrantes" },
           { id: "relaciones", label: "🕸️ Vínculos & Redes" },
-          { id: "geointeligencia", label: "🗺️ Geointeligencia GIS" },
+          { id: "geointeligencia", label: "🗺️ Informe Georreferenciado" },
           { id: "barridos", label: "📡 Barridos & Reportes" }
         ].map(t => (
           <button
             key={t.id}
+            aria-pressed={activeTab===t.id}
             onClick={() => {
               setActiveTab(t.id as any);
               setTimeout(() => {
@@ -2118,9 +2971,9 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                 }
               });
             }}
-            className={`flex-1 min-w-[130px] px-3 py-2 rounded-lg text-xs font-black tracking-wider uppercase transition-all flex items-center justify-center gap-2 ${
+            className={`flex-none whitespace-normal break-words max-w-full px-3 py-2 rounded-lg text-xs font-black tracking-normal uppercase transition-all flex items-center justify-center gap-2 ${
               activeTab === t.id
-                ? "bg-sky-500 text-slate-950 font-black shadow-lg shadow-sky-500/10 scale-[1.02]"
+                ? "bg-sky-500 text-slate-950 font-black shadow-lg shadow-sky-500/10"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-900/40"
             }`}
           >
@@ -2130,12 +2983,18 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
       </div>
 
       {/* CORE MATRIX SCREENS */}
+      <fieldset disabled={savingModule} className="contents">
       <div className="grid grid-cols-1 gap-6">
 
         {/* TAB 1: EXECUTIVE DASHBOARD */}
         {activeTab === "dashboard" && (
-          <div className="space-y-6">
+          <PandillasExecutivePanel key={String(user?.id||username)} isolated={!!organizationIsolatedPorts}><div className="space-y-6">
             {/* OPERATIONAL CARDS */}
+            <div className="flex flex-wrap items-center gap-3">
+              <button aria-busy={catalogRefreshPending} type="button" disabled={catalogRefreshPending||savingGang} onClick={()=>void refreshCatalogOnly()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-sky-300 disabled:opacity-50">{catalogRefreshPending?'Actualizando totales…':'Actualizar totales de pandillas e integrantes'}</button>
+              <p className="text-xs text-slate-400">El catálogo se actualiza al volver a la ventana y cada minuto mientras está visible.</p>
+              {catalogRefreshNotice&&<p role="status" className="text-xs text-amber-300">{catalogRefreshNotice}</p>}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-xl shadow-lg relative overflow-hidden">
                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Gangs Registradas</p>
@@ -2146,7 +3005,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
               <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-xl shadow-lg relative overflow-hidden">
                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Actores Documentados</p>
                 <p className="text-3xl font-black text-emerald-400 mt-2">
-                  {storedGangs.reduce((acc, g) => acc + (g.integrantes?.length || 0), 0)}
+                  {gangCatalogStatus === 'ready' ? storedGangs.reduce((acc, g) => acc + (g.integrantes?.length || 0), 0) : '—'}
                 </p>
                 <div className="text-[10px] text-slate-400 mt-2">Integrantes totales identificados</div>
               </div>
@@ -2308,50 +3167,26 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
               {gangCatalogStatus === 'loading' && <p role="status">Cargando catálogo de pandillas…</p>}
               {gangCatalogStatus === 'error' && <p role="alert">No se pudo cargar el catálogo de pandillas. No se confirma ausencia de registros.</p>}
               {gangCatalogStatus === 'ready' && storedGangs.length === 0 && <p>No hay pandillas disponibles en el catálogo autorizado.</p>}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {storedGangs.map(g => (
-                  <div
-                    key={g.id}
-                    data-gang-id={g.id}
-                    onClick={() => loadGangIntoState(g)}
-                    className={`p-4 rounded-xl border cursor-pointer transition-all space-y-2 relative group ${
-                      selectedGangId === g.id
-                        ? "bg-sky-950/40 border-sky-500"
-                        : "bg-slate-950/45 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={!canEditPandillasLegacy(uiScope, !!user, g)}
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        if (!canEditPandillasLegacy(uiScope, !!user, g)) return;
-                        if (confirm(`🚨 ¿Confirma la eliminación permanente de la pandilla "${g.nombre}" de la base de datos?`)) {
-                          await PandillasService.deleteGang(g.id!);
-                          await loadSavedGangs();
-                          if (selectedGangId === g.id) {
-                            handleResetForm();
-                          }
-                        }
-                      }}
-                      className="absolute right-3 top-3 p-1 rounded text-slate-500 hover:text-red-400 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      🗑️
-                    </button>
-                    <div>
-                      <span className="text-[9px] font-black text-sky-400 uppercase tracking-wider">PANDILLA INSTITUCIONAL</span>
-                      <h4 className="text-xs font-extrabold text-slate-200 truncate uppercase mt-0.5">{g.nombre}</h4>
-                      <p className="text-[10px] text-slate-400 mt-1">Zona: <strong className="text-slate-300">{g.zonaInfluencia || "Sin delimitar"}</strong></p>
-                    </div>
-                    <div className="flex items-center justify-between text-[9px] text-slate-500 border-t border-slate-800/80 pt-2 mt-1">
-                      <span>👥 {g.integrantes?.length || 0} integrantes</span>
-                      <span className="uppercase font-mono">RISK: {g.peligrosidad || "MEDIO"}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <button type="button" disabled={!username||gangCatalogStatus==='loading'} onClick={()=>{setGangCatalogStatus('loading');void loadSavedGangs();}}
+                className="rounded border border-sky-700 px-3 py-2 text-xs text-sky-200 disabled:opacity-40">Actualizar catálogo</button>
+              <PandillasMemberSearch gangs={storedGangs} onOpen={async(gang,member)=>{
+                if(memberDraftDirty||generalGangDraft||informationReservationDirty)throw Error('UNSAVED_CHANGES');
+                const fresh=await (organizationIsolatedPorts?organizationIsolatedPorts.masterMember:readInstitutionalMasterMember)(gang.id!,member.nombre);
+                if(!fresh||await legacyMemberFingerprint(fresh)!==await legacyMemberFingerprint(member))throw Error('MEMBER_CHANGED');
+                const fingerprint=await legacyMemberFingerprint(fresh);loadGangIntoState(gang);setActiveTab('integrantes');setDashboardMember({gangId:gang.id!,fingerprint});
+              }}/>
+              {executiveSheetGangId&&<PandillasExecutiveSheet key={executiveSheetGangId} gangId={executiveSheetGangId} onClose={()=>setExecutiveSheetGangId(null)}/>}
+              <PandillasCatalogList gangs={storedGangs} selectedId={selectedGangId}
+                onExecutive={g=>setExecutiveSheetGangId(g.id!)}
+                canEdit={g=>!!username&&!!g.projectId&&!g.id?.startsWith('static-gang-')}
+                canDelete={g=>g.id===selectedGangId&&administrativeDeletionEnabled}
+                onOpen={g=>{if(informationReservationDirty){alert('Guarde o descarte la reserva pendiente antes de cambiar de pandilla.');return;}loadGangIntoState(g);setActiveTab('integrantes');}}
+                  onEdit={g=>{if(memberDraftDirty||informationReservationDirty||generalGangDraft&&generalGangDraft.id!==g.id){alert('Hay cambios pendientes. Guárdelos antes de editar otra pandilla.');return;}if(generalGangDraft){setExecutiveEditingGang(structuredClone(generalGangDraft));return;}setExecutiveEditNotice('');loadGangIntoState(g);setExecutiveEditingGang(structuredClone(g));}}
+                onReservation={g=>{if(memberDraftDirty||generalGangDraft||informationReservationDirty){alert('Guarde o cancele la captura abierta antes de revisar la reserva.');return;}loadGangIntoState(g);setActiveTab('registro');if(!g.informationReservation)setInformationReservation({unverified:true,notes:''});setModuleSaveFeedback('Revise la reserva y pulse Guardar cambios en la nube.');}}
+                onDelete={async g=>{await gangService.deleteGang(g.id!);await loadSavedGangs();if(selectedGangId===g.id)handleResetForm();}}/>
+
             </div>
-          </div>
+          </div></PandillasExecutivePanel>
         )}
 
         {/* TAB 7: GIP INTEL PROFILE */}
@@ -2396,7 +3231,17 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         {/* TAB 2: PANDILLA REGISTRY FORM */}
         {activeTab === "registro" && (
           <>
-          <DcahProvisionalSelector key={`${selectedGangId || 'new-gang'}:${territoryGeneration}`} gang={territoryGang} onRequestChange={setTerritoryRequest} />
+          {!selectedGangId && !organizationIsolatedPorts && <section className="rounded-lg border border-slate-700 p-4 space-y-2" aria-label="Custodia institucional de Pandillas">
+            <label className="block text-sm text-slate-200">Custodia autorizada para la nueva pandilla
+              <select value={newGangCustody} disabled={custodyLoading} onChange={event => setNewGangCustody(event.target.value)} className="block mt-2 bg-slate-950 border border-slate-700 rounded p-2">
+                <option value="">Seleccione una custodia institucional</option>
+                {writeCustodies.map(custody => <option key={custody.custodyProjectId} value={custody.custodyProjectId}>{custody.label}</option>)}
+              </select>
+            </label>
+            <p role="status" className="text-xs text-slate-400">{custodyLoading ? 'Verificando custodias autorizadas…' : custodyUnavailable ? 'No fue posible verificar la sesión o el servicio de custodia.' : writeCustodies.length ? 'La autorización se revalida en el servidor al guardar.' : 'No hay custodias disponibles con READ y WRITE vigentes.'}</p>
+          </section>}
+          {organizationIsolatedPorts&&<DcahProvisionalSelector key={`${selectedGangId || 'new-gang'}:${territoryGeneration}`} gang={territoryGang} onRequestChange={setTerritoryRequest} />}
+          <PandillasInfluenceColonySelector key={`${selectedGangId||'new'}:${writeProjectId||''}:${territoryGeneration}`} gangId={selectedGangId||undefined} projectId={writeProjectId||undefined} currentLabel={zonaInfluencia} currentChoice={selectedMasterGang?.inegiInfluenceSelection} value={registryInfluence} disabled={!legacyWriteEnabled} onChange={(choice,label)=>{setRegistryInfluence(choice);setZonaInfluencia(label);setColoniasAsociadas(label);}}/>
           <fieldset disabled={!legacyWriteEnabled} className="contents">
           <div className="bg-slate-900/30 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
             <div className="border-b border-slate-800 pb-3">
@@ -2470,7 +3315,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   <input
                     type="text"
                     value={zonaInfluencia}
-                    onChange={e => setZonaInfluencia(e.target.value)}
+                    readOnly={!!selectedGangId} title={selectedGangId?'Seleccione la colonia INEGI desde Editar pandilla, en el Panel Ejecutivo.':undefined} onChange={e => setZonaInfluencia(e.target.value)}
                     placeholder="Ej. Sector Oriente, Valle de los Cactus..."
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-sky-500 transition-colors"
                   />
@@ -2577,6 +3422,11 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   />
                 </div>
 
+                <div>
+                  <PandillasGangImageGallery key={`${selectedGangId}:registration-group`} gangId={selectedGangId} kind="GROUP" onBusy={setGroupImagesBusy} enabled={!!legacyWriteEnabled&&!savingGang} {...(!selectedGangId||pendingGroupImages.length?{draftFiles:pendingGroupImages,onDraftFiles:setPendingGroupImages}:{})}/>
+                  {groupImagesNotice&&<p role="status" className="text-sm text-amber-300">{groupImagesNotice}</p>}
+                </div>
+
                 {/* GALLERY OF MULTIPLE GRAFFITI / MESSAGE IMAGES */}
                 <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800 space-y-3.5">
                   <p className="text-[10px] font-black text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -2634,7 +3484,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                           </span>
                           <button
                             type="button"
-                            disabled={!legacyWriteEnabled} onClick={() => legacyWriteEnabled && setImagenesGrafiti(imagenesGrafiti.filter(x => x.id !== img.id))}
+                            disabled={!administrativeDeletionEnabled} onClick={() => administrativeDeletionEnabled && setImagenesGrafiti(imagenesGrafiti.filter(x => x.id !== img.id))}
                             className="absolute top-1 right-1 bg-red-950/90 hover:bg-red-900/90 border border-red-950 text-[8px] font-black text-red-400 px-1.5 py-0.5 rounded transition-colors"
                           >
                             Eliminar
@@ -2656,14 +3506,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!legacyWriteEnabled} title={!legacyWriteEnabled ? PANDILLAS_LEGACY_EDIT_MESSAGE : undefined}
-              onClick={handleSaveGangToCloud}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-500 hover:from-sky-300 hover:to-indigo-400 text-slate-950 font-black text-xs uppercase tracking-wider transition-all shadow-lg"
-                >
-                  💾 Confirmar & Guardar Ficha General
-                </button>
+
               </div>
             </div>
           </div>
@@ -2672,6 +3515,16 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         )}
 
         {/* TAB 3: MEMBER DOSSIER */}
+        {pendingUploadTarget&&<section role="status" className="rounded border border-amber-600 p-3 text-sm">La ficha está guardada. Hay archivos pendientes.
+          <button aria-busy={!!(savingMember)} type="button" disabled={savingMember} onClick={async()=>{setSavingMember(true);try{await flushMemberFiles(pendingUploadTarget.gangId,pendingUploadTarget.member,pendingMemberFiles);alert('Archivos guardados.');}catch(error){alert(error instanceof Error?error.message:'Carga no confirmada.');}finally{setSavingMember(false);}}}>Reintentar archivos pendientes</button>
+        </section>}
+        {activeTab === "locations" && <section className="space-y-4 rounded-xl border border-slate-700 p-4">
+          <h2 className="text-xl font-bold">Zonas y reunión de la pandilla</h2>
+          <p>Seleccione la colonia de influencia y coloque los dos pines dentro de ella. Cada radio es de 500 metros; los centros pueden coincidir.</p>
+          <PandillasInfluenceColonySelector gangId={selectedGangId||undefined} projectId={writeProjectId||undefined} currentLabel={zonaInfluencia} currentChoice={selectedMasterGang?.inegiInfluenceSelection} value={registryInfluence} disabled={!legacyWriteEnabled||savingModule||savingGang} onChange={(choice,label)=>{setRegistryInfluence(choice);setZonaInfluencia(label);setColoniasAsociadas(label);}}/>
+          <ExecutivePinEditor gang={{...selectedMasterGang,id:selectedGangId||undefined,projectId:writeProjectId||undefined,nombre,zonaInfluencia,integrantes,geometrias}} choice={registryInfluence} disabled={!legacyWriteEnabled||savingModule||savingGang} onChange={next=>{setGeometrias(next.geometrias??[]);if(selectedGangId)setGeneralGangDraft(next);}}/>
+          <p className="text-sm text-slate-300">Use Guardar cambios en la nube para confirmar las ubicaciones antes de generar la Ficha Ejecutiva.</p>
+        </section>}
         {activeTab === "integrantes" && (
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
             <details className="lg:col-span-12 bg-slate-900/30 border border-slate-800 rounded-2xl p-4 space-y-2">
@@ -2724,8 +3577,46 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
             </details>
             {/* Consultation and existing form opened on demand. */}
             <div className="lg:col-span-6 bg-slate-900/30 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-              <MemberDossierPanel formOpen={consultation.formOpen && legacyWriteEnabled} registerDisabled={!legacyWriteEnabled} view={consultedView} onWord={exportConsultedMember} onClear={() => changeConsultation('CLEAR')}
-                onRegister={() => { if (!legacyWriteEnabled) return; setEditingMemberIndex(null); setTempMember({}); setTempGeoLat(''); setTempGeoLng(''); changeConsultation('REGISTER'); }}>
+              <p className="text-xs text-amber-300">Al terminar de editar, pulse Guardar cambios en la nube al final del módulo. El botón incluye la ficha abierta del integrante. Espere la confirmación antes de salir.</p>
+              <details className="rounded-lg border border-slate-800 p-3 text-sm">
+                <summary className="cursor-pointer text-slate-400">Herramientas de diagnóstico y autorización</summary>
+                <div className="mt-3 space-y-3 break-words [&_pre]:whitespace-pre-wrap [&_pre]:break-words">
+              <button type="button" disabled={!domicilePreviewEnabled} onClick={() => {
+                if (!domicilePreviewEnabled) return;
+                setPreviewGeneration(value => value + 1); setPreviewOpenScope(previewScope);
+              }}>PREVISUALIZAR DOMICILIO — SIN GUARDAR</button>
+              {domicilePreviewEnabled && previewOpenScope === previewScope && <section aria-label="Previsualización provisional del domicilio">
+                <p>Modo de previsualización. Los datos no se guardarán.</p>
+                <DossierAddressEditor nominalMunicipalities={INEGI_MUNICIPALITY_OPTIONS} key={`${previewScope}:${previewGeneration}`} scope="" captureOnly mapsReady={isLoaded} projectId={selectedMasterGang!.projectId} gangId={selectedGangId} />
+                <button type="button" onClick={() => setPreviewOpenScope(null)}>CERRAR Y DESCARTAR PREVISUALIZACIÓN</button>
+              </section>}
+              {consultation.selected && <section aria-label="Resolución institucional de identidad R4">
+                <button type="button" disabled={!r4ResolutionEnabled||identityStatus==='PENDING'} onClick={resolveSelectedR4Identity}>VERIFICAR IDENTIDAD R4</button>
+                <p role="status">{r4ResolutionMessage}</p>
+              </section>}
+              <p className="text-xs text-slate-400" role="status">SELECTION_DIAGNOSTIC: {masterSelection.diagnostic}</p>
+              {process.env.NODE_ENV === 'development' && !organizationIsolatedPorts && <section aria-label="Diagnóstico temporal P27">
+                <button aria-busy={!!(p27Pending)} type="button" disabled={p27Pending || !selectedMasterGang || !username} onClick={() => void runP27Diagnostic()}>DIAGNÓSTICO TEMPORAL P27 (SOLO LECTURA)</button>
+                <button aria-busy={!!(p27Pending)} type="button" disabled={p27Pending || !selectedMasterGang || !username} onClick={() => void runP27Diagnostic(true)}>DESCARGAR ANEXO TÉCNICO CAT148 (SOLO LECTURA)</button>
+                <pre role="status">{p27Pending ? 'DIAGNÓSTICO EN CURSO' : p27Result}</pre>
+              </section>}
+              {process.env.NODE_ENV === 'development' && !organizationIsolatedPorts && masterSelection.reference?.() && <section aria-label="Ayuda administrativa WRITE local">
+                <button type="button" className="rounded bg-sky-600 px-4 py-3 font-bold text-white disabled:opacity-50" disabled={masterSelection.captureStatus!=='INACTIVE'} onClick={()=>{
+                  const reference=masterSelection.reference?.();if(!reference)return;
+                  window.open('/pandillas/administracion-write#'+assistanceFragment({selection:{contextId:reference.contextId,tabId:reference.tabId,selectionRevision:reference.selectionRevision}}),'_blank','noopener,noreferrer');
+                }}>ABRIR AYUDA LOCAL DE AUTORIZACIÓN WRITE</button>
+                <p className="text-xs text-slate-400">Abre los pasos administrativos en otra pestaña; no concede permisos ni guarda integrantes.</p>
+                {masterSelection.captureStatus!=='INACTIVE'&&<p>Esta selección ya tuvo una solicitud. Recarga Pandillas solo si no hay cambios sin guardar.</p>}
+              </section>}
+              {!memberWriteEnabled && <section aria-label="Solicitud administrativa de autorización">
+                <button type="button" disabled={!masterSelection.captureReady} onClick={() => void masterSelection.capture()}>SOLICITAR AUTORIZACIÓN WRITE</button>
+                <p role="status">{masterSelection.captureStatus === 'WRITE_ADMIN_BLOCKED' ? 'Capacidad administrativa no disponible.' : masterSelection.captureStatus === 'PROPOSED' ? 'Solicitud preparada. No concede permisos ni habilita el registro.' : masterSelection.captureStatus === 'PENDING' ? 'Solicitando preparación administrativa…' : masterSelection.captureStatus !== 'INACTIVE' ? 'Solicitud no disponible para esta selección.' : 'La aprobación y ejecución requieren un procedimiento administrativo independiente.'}</p>
+              </section>}
+                </div>
+              </details>
+              {consultedIndex>=0&&selectedMasterGang&&!consultation.formOpen&&<MemberTransferControl key={`${selectedGangId}:${consultedIndex}`} source={selectedMasterGang} member={integrantes[consultedIndex]} gangs={storedGangs} enabled={!!memberWriteEnabled&&!memberDraftDirty&&!generalGangDraft&&!informationReservationDirty&&!organizationIsolatedPorts} onTransferred={async()=>{changeConsultation('CLEAR');handleResetForm();await loadSavedGangs();setActiveTab('dashboard');}}/>}
+              <MemberDossierPanel formOpen={consultation.formOpen && memberWriteEnabled} registerDisabled={!memberWriteEnabled} gallery={consultedIndex>=0&&selectedGangId?<MemberImageGallery gangId={selectedGangId} member={integrantes[consultedIndex]} enabled={memberWriteEnabled} readOnly={!memberWriteEnabled}/>:null} writeDiagnostic={memberWriteDiagnosticCode} writeReason={writeAuthorization?.key===writeScopeKey && writeAuthorization.allowed===false && !writeAuthorization.checkFailed ? writeAuthorization.code ?? 'WRITE_REASON_UNKNOWN' : undefined} view={consultedView} onWord={exportConsultedMember} onClear={() => changeConsultation('CLEAR')}
+                onRegister={() => { if (!memberWriteEnabled) return; if(memberDraftDirty){alert('Guarde o cancele la ficha abierta antes de registrar otro integrante.');return;} masterSelection.resume(); setEditingMemberIndex(null); setTempMember({}); setTempGeoLat(''); setTempGeoLng('');setPendingMemberFiles({}); changeConsultation('REGISTER'); }}>
               <div className="border-b border-slate-800 pb-2">
                 <h3 className="text-sm font-black text-slate-200 uppercase tracking-wide">
                   {editingMemberIndex !== null ? "✏️ Editar Integrante del Dossier" : "➕ Registrar Nuevo Integrante en Dossier"}
@@ -2734,38 +3625,20 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
               <div className="space-y-3.5">
                 {/* CORE INDIVIDUAL DATA WITH PHOTOGRAPHY */}
-                <div className="flex gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800">
-                  <div className="flex flex-col items-center justify-center border-r border-slate-800/80 pr-4 space-y-1.5 flex-shrink-0">
-                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Fotografía</label>
-                    <div className="relative w-20 h-20 bg-slate-900 rounded-xl border border-slate-700/60 flex items-center justify-center overflow-hidden group">
-                      {tempMember.fotografiaUrl ? (
-                        <img src={tempMember.fotografiaUrl} className="w-full h-full object-cover" alt="Vista previa" />
-                      ) : (
-                        <span className="text-3xl text-slate-600">👤</span>
-                      )}
-                      <label className="absolute inset-0 bg-slate-950/85 flex items-center justify-center text-[9px] font-black text-sky-400 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
-                        SUBIR
-                        <input type="file" accept="image/*" className="hidden" onChange={handleMemberPhotoUpload} />
-                      </label>
-                    </div>
-                    {tempMember.fotografiaUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setTempMember({ ...tempMember, fotografiaUrl: "" })}
-                        className="text-[8px] text-red-400 font-extrabold uppercase hover:underline"
-                      >
-                        Quitar
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex-1 space-y-3">
+                <div className="flex min-w-0 flex-col gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800">
+                  <MemberPhotoInput key={String(editingMemberIndex??'new')} disabled={savingMember||!memberWriteEnabled}
+                    savedUrl={editingMemberIndex===null?undefined:dossierPhotos[editingMemberIndex]?.frontUrl??dossierPhotos[editingMemberIndex]?.primary?.derivedUrl??integrantes[editingMemberIndex]?.fotografiaUrl}
+                    pending={pendingMemberFiles.MEMBER_FRONT?.at(-1)?.file}
+                    onSelect={file=>setPendingMemberFiles(previous=>{const next={...previous};if(file)next.MEMBER_FRONT=[{file}];else delete next.MEMBER_FRONT;return next;})}/>
+                  <div className="min-w-0 w-full space-y-3">
                     <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-slate-400 uppercase">Nombre Completo</label>
+                      <label htmlFor="pandillas-member-name" className="block text-xs font-bold text-slate-300 uppercase">Nombre Completo</label>
                       <input
                         type="text"
-                        placeholder="Nombre real (Ej. Carlos Martínez Pérez)"
+                        id="pandillas-member-name"
+                        placeholder="Nombre completo"
                         value={tempMember.nombre}
-                        onChange={e => setTempMember({ ...tempMember, nombre: e.target.value })}
+                        onChange={e => patchMemberDraft({ nombre: e.target.value })}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
                       />
                     </div>
@@ -2775,7 +3648,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         type="text"
                         placeholder="Ej. El Charly"
                         value={tempMember.alias}
-                        onChange={e => setTempMember({ ...tempMember, alias: e.target.value })}
+                        onChange={e => patchMemberDraft({ alias: e.target.value })}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
                       />
                     </div>
@@ -2787,7 +3660,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     <label className="text-[9px] font-bold text-slate-400 uppercase">Sexo</label>
                     <select
                       value={tempMember.sexo ?? ""}
-                      onChange={e => setTempMember({ ...tempMember, sexo: e.target.value ? e.target.value as GangMember["sexo"] : undefined })}
+                      onChange={e => patchMemberDraft({ sexo: e.target.value ? e.target.value as GangMember["sexo"] : undefined })}
                       className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs text-slate-200"
                     >
                       <option value="">No registrado</option>
@@ -2797,12 +3670,24 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     </select>
                   </div>
                   <div className="space-y-1">
+                    <label htmlFor="pandillas-member-birthdate" className="text-[9px] font-bold text-slate-400 uppercase">Fecha de nacimiento</label>
+                    <input
+                      id="pandillas-member-birthdate"
+                      type="date"
+                      aria-label="Fecha de nacimiento"
+                      value={tempMember.fechaNacimiento ?? ""}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={e => patchMemberDraft({ fechaNacimiento: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <label className="text-[9px] font-bold text-slate-400 uppercase">Edad</label>
                     <input
                       type="text"
                       placeholder="Ej. 21"
                       value={tempMember.edad}
-                      onChange={e => setTempMember({ ...tempMember, edad: e.target.value })}
+                      onChange={e => patchMemberDraft({ edad: e.target.value })}
                       className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs text-slate-200"
                     />
                   </div>
@@ -2810,14 +3695,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     <label className="text-[9px] font-bold text-slate-400 uppercase">Estatus / Jerarquía</label>
                     <select
                       value={tempMember.estatusPandilla ?? ""}
-                      onChange={e => setTempMember({ ...tempMember, estatusPandilla: e.target.value ? e.target.value as GangMember["estatusPandilla"] : undefined })}
+                      onChange={e => patchMemberDraft({ estatusPandilla: e.target.value ? e.target.value as GangMember["estatusPandilla"] : undefined })}
                       className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
                     >
                       <option value="">No registrado</option>
                       {tempMember.estatusPandilla && !GANG_ROLE_OPTIONS.includes(tempMember.estatusPandilla) && <option value={tempMember.estatusPandilla}>{tempMember.estatusPandilla}</option>}
                       {GANG_ROLE_OPTIONS.map(status => <option key={status} value={status}>{status}</option>)}
                     </select>
-                    {tempMember.estatusPandilla === "Otro" && <label className="block text-xs text-slate-300">Función registrada<input value={tempMember.rol || ""} onChange={e => setTempMember({ ...tempMember, rol: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5" /></label>}
+                    {tempMember.estatusPandilla === "Otro" && <label className="block text-xs text-slate-300">Función registrada<input value={tempMember.rol || ""} onChange={e => patchMemberDraft({ rol: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5" /></label>}
                   </div>
                 </div>
 
@@ -2828,7 +3713,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       type="text"
                       placeholder="CURP (18 dígitos)"
                       value={tempMember.curp}
-                      onChange={e => setTempMember({ ...tempMember, curp: e.target.value })}
+                      onChange={e => patchMemberDraft({ curp: e.target.value })}
                       className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
                     />
                   </div>
@@ -2838,54 +3723,24 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       type="text"
                       placeholder="Ej. 4491234567"
                       value={tempMember.telefono}
-                      onChange={e => setTempMember({ ...tempMember, telefono: e.target.value })}
+                      onChange={e => patchMemberDraft({ telefono: e.target.value })}
                       className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
                     />
                   </div>
                 </div>
 
-                <DossierAddressEditor key={`${selectedGangId}:${editingMemberIndex ?? 'new'}`} scope={tempMember.domicilioPrivado?.memberIdentityId ?? ""} privateAddress={tempMember.domicilioPrivado} onSyntheticChange={(address,candidate)=>{
-                  if(process.env.NODE_ENV!=="test") return;
-                  setTempMember(previous=>{
-                    const block=previous.domicilioPrivado;
-                    if(!block) return previous;
-                    return {...previous,domicilioPrivado:reviseSyntheticPrivateAddress(block,block.memberIdentityId,block.revision,address,candidate,new Date().toISOString())};
-                  });
-                }} />
-                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                  <div className="md:col-span-6 space-y-1">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase">Domicilio Conocido</label>
-                    <input
-                      type="text"
-                      placeholder="Calle, No, Colonia, Municipio"
-                      value={tempMember.domicilioConocido}
-                      onChange={e => setTempMember({ ...tempMember, domicilioConocido: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
-                    />
-                  </div>
-                  <div className="md:col-span-3 space-y-1">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase">Latitud (Opcional)</label>
-                    <input
-                      type="number"
-                      step="0.000001"
-                      placeholder="Ej. 21.8853"
-                      value={tempGeoLat}
-                      onChange={e => setTempGeoLat(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
-                    />
-                  </div>
-                  <div className="md:col-span-3 space-y-1">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase">Longitud (Opcional)</label>
-                    <input
-                      type="number"
-                      step="0.000001"
-                      placeholder="Ej. -102.2916"
-                      value={tempGeoLng}
-                      onChange={e => setTempGeoLng(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200"
-                    />
-                  </div>
-                </div>
+                <MemberAddressesEditor key={`${username}:${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} projectId={writeProjectId||undefined} mapsReady={isLoaded} disabled={savingMember} onValidityChange={setMemberAddressesValid} onChange={patch=>{
+                  setTempMember(previous=>({...previous,...patch}));
+                  setTempGeoLat(patch.georreferencia?.lat===undefined?'':String(patch.georreferencia.lat));
+                  setTempGeoLng(patch.georreferencia?.lng===undefined?'':String(patch.georreferencia.lng));
+                }}/>
+                <section className="space-y-2 rounded-xl border border-slate-700 p-4" aria-label="Clasificación Blanco Prioritario">
+                  <label className="text-sm font-bold"><input type="checkbox" checked={tempMember.blancoPrioritario??false} onChange={event=>patchMemberDraft({blancoPrioritario:event.target.checked})}/> Blanco Prioritario</label>
+                  {tempMember.blancoPrioritario&&<>
+                    <label className="block text-xs">Motivo obligatorio<textarea className="block w-full rounded border border-slate-700 bg-slate-950 p-2" value={tempMember.motivoBlancoPrioritario||''} onChange={event=>patchMemberDraft({motivoBlancoPrioritario:event.target.value})}/></label>
+                    <label className="block text-xs">Otra clasificación o función (o indique Sin otra clasificación registrada)<input className="block w-full rounded border border-slate-700 bg-slate-950 p-2" value={tempMember.otraClasificacionPrioritaria||''} onChange={event=>patchMemberDraft({otraClasificacionPrioritaria:event.target.value})}/></label>
+                  </>}
+                </section>
 
                 {/* CRIMINOLOGICAL INFORMATION */}
                 <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800 space-y-3">
@@ -2896,7 +3751,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       <label className="text-[8px] font-bold text-slate-400 uppercase">Nivel de Violencia</label>
                       <select
                         value={tempMember.nivelViolencia ?? ""}
-                        onChange={e => setTempMember({ ...tempMember, nivelViolencia: e.target.value ? e.target.value as GangMember["nivelViolencia"] : undefined })}
+                        onChange={e => patchMemberDraft({ nivelViolencia: e.target.value ? e.target.value as GangMember["nivelViolencia"] : undefined })}
                         className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                       >
                         <option value="">No evaluado</option>
@@ -2909,7 +3764,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       <label className="text-[8px] font-bold text-slate-400 uppercase">Riesgo Criminógeno</label>
                       <select
                         value={tempMember.riesgoCriminogeno ?? ""}
-                        onChange={e => setTempMember({ ...tempMember, riesgoCriminogeno: e.target.value ? e.target.value as GangMember["riesgoCriminogeno"] : undefined })}
+                        onChange={e => patchMemberDraft({ riesgoCriminogeno: e.target.value ? e.target.value as GangMember["riesgoCriminogeno"] : undefined })}
                         className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                       >
                         <option value="">No evaluado</option>
@@ -2926,28 +3781,28 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       type="text"
                       placeholder="Antecedentes criminales genéricos"
                       value={tempMember.antecedentes}
-                      onChange={e => setTempMember({ ...tempMember, antecedentes: e.target.value })}
+                      onChange={e => patchMemberDraft({ antecedentes: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Detenciones previas e informes homologados (IPH)"
                       value={tempMember.detencionesPrevias}
-                      onChange={e => setTempMember({ ...tempMember, detencionesPrevias: e.target.value })}
+                      onChange={e => patchMemberDraft({ detencionesPrevias: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Ingresos a centros de internamiento / reclusorios"
                       value={tempMember.ingresosCentrosInternamiento}
-                      onChange={e => setTempMember({ ...tempMember, ingresosCentrosInternamiento: e.target.value })}
+                      onChange={e => patchMemberDraft({ ingresosCentrosInternamiento: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Sustancias consumidas (Ej. Cristal, Solvente)"
                       value={tempMember.consumoDrogas}
-                      onChange={e => setTempMember({ ...tempMember, consumoDrogas: e.target.value })}
+                      onChange={e => patchMemberDraft({ consumoDrogas: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-200"
                     />
                   </div>
@@ -2961,21 +3816,21 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       type="text"
                       placeholder="Tatuajes (brazo, cuello)"
                       value={tempMember.tatuajes}
-                      onChange={e => setTempMember({ ...tempMember, tatuajes: e.target.value })}
+                      onChange={e => patchMemberDraft({ tatuajes: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Cicatrices"
                       value={tempMember.cicatrices}
-                      onChange={e => setTempMember({ ...tempMember, cicatrices: e.target.value })}
+                      onChange={e => patchMemberDraft({ cicatrices: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Marcas distintivas"
                       value={tempMember.marcasDistintivas}
-                      onChange={e => setTempMember({ ...tempMember, marcasDistintivas: e.target.value })}
+                      onChange={e => patchMemberDraft({ marcasDistintivas: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                   </div>
@@ -2986,26 +3841,37 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       type="text"
                       placeholder="Lugar de trabajo"
                       value={tempMember.lugarTrabajo}
-                      onChange={e => setTempMember({ ...tempMember, lugarTrabajo: e.target.value })}
+                      onChange={e => patchMemberDraft({ lugarTrabajo: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Actividad económica"
                       value={tempMember.actividadEconomica}
-                      onChange={e => setTempMember({ ...tempMember, actividadEconomica: e.target.value })}
+                      onChange={e => patchMemberDraft({ actividadEconomica: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       placeholder="Escuela"
                       value={tempMember.escuela}
-                      onChange={e => setTempMember({ ...tempMember, escuela: e.target.value })}
+                      onChange={e => patchMemberDraft({ escuela: e.target.value })}
                       className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
                   </div>
                 </div>
 
+                <section aria-label="Datos complementarios del integrante" className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-slate-800 p-4">
+                  {([
+                    ['señasParticulares','Señas particulares'],['complexion','Complexión'],['estatura','Estatura'],
+                    ['vestimentaUsual','Vestimenta usual'],['telefonoRedes','Teléfono y redes'],['vehiculosAsociados','Vehículos asociados'],
+                  ] as const).map(([field,label])=><label key={field} className="space-y-1 text-xs text-slate-300">{label}
+                    <input aria-label={label} type="text" value={tempMember[field]??''} onChange={event=>patchMemberDraft({[field]:event.target.value})} className="block w-full rounded border border-slate-700 bg-slate-950 px-3 py-2"/>
+                  </label>)}
+                </section>
+                {editingMemberIndex!==null&&integrantes[editingMemberIndex]&&selectedGangId
+                  ?<MemberImageGallery key={`${selectedGangId}:${editingMemberIndex}`} gangId={selectedGangId} member={integrantes[editingMemberIndex]} enabled={memberWriteEnabled}/>
+                  :<MemberDraftUploads files={pendingMemberFiles} onChange={setPendingMemberFiles} disabled={savingMember}/>}
                 <div className="flex gap-2">
                   <button
                       onClick={() => { setEditingMemberIndex(null); changeConsultation("CLOSE"); }}
@@ -3013,27 +3879,116 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     >
                       Cancelar
                     </button>
-                  <button
-                    disabled={!legacyWriteEnabled} onClick={handleAddMember}
-                    className="flex-2 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase flex-1 shadow"
-                  >
-                    💾 Guardar Integrante en Ficha
-                  </button>
+
                 </div>
+                {organizationIsolatedPorts && <section aria-label="Guardado granular de integrante" className="mt-3 space-y-2">
+                  <p className="text-xs text-amber-300">Los cambios provisionales y el guardado general de la pandilla son distintos de esta solicitud.</p>
+                  <button type="button" disabled={!memberWriteEnabled||memberMutationState.state==='PENDING'} onClick={handleRequestMemberGranular}
+                    className="rounded border border-sky-700 px-3 py-2 text-xs">Solicitar guardado de integrante</button>
+                  {memberMutationState.state==='UNCERTAIN'&&<button type="button" onClick={()=>void memberMutationClient.reconcile()} className="ml-2 text-xs">Verificar resultado pendiente</button>}
+                  <p role="status" className="text-xs">{memberMutationState.state==='CONFIRMED_SYNTHETIC'
+                    ?'Confirmado en entorno de prueba; sin confirmación de guardado institucional.'
+                    :`${memberMutationState.state}${memberMutationState.code?': '+memberMutationState.code:''}`}</p>
+                </section>}
               </div>
               </MemberDossierPanel>
+              {memberSheet&&consultation.selected&&memberSheet.gangId===selectedGangId&&<MemberSheetDialog key={memberSheet.gangId+memberSheet.memberKey} gangId={memberSheet.gangId} memberKey={memberSheet.memberKey} onClose={()=>setMemberSheet(null)}/>} 
             </div>
 
-            {organization && organization.scope === consultationScope && organization.source === integrantes && user && activeTab === "integrantes" && <GangOrganizationPrintView snapshot={organization.snapshot} onClose={() => setOrganization(null)} />}
+            {organization && organization.context === organizationScope && !organizationSelectionInvalid && organization.scope === consultationScope && user && activeTab === "integrantes" &&
+              <TacticalOrganizationPdf snapshot={organization.snapshot} editingContext={organization.editingContext} recovery={organization.recovery}
+                onDownloadPdf={organizationDocumentaryProvider&&organization.editingContext?async(snapshot,positions,context,signal)=>{
+                  const scope=organization.context,selection=masterSelection.reference?.();
+                  const current=()=>!signal.aborted&&organizationGuard.current===scope&&JSON.stringify(masterSelection.reference?.())===JSON.stringify(selection);
+                  if(!selection||!current())throw Error('PDF_SELECTION_REJECTED');
+                  const delivery=await organizationDocumentaryProvider(selection,{signal});if(!current())throw Error('PDF_CANCELLED');
+                  const document=await prepareOrganizationDocument(snapshot,scope.integrantes,delivery,selection);if(!current())throw Error('PDF_CANCELLED');
+                  await downloadDirectOrganizationPdf({document,context,positions,signal,isCurrent:current});
+                }:undefined}
+                onPositionsValidated={organizationSaveCycle.current ? positions => {
+                  if (organizationGuard.current === organization.context && organizationSaveCycle.current === organizationViewerSaveCycle)
+                    void organizationSaveCycle.current?.submit(positions);
+                } : undefined}
+                positionsActionLabel={organizationSaveCycle.current ? 'Solicitar guardado' : undefined}
+                positionsActionPending={organization.saveStatus?.state === 'PENDING'} positionsActionStatus={organization.saveStatus}
+                onClose={() => { organizationOpenIntent.current++; organizationRequest.current++; organizationSaveCycle.current?.cancel(); organizationSaveCycle.current = undefined;
+                  organizationLoadAbort.current?.abort(); if(organizationOrdinaryMode)masterSelection.close(); setOrganization(null); setOrganizationLoading(false); }} />}
+            {organizationOrdinaryMode && !masterSelection.reference?.() && <p role="status">Organigrama pendiente de selección autorizada: {masterSelection.diagnostic}. Al cerrar se requiere una selección nueva.</p>}
+            {organization?.context === organizationScope && organization.loadState === 'UNAVAILABLE' &&
+              <p role="status">No se pudo recuperar la distribución. No se habilita el guardado.</p>}
             {/* REGISTERED DOSSIER GRID (6 cols) */}
             <div className="lg:col-span-6 space-y-4 bg-slate-900/30 border border-slate-800 rounded-2xl p-6 shadow-xl">
               <CEIPOLButton disabled={!user || !consultationTarget} loading={organizationLoading} onClick={async () => {
+                if(organizationSelectionWaiting.current)return;
+                if(organizationOrdinaryMode&&!masterSelection.reference?.()){
+                  const intent=++organizationOpenIntent.current;organizationSelectionWaiting.current=true;setOrganizationLoading(true);
+                  masterSelection.resume();
+                  let selected;
+                  try{selected=await waitForOrganizationSelection(()=>masterSelection.reference?.(),()=>organizationOpenIntent.current===intent);}
+                  finally{if(organizationOpenIntent.current===intent){organizationSelectionWaiting.current=false;setOrganizationLoading(false);}}
+                  if(!selected||organizationOpenIntent.current!==intent)return;
+                }
+                const request = ++organizationRequest.current;
+                const context = organizationGuard.current;
+                organizationLoadAbort.current?.abort();
+                organizationSaveCycle.current?.cancel(); organizationSaveCycle.current = undefined;
+                const operationSelection = context.transport ? masterSelection.reference?.() : undefined;
+                if (context.transport && !operationSelection) {setOrganization(null);setOrganizationLoading(false);if(organizationOrdinaryMode)masterSelection.resume();return;}
+                const selectionGeneration = operationSelection?.generation ?? request;
+                const loadAbort = new AbortController(); organizationLoadAbort.current = loadAbort;
                 setOrganizationLoading(true);
                 try {
                   // Resolve fresh signed PRIMARY capabilities before freezing the printable snapshot.
-                  const photos = await loadMasterDossierPhotos(selectedGangId, integrantes).catch(() => []);
-                  setOrganization({ scope: consultationScope, source: integrantes, snapshot: createGangOrganizationSnapshot(consultationTarget?.nombre || nombre, integrantes, photos.map(photo => photo.primary?.derivedUrl)) });
-                } finally { setOrganizationLoading(false); }
+                  const evidence = await (organizationIsolatedPorts ? organizationIsolatedPorts.evidence : loadMasterOrganizationEvidence)(selectedGangId, integrantes,
+                    {custodyProjectId: consultationTarget?.projectId || '', masterUpdatedAt: selectedGangVersion ?? -1}).catch(() => ({photos: [], bindings: undefined}));
+                  if (organizationRequest.current !== request || organizationGuard.current !== context || context.invalid) return;
+                  let snapshot: TacticalOrganizationSnapshot = createGangOrganizationSnapshot(consultationTarget?.nombre || nombre, integrantes,
+                    evidence.photos.map(photo => photo.primary?.derivedUrl), undefined, evidence.bindings);
+                  if(organizationIsolatedPorts){
+                    const relationships=await organizationIsolatedPorts.relationships(selectedGangId,{custodyProjectId:context.custodyProjectId,masterUpdatedAt:selectedGangVersion ?? -1});
+                    if(organizationRequest.current!==request||organizationGuard.current!==context||context.invalid)return;
+                    const ids=new Set(snapshot.members.map(member=>member.id));
+                    if(!Array.isArray(relationships)||relationships.length>1000||relationships.some(edge=>!edge||Object.keys(edge).sort().join(',')!=='evidenceReference,kind,sourceId,targetId'||!ids.has(edge.sourceId)||!ids.has(edge.targetId)||edge.sourceId===edge.targetId||!['SUBORDINACION_VERIFICADA','VINCULO_DOCUMENTADO'].includes(edge.kind)||typeof edge.evidenceReference!=='string'||!edge.evidenceReference.startsWith('synthetic-')))throw Error('ISOLATED_RELATIONSHIPS_REJECTED');
+                    snapshot=Object.freeze({...snapshot,relationships:Object.freeze(relationships.map(edge=>Object.freeze({...edge})))});
+                  }
+                  const editingContext = organizationViewerEditingContext(snapshot, integrantes, evidence.bindings,
+                    {gangId: selectedGangId, custodyProjectId: context.custodyProjectId, masterRevision: selectedGangVersion, generation: selectionGeneration});
+                  if (editingContext) snapshot = Object.freeze({...snapshot, layoutScope: Object.freeze({gangId: editingContext.gangId, custodyProjectId: editingContext.custodyProjectId,
+                    dossierVersion: editingContext.dossierVersion, selectionGeneration: editingContext.selectionGeneration})});
+                  setOrganization({ scope: consultationScope, context, source: integrantes, snapshot, editingContext });
+                  if (editingContext && context.loadProvider) {
+                    try {
+                      const delivery = await context.loadProvider(Object.freeze({gangId: editingContext.gangId, custodyProjectId: editingContext.custodyProjectId,
+                        masterRevision: selectedGangVersion!, selectionGeneration,
+                        memberIdentityIds: Object.freeze(editingContext.currentMembers.map(m => m.memberIdentityId!))}), {signal: loadAbort.signal});
+                      if (loadAbort.signal.aborted || organizationRequest.current !== request || organizationGuard.current !== context) return;
+                      const recovery = organizationViewerRecovery(snapshot, editingContext, delivery);
+                      if(!delivery.outcome.ok || (delivery.outcome.result.status==='FOUND'&&!recovery)) {
+                        setOrganization(previous=>previous?.context===context?{...previous,loadState:'UNAVAILABLE'}:previous); return;
+                      }
+                      if (delivery.outcome.ok === true && (recovery || delivery.outcome.result.status === 'ABSENT')) {
+                        if (context.saveProvider) {
+                          const lifecycle = {provider: context.saveProvider,
+                          opening: Object.freeze({gangId: editingContext.gangId, custodyProjectId: editingContext.custodyProjectId, masterRevision: selectedGangVersion!,
+                            selectionGeneration, memberIdentityIds: Object.freeze(editingContext.currentMembers.map(m => m.memberIdentityId!))}),
+                          isCurrent: () => !loadAbort.signal.aborted && organizationRequest.current === request && organizationGuard.current === context,
+                          operationId: () => globalThis.crypto.randomUUID(), status: (saveStatus: OrganizationSaveStatus) => {
+                            if (!loadAbort.signal.aborted && organizationRequest.current === request && organizationGuard.current === context)
+                              setOrganization(previous => previous?.context === context ? {...previous, saveStatus} : previous);
+                          }};
+                          organizationSaveCycle.current = recovery && delivery.validationContext
+                            ? createOrganizationSaveCycle({...lifecycle, baseline: delivery.outcome.result, context: delivery.validationContext})
+                            : delivery.outcome.result.status === 'ABSENT'
+                              ? createDisconnectedOrganizationSaveCycle({...lifecycle, delivery}) : undefined;
+                        }
+                        setOrganization({scope: consultationScope, context, source: integrantes, snapshot, editingContext, recovery});
+                      }
+                    } catch {
+                      if (!loadAbort.signal.aborted && organizationRequest.current === request && organizationGuard.current === context)
+                        setOrganization({scope: consultationScope, context, source: integrantes, snapshot, editingContext, loadState: 'UNAVAILABLE'});
+                    }
+                  }
+                } finally { if (organizationRequest.current === request) setOrganizationLoading(false); }
               }}>GENERAR ORGANIGRAMA DE LA PANDILLA</CEIPOLButton>
               <h3 className="text-sm font-black text-slate-200 uppercase tracking-wide border-b border-slate-800 pb-2">
                 📋 Dossier Criminal de la Pandilla ({integrantes.length} integrantes)
@@ -3052,7 +4007,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     >
                       {/* Avatar Photo */}
                       <div className="w-16 h-16 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center flex-shrink-0 relative">
-                        <DossierPrimaryPhoto primaryUrl={dossierPhotos[idx]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} />
+                        <DossierPrimaryPhoto primaryUrl={dossierPhotos[idx]?.frontUrl??dossierPhotos[idx]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} />
                         {/* Peligrosidad badge overlay */}
                         <div className="absolute bottom-0 inset-x-0 text-center bg-slate-950/80 text-[8px] font-black text-sky-400">
                           {m.peligrosidadCalculada}%
@@ -3096,17 +4051,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         >
                           ✏️
                         </button>
-                        <button
-                          onClick={() => {
-                            if (legacyWriteEnabled && confirm(`🚨 ¿Remover a "${m.alias || m.nombre}" del dossier?`)) {
-                              setIntegrantes(integrantes.filter((_, i) => i !== idx));
-                            }
-                          }}
-                          className="p-1.5 hover:bg-slate-900 rounded text-slate-400 hover:text-red-400 text-xs transition-colors"
-                          disabled={!legacyWriteEnabled} title="Eliminar"
-                        >
-                          🗑️
-                        </button>
+                        <DeleteGangMemberButton memberName={m.nombre||m.alias||'Sin nombre'} gangName={nombre}
+                          disabled={!adminMemberDeleteEnabled} onDelete={async()=>{
+                            if(!adminMemberDeleteEnabled || integrantes[idx]!==m)return;
+                            await handleSaveGangToCloud(integrantes.filter((_,memberIndex)=>memberIndex!==idx));
+                          }}/>
+                        <p className="max-w-48 text-[9px] text-slate-400">
+                          Solo administradores pueden eliminar. La confirmación guarda la baja y los cambios provisionales de la pandilla.
+                        </p>
                       </div>
                     </div>
                   ))}
@@ -3327,9 +4279,43 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         {/* TAB 5: GEOINTELIGENCIA TÁCTICA */}
         {activeTab === "geointeligencia" && (
           <div className="w-full space-y-6">
+            <details className="rounded-xl border border-cyan-800 bg-slate-950 p-4">
+              <summary className="cursor-pointer text-lg font-bold text-cyan-300">Crear diagnóstico por polígonos · Colonias</summary>
+              <div className="mt-4"><PandillasPolygonDiagnostic key={`${uiScope.caseProjectId??''}:${user?.id??''}`} projectId={uiScope.caseProjectId??null}/></div>
+            </details>
+            <PandillasReportNavigation onShowMap={()=>setGeointSubTab('mapa')}/>
+            <PandillasReportEntry key={`${uiScope.caseProjectId??''}:${user?.id??''}`} projectId={uiScope.caseProjectId??null} externalDraft={reportActiveDraft}
+              beforeSwitch={async draft=>draft?await saveReportFields(draft):null}
+              onCreated={draft=>{const names=reportGangNamesFromIds(draft.selectedGangIds,storedGangs);setReportPlan(draft.plan);setSelectedGangsForGis(names);setReportActiveDraft(draft);}}>
+            {entry=><PandillasReportSetup value={reportPlan} onChange={setReportPlan}
+              onSave={async()=>{const saved=await saveReportFields(entry.initialDraft);entry.onSaved(saved);return saved;}}
+              attachments={reportPlan.selectedSources.includes('documents')?<PandillasReportAttachments draft={entry.initialDraft} save={async()=>{const saved=await saveReportFields(entry.initialDraft);entry.onSaved(saved);return saved;}}/>:null}
+              sourceControls={<PandillasReportSourceRun enabled={entry.contextReady} scope={JSON.stringify([entry.initialDraft?.reportIdentity?.id,reportPlan.selectedSources,reportPlan.sourceInstructions,reportPlan.startDate,reportPlan.endDate,selectedGangsForGis])}
+                save={async()=>{const saved=await saveReportFields(entry.initialDraft);entry.onSaved(saved);return saved;}}/>}
+              contextControls={<PandillasSocioeconomicContext projectId={entry.projectId} draft={entry.initialDraft} value={reportPlan}
+                selectedGangIds={storedGangs.filter(g=>g.id&&selectedGangsForGis.includes(g.nombre)).map(g=>g.id!)} onSaved={saved=>{entry.onSaved(saved);setReportActiveDraft(saved);}} onReady={entry.onContextReady}/>}
+              draftControls={entry.initialDraft?.reportIdentity&&!entry.contextReady?<p className="text-sm text-slate-400">Genere el contexto socioeconómico para continuar con las fuentes y el proceso del informe.</p>:<PandillasReportDraftControls key={`${uiScope.caseProjectId??''}:${user?.id??''}:${username}:${user?.role??''}`}
+                projectId={entry.projectId} initialDraft={entry.initialDraft} onSaved={saved=>{entry.onSaved(saved);setReportActiveDraft(saved);}} value={reportPlan}
+                onChange={plan=>{if(reportDraftScopeGuard.current===reportDraftScopeKey)setReportPlan(plan);}}
+                selection={{gangs:storedGangs,names:selectedGangsForGis,onChange:names=>{
+                  if(reportDraftScopeGuard.current===reportDraftScopeKey)setSelectedGangsForGis(names);
+                }}}/>}
+              territory={<PandillasReportTerritorySelector gangs={storedGangs} selectedNames={selectedGangsForGis}
+                onChange={names=>{setSelectedGangsForGis(names);if(reportPlan.areaClassifications){const ids=new Set(storedGangs.filter(g=>names.includes(g.nombre)).map(g=>g.id));setReportPlan({...reportPlan,areaClassifications:Object.fromEntries(Object.entries(reportPlan.areaClassifications).filter(([id])=>ids.has(id)))});}}} palette={reportGangPalette}
+                classifications={reportPlan.areaClassifications} onClassify={(id,kinds)=>{const areas={...reportPlan.areaClassifications};if(kinds.length)areas[id]=kinds;else delete areas[id];setReportPlan({...reportPlan,areaClassifications:areas});}}/>}/>}
+            </PandillasReportEntry>
+            <PandillasReportOutlinePreview plan={reportPlan}/>
+            {activeGisLayers.domiciles&&<aside aria-label="Simbología de roles documentados" className="rounded border border-slate-700 p-3 text-xs text-slate-300">
+              <details><summary className="cursor-pointer font-semibold">Simbología de roles documentados</summary>
+              <p className="mb-2">El símbolo indica el rol registrado; el color identifica la pandilla.</p>
+              <ul className="flex flex-wrap gap-4">{Object.entries(ROLE_MARKER_SYMBOLS).map(([key,symbol])=><li key={key} className="flex items-center gap-1">
+                <svg aria-hidden="true" width="24" height="24" viewBox="-12 -12 24 24"><path d={symbol.path} fill="currentColor" stroke="currentColor" strokeWidth="0.8"/></svg>{symbol.label}
+              </li>)}</ul>
+              </details>
+            </aside>}
             
             {/* Sub-tab selection: Mapa Táctico vs Álbum de Pandilla */}
-            <div className="flex border-b border-slate-800 pb-2 gap-4">
+            <div id="report-territory-map" className="scroll-mt-4 flex border-b border-slate-800 pb-2 gap-4">
               <button
                 type="button"
                 onClick={() => setGeointSubTab("mapa")}
@@ -3356,6 +4342,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
             {geointSubTab === "mapa" && (
               <>
+                <PandillasIncidenceCrossPanel gangOptions={storedGangs.filter(g=>!!g.id).map(g=>({id:g.id!,name:g.nombre,colonies:[...new Set([g.zonaInfluencia,...(g.coloniasAsociadas??[])].filter(Boolean))]}))} mapsReady={isLoaded} gangIds={incidenceGangIds} scope={incidenceCrossScope} value={incidenceFilters} onChange={setIncidenceFilters} result={visibleIncidenceCross} onResult={onIncidenceCrossResult} options={incidenceMapOptions} onOptions={setIncidenceMapOptions}/>
+                <PandillasSelectedBaseMapNotice state={selectedBaseMap} previewRadii={previewSelectedRadii} onPreviewRadiiChange={enabled=>setRadiusPreview({view:selectedBaseMap.view,enabled})}/>
                 {/* 1. MAPA GIS PANDILLAS (Elemento central absoluto, 100% ancho, h-[70vh]) */}
                 <PandillasGisViewport map={mapInstance}>
                   {!isLoaded ? (
@@ -3436,8 +4424,11 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                           gestureHandling: "cooperative"
                         }}
                       >
+                        <PandillasExecutivePinLayer gangs={storedGangs.filter(g=>selectedBaseMapIds.includes(g.id!))}/>
+                        <PandillasIncidenceCrossLayer result={visibleIncidenceCross} options={incidenceMapOptions}/>
                         {/* 1. Domicilios de integrantes */}
-                        <PandillasTerritoryLayer key={selectedGangId} gangId={selectedMasterGang?.id || ''} />
+                        <PandillasSelectedBaseMapLayer state={selectedBaseMap} palette={reportGangPalette} previewRadii={previewSelectedRadii}/>
+                        <PandillasStreetViewCoverageLayer coverage={streetViewCoverage} visible={showStreetViewCoverage}/>
                         {showGisNodes && filteredGisData.nodes.map((node) => {
                           const gangColor = getGangColor(node.gang);
                           return (
@@ -3484,10 +4475,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
 
                                 setSelectedGisZone(zone);
                                 setSelectedGisElement({
-                                  tipo: "Zona de Influencia",
-                                  titulo: `Zona de Influencia DBSCAN`,
+                                  tipo: "Agrupamiento de domicilios",
+                                  titulo: `Agrupamiento de domicilios (DBSCAN)`,
                                   subtitulo: zone.gang,
-                                  detalle: `Área de control territorial calculada mediante agrupamiento de domicilios (DBSCAN). Contiene ${zone.memberCount} integrantes mapeados con una densidad de ${zone.density.toFixed(2)} integrantes/km². Score de influencia: ${zone.influence_score}.`,
+                                  detalle: `Agrupamiento exploratorio de domicilios registrados (DBSCAN); no equivale a la zona de influencia capturada ni acredita control territorial. Contiene ${zone.memberCount} integrantes mapeados con una densidad de ${zone.density.toFixed(2)} integrantes/km². Score de influencia: ${zone.influence_score}.`,
                                   gang: zone.gang,
                                   color: gangColor,
                                   lat: firstPoint.lat,
@@ -3610,6 +4601,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         {/* Tooltip en Hover */}
                         {hoveredGisElement && (
                           <InfoWindow
+                            onCloseClick={()=>setHoveredGisElement(null)}
                             position={hoveredGisElement.location}
                             options={{
                               disableAutoPan: true,
@@ -3647,8 +4639,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     </div>
                   )}
                 </PandillasGisViewport>
-                <PandillasTerritoryLegend gangId={selectedMasterGang?.id || ''}
-                  activeCount={selectedMasterGang?.asociacionesTerritorialesNominalesPendientes?.items.filter(item => item.lifecycleStatus === 'ACTIVE').length || 0} />
+                {analysisResult?.streetViewInfo&&<PandillasStreetViewCoverageLegend coverage={streetViewCoverage}
+                  visible={showStreetViewCoverage} onChange={setShowStreetViewCoverage}/>}
+                {analysisResult?.streetViewInfo&&selectedMasterGang&&!selectedGangsForGis.includes(selectedMasterGang.nombre)
+                  &&<p className="text-xs text-slate-400">Para mostrar esta cobertura, seleccione también {selectedMasterGang.nombre} en las pandillas del informe. Solo representa su último barrido disponible.</p>}
 
                 {/* 2. DETALLE EXPANDIDO DE INTELIGENCIA TERRITORIAL (Clic en marcador, abajo del mapa) */}
                 {selectedGisElement && (
@@ -3701,62 +4695,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   
                   {/* SECCIÓN 1: SELECCIÓN DE PANDILLAS */}
                   <div className="md:col-span-6 space-y-3 border-r border-slate-800/60 pr-6">
-                    <div className="flex justify-between items-center border-b border-slate-850 pb-2">
-                      <h3 className="text-xs font-black text-slate-200 uppercase tracking-wider">
-                        👥 Selección de Pandillas
-                      </h3>
-                      <span className="text-[10px] bg-slate-850 px-1.5 py-0.5 rounded text-sky-400 font-bold">
-                        {selectedGangsForGis.length}
-                      </span>
-                    </div>
-                    
-                    {storedGangs.length === 0 ? (
-                      <p className="text-xs text-slate-500 italic">No hay pandillas registradas</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {/* Seleccionar Todas Checkbox */}
-                        <label className="flex items-center justify-between text-xs text-slate-200 font-bold cursor-pointer border-b border-slate-900/60 pb-1.5">
-                          <span>Seleccionar Todas</span>
-                          <input
-                            type="checkbox"
-                            checked={selectedGangsForGis.length === storedGangs.length}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                  setSelectedGangsForGis(storedGangs.map(g => g.nombre));
-                              } else {
-                                  setSelectedGangsForGis([]);
-                              }
-                            }}
-                            className="rounded bg-slate-900 border-slate-800 text-sky-500 focus:ring-0 w-4 h-4 cursor-pointer"
-                          />
-                        </label>
-                        
-                        {/* List of Gangs */}
-                        <div className="grid grid-cols-2 gap-2 max-h-[160px] overflow-y-auto pr-1">
-                          {storedGangs.map((g) => {
-                            const isChecked = selectedGangsForGis.includes(g.nombre);
-                            const gangColor = getGangColor(g.nombre);
-                            return (
-                              <label key={g.id} className="flex items-center justify-between text-xs text-slate-300 cursor-pointer hover:bg-slate-900/30 p-1.5 rounded transition-colors border border-slate-900/50" style={{ borderLeft: `3px solid ${gangColor}` }}>
-                                <span className="truncate pr-1">👥 {g.nombre}</span>
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() => {
-                                    if (isChecked) {
-                                      setSelectedGangsForGis(selectedGangsForGis.filter(n => n !== g.nombre));
-                                    } else {
-                                      setSelectedGangsForGis([...selectedGangsForGis, g.nombre]);
-                                    }
-                                  }}
-                                  className="rounded bg-slate-900 border-slate-800 text-sky-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
-                                />
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                    <h3 className="text-sm font-semibold text-slate-200">Territorio seleccionado</h3>
+                    <p className="text-xs text-slate-400">{selectedGangsForGis.length} pandillas para este análisis de registros.</p>
+                    <a href="#report-territory" className="inline-block rounded border border-slate-600 px-3 py-2 text-xs text-slate-200">Cambiar pandillas y colonias</a>
+                    <a href="#report-sources" className="block text-xs text-cyan-300 underline">Configurar las fuentes del informe</a>
                   </div>
                   
                   {/* SECCIÓN 2: CAPAS GIS ACTIVAS & EJECUTAR ANÁLISIS */}
@@ -3764,14 +4706,14 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     <div className="space-y-3">
                       <div className="border-b border-slate-850 pb-2">
                         <h3 className="text-xs font-black text-slate-200 uppercase tracking-wider">
-                          ⚙️ Capas GIS Activas (Máx. 5 Capas)
+                          Elementos registrados visibles en el mapa
                         </h3>
                       </div>
                       
                       <div className="grid grid-cols-2 gap-2">
                         {[
                           { id: "domiciles", label: "🏠 Domicilios de integrantes", color: "bg-cyan-500" },
-                          { id: "influence", label: "🗺️ Zonas de influencia", color: "bg-yellow-500" },
+                          { id: "influence", label: "🗺️ Agrupamientos (DBSCAN)", color: "bg-yellow-500" },
                           { id: "corridors", label: "📈 Corredores de movilidad", color: "bg-purple-500" },
                           { id: "graffiti", label: "🎨 Grafitis registrados", color: "bg-orange-500" },
                           { id: "history", label: "⚠️ Eventos históricos", color: "bg-red-500" }
@@ -3798,7 +4740,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     </div>
                     
                     {/* BOTÓN PRINCIPAL: EJECUTAR ANÁLISIS */}
-                    <button
+                    <button aria-busy={isGisAnalyzing}
                       type="button"
                       onClick={handleGisAnalysis}
                       disabled={!caseEnabled || isGisAnalyzing || selectedGangsForGis.length === 0}
@@ -3810,7 +4752,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                           <span>Analizando...</span>
                         </>
                       ) : (
-                        <span>Ejecutar Análisis</span>
+                        <span>Analizar registros seleccionados</span>
                       )}
                     </button>
                   </div>
@@ -3987,11 +4929,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-slate-400 font-bold uppercase">Expediente:</label>
                       <select
-                        value={albumGangId}
-                        onChange={e => setAlbumGangId(e.target.value)}
+                        value={albumSelection.gangId}
+                        onChange={e => {setAlbumGangId(e.target.value);const gang=albumSelection.options.find(g=>g.id===e.target.value);if(gang&&!selectedGangsForGis.includes(gang.nombre))setSelectedGangsForGis([gang.nombre]);}}
                         className="bg-slate-900 border border-slate-800 text-xs font-bold text-slate-200 rounded px-2.5 py-1.5 focus:ring-0"
                       >
-                        {storedGangs.map(g => (
+                        <option value="">Seleccione una pandilla</option>
+                        {albumSelection.options.map(g => (
                           <option key={g.id} value={g.id}>👥 {g.nombre}</option>
                         ))}
                       </select>
@@ -3999,7 +4942,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                   </div>
 
                   {(() => {
-                    const activeAlbumGang = storedGangs.find(g => g.id === albumGangId) || storedGangs[0];
+                    const activeAlbumGang = activeReportAlbumGang;
                     if (!activeAlbumGang) {
                       return (
                         <div className="p-8 text-center text-xs text-slate-500 italic">
@@ -4117,8 +5060,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     const handleZoneClick = (z: any) => {
                       if (z.points && z.points.length > 0) {
                         zoomToCoords(z.points[0], {
-                          tipo: "Zona de Influencia",
-                          titulo: `Zona de Influencia DBSCAN`,
+                          tipo: "Agrupamiento de domicilios",
+                          titulo: `Agrupamiento de domicilios (DBSCAN)`,
                           subtitulo: z.gang,
                           detalle: `Área de control territorial calculada mediante agrupamiento de domicilios. Contiene ${z.memberCount} integrantes. Score: ${z.influence_score}.`,
                           gang: z.gang,
@@ -4232,7 +5175,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                       {lideres.map((m, i) => (
                                         <div key={i} onClick={() => handleMemberClick(m)} className="flex items-center gap-2.5 p-2 bg-slate-950/50 hover:bg-slate-900/60 border border-slate-850 rounded-lg cursor-pointer transition-all hover:scale-[1.01]">
-                                          <img src={m.fotografiaUrl || "/avatars/avatar_male.png"} alt="Avatar" className="w-8 h-8 rounded-full border border-slate-800 object-cover" />
+                                          <span className="w-8 h-8 rounded-full border border-slate-800 inline-flex items-center justify-center overflow-hidden"><DossierPrimaryPhoto primaryUrl={albumDossierPhotos[albumMembers.indexOf(m)]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} /></span>
                                           <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-200 truncate">"{m.alias || "Sin alias"}"</p>
                                             <p className="text-[9px] text-slate-400 truncate">{m.nombre || "Nombre sin registrar"}</p>
@@ -4251,7 +5194,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                       {sicarios.map((m, i) => (
                                         <div key={i} onClick={() => handleMemberClick(m)} className="flex items-center gap-2.5 p-2 bg-slate-950/50 hover:bg-slate-900/60 border border-slate-850 rounded-lg cursor-pointer transition-all hover:scale-[1.01]">
-                                          <img src={m.fotografiaUrl || "/avatars/avatar_male.png"} alt="Avatar" className="w-8 h-8 rounded-full border border-slate-800 object-cover" />
+                                          <span className="w-8 h-8 rounded-full border border-slate-800 inline-flex items-center justify-center overflow-hidden"><DossierPrimaryPhoto primaryUrl={albumDossierPhotos[albumMembers.indexOf(m)]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} /></span>
                                           <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-200 truncate">"{m.alias || "Sin alias"}"</p>
                                             <p className="text-[9px] text-slate-400 truncate">{m.nombre || "Nombre sin registrar"}</p>
@@ -4270,7 +5213,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                       {halcones.map((m, i) => (
                                         <div key={i} onClick={() => handleMemberClick(m)} className="flex items-center gap-2.5 p-2 bg-slate-950/50 hover:bg-slate-900/60 border border-slate-850 rounded-lg cursor-pointer transition-all hover:scale-[1.01]">
-                                          <img src={m.fotografiaUrl || "/avatars/avatar_male.png"} alt="Avatar" className="w-8 h-8 rounded-full border border-slate-800 object-cover" />
+                                          <span className="w-8 h-8 rounded-full border border-slate-800 inline-flex items-center justify-center overflow-hidden"><DossierPrimaryPhoto primaryUrl={albumDossierPhotos[albumMembers.indexOf(m)]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} /></span>
                                           <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-200 truncate">"{m.alias || "Sin alias"}"</p>
                                             <p className="text-[9px] text-slate-400 truncate">{m.nombre || "Nombre sin registrar"}</p>
@@ -4289,7 +5232,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                       {operadores.map((m, i) => (
                                         <div key={i} onClick={() => handleMemberClick(m)} className="flex items-center gap-2.5 p-2 bg-slate-950/50 hover:bg-slate-900/60 border border-slate-850 rounded-lg cursor-pointer transition-all hover:scale-[1.01]">
-                                          <img src={m.fotografiaUrl || "/avatars/avatar_male.png"} alt="Avatar" className="w-8 h-8 rounded-full border border-slate-800 object-cover" />
+                                          <span className="w-8 h-8 rounded-full border border-slate-800 inline-flex items-center justify-center overflow-hidden"><DossierPrimaryPhoto primaryUrl={albumDossierPhotos[albumMembers.indexOf(m)]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} /></span>
                                           <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-200 truncate">"{m.alias || "Sin alias"}"</p>
                                             <p className="text-[9px] text-slate-400 truncate">{m.nombre || "Nombre sin registrar"}</p>
@@ -4308,7 +5251,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                       {miembros.map((m, i) => (
                                         <div key={i} onClick={() => handleMemberClick(m)} className="flex items-center gap-2.5 p-2 bg-slate-950/50 hover:bg-slate-900/60 border border-slate-850 rounded-lg cursor-pointer transition-all hover:scale-[1.01]">
-                                          <img src={m.fotografiaUrl || "/avatars/avatar_male.png"} alt="Avatar" className="w-8 h-8 rounded-full border border-slate-850 object-cover" />
+                                          <span className="w-8 h-8 rounded-full border border-slate-850 inline-flex items-center justify-center overflow-hidden"><DossierPrimaryPhoto primaryUrl={albumDossierPhotos[albumMembers.indexOf(m)]?.primary?.derivedUrl} legacyUrl={m.fotografiaUrl} sex={m.sexo} alt={m.alias || m.nombre} /></span>
                                           <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-200 truncate">"{m.alias || "Sin alias"}"</p>
                                             <p className="text-[9px] text-slate-400 truncate">{m.nombre || "Nombre sin registrar"}</p>
@@ -4391,14 +5334,18 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     gestureHandling: "cooperative"
                                   }}
                                 >
+                                  <PandillasExecutivePinLayer gangs={[activeAlbumGang]}/>
                                   {gangNodes.map(node => (
                                     <Marker
                                       key={node.member_id}
                                       position={node.location}
                                       icon={getMarkerIcon(node.rol, getGangColor(node.gang))}
                                       title={node.alias}
+                                      onMouseOver={()=>setHoveredMiniPin(node)}
+                                      onMouseOut={()=>setHoveredMiniPin(null)}
                                     />
                                   ))}
+                                  {hoveredMiniPin&&gangNodes.some(n=>n.member_id===hoveredMiniPin.member_id)&&<InfoWindow position={hoveredMiniPin.location} options={{disableAutoPan:true}} onCloseClick={()=>setHoveredMiniPin(null)}><div className="max-w-xs text-xs text-slate-950"><strong>{hoveredMiniPin.alias||'Integrante registrado'}</strong><p>{hoveredMiniPin.gang} · {hoveredMiniPin.rol||'Sin rol registrado'}</p><p>{hoveredMiniPin.domicilioExacto||'Sin domicilio registrado'}</p></div></InfoWindow>}
                                 </GoogleMap>
                               </div>
                             )}
@@ -4435,10 +5382,10 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                           {/* 4. ZONAS DE INFLUENCIA */}
                           <div className="bg-slate-900/40 border border-slate-800 rounded-xl p-5 shadow space-y-4">
                             <h4 className="text-xs font-black text-sky-400 uppercase tracking-wider border-b border-slate-800 pb-2">
-                              🗺️ 4. Zonas de Influencia
+                              🗺️ 4. Agrupamientos de domicilios
                             </h4>
                             {gangZones.length === 0 ? (
-                              <p className="text-xs text-slate-500 italic text-center py-4">No hay zonas de influencia DBSCAN calculadas para esta pandilla. Se requiere un mínimo de 2 integrantes geolocalizados.</p>
+                              <p className="text-xs text-slate-500 italic text-center py-4">No hay agrupamientos DBSCAN calculados para esta pandilla. Se requiere un mínimo de 2 integrantes geolocalizados.</p>
                             ) : (
                               <div className="space-y-2">
                                 {gangZones.map((z, idx) => (
@@ -4472,6 +5419,8 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                             )}
                           </div>
 
+                          <div className="space-y-4"><PandillasGangImageGallery key={activeAlbumGang.id+':graffiti'} gangId={activeAlbumGang.id!} kind="GRAFFITI" enabled={false} readOnly/>
+                          <PandillasGangImageGallery key={activeAlbumGang.id+':group'} gangId={activeAlbumGang.id!} kind="GROUP" enabled={false} readOnly/></div>
                           {/* 5. EVIDENCIA VISUAL */}
                           <div className="bg-slate-900/40 border border-slate-800 rounded-xl p-5 shadow space-y-4">
                             <h4 className="text-xs font-black text-sky-400 uppercase tracking-wider border-b border-slate-800 pb-2">
@@ -4479,7 +5428,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                             </h4>
                             
                             {gangGraffiti.length === 0 && associatedPhotos.length === 0 ? (
-                              <p className="text-xs text-slate-500 italic text-center py-4">No hay grafitis ni fotografías asociadas a esta pandilla en Firestore.</p>
+                              <p className="text-xs text-slate-500 italic text-center py-4">Sin evidencia heredada en este apartado. Consulte también las galerías de grafitis y fotografías grupales.</p>
                             ) : (
                               <div className="grid grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1">
                                 {gangGraffiti.map((img, i) => (
@@ -4600,6 +5549,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                 </div>
               </div>
             )}
+            <PandillasReportPrintControls key={reportActiveDraft?.reportIdentity?.id??'NO_REPORT'} draft={reportActiveDraft} save={()=>saveReportFields(reportActiveDraft)}/>
           </div>
         )}
         {/* TAB 6: SWEEPS & SPECIALIZED REPORTS */}
@@ -4671,7 +5621,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                     </select>
                   )}
 
-                  <button
+                  <button aria-busy={!!(isAnalyzing)}
                     onClick={handleExecuteTargetedSweep}
                     disabled={!caseEnabled || isAnalyzing}
                     className="px-5 py-2 rounded-lg bg-gradient-to-r from-sky-400 to-indigo-600 hover:from-sky-300 hover:to-indigo-500 text-slate-950 text-xs font-black uppercase shadow-lg"
@@ -4692,6 +5642,23 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
             {/* RESULTS VIEW REPORT & PRODUCTS */}
             {analysisResult && (
               <div className="space-y-6">
+                {(analysisResult as any).placesInfo && <GooglePlacesSourcePanel data={(analysisResult as any).placesInfo}/>}
+                {(analysisResult as any).rssInfo && <RssNewsSourcePanel data={(analysisResult as any).rssInfo}/>}
+                {(analysisResult as any).xInfo && <XSourcePanel data={(analysisResult as any).xInfo}/>}
+                {(analysisResult as any).googleWebInfo && <GoogleWebSourcePanel data={(analysisResult as any).googleWebInfo}/>}
+                {(analysisResult as any).telegramInfo && <TelegramSourcePanel data={(analysisResult as any).telegramInfo}/>}
+                {(analysisResult as any).streetViewInfo && <div className="rounded-lg border border-slate-700 p-3 text-sm">
+                  <strong>Street View: {(analysisResult as any).streetViewInfo.status}</strong>
+                  <p>Muestras consultadas: {(analysisResult as any).streetViewInfo.processed ?? 0} de {(analysisResult as any).streetViewInfo.plan?.totalSamples ?? 0}. Panoramas analizados: {(analysisResult as any).streetViewInfo.counts?.analyzed ?? 0}. Muestras sin observación: {(analysisResult as any).streetViewInfo.unobservedSamples?.length ?? 0}.</p>
+                  <p>Imágenes históricas y resultados pendientes de revisión. La consulta de las muestras no acredita cobertura visual continua ni condiciones actuales.</p>
+                  <p>Vialidades de referencia: INEGI {(analysisResult as any).streetViewInfo.plan?.roadReferenceYear ?? 'fecha no disponible'}. Las calles posteriores a esa cartografía pueden no estar representadas.</p>
+                  <details className="mt-2"><summary>Consultar capturas y procedencia (hasta 20 panoramas)</summary>
+                    {((analysisResult as any).streetViewInfo.observations||[]).slice(0,20).map((observation:any)=><div key={observation.panoId} className="mt-3 border-t border-slate-700 pt-2">
+                      <p>Panorama: {observation.panoId}. Fecha de imagen: {observation.captureDate||'No disponible'}. Coordenadas: {observation.coordinates?.lat}, {observation.coordinates?.lng}.</p>
+                      <div className="grid grid-cols-2 gap-2">{observation.captures.map((capture:any)=><a key={capture.heading} href={capture.imageReference} target="_blank" rel="noreferrer">Ver orientación {capture.heading}°</a>)}</div>
+                    </div>)}
+                  </details>
+                </div>}
                 <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 gap-1 max-w-xl no-print">
                   <button
                     onClick={() => setActiveReport("estructura")}
@@ -4722,6 +5689,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                 {/* PRODUCT 1: STRUCTURE & LINK NETWORK */}
                 {activeReport === "estructura" && (
                   <div id="print-structure-report" className="bg-slate-900/40 border border-slate-800 rounded-2xl p-8 space-y-6 shadow-2xl relative">
+                    {informationReservation&&<p className="border border-amber-700 p-4 text-sm text-amber-200">{informationReservationText(informationReservation)}</p>}
                     <div className="flex justify-between border-b border-slate-800 pb-4">
                       <div>
                         <span className="text-[10px] font-black text-sky-400 uppercase tracking-widest">VISTA ANALÍTICA PRELIMINAR CEIPOL</span>
@@ -4808,7 +5776,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         📄 Anexar Reporte al Expediente
                       </button>
                       <button
-                        onClick={() => window.print()}
+                        onClick={() => void import('@/utils/governReportHtml').then(({printGovernedPage})=>printGovernedPage(projectId||activeProject?.id||selectedMasterGang?.projectId||'','Pan')).catch(error=>alert(error.message))}
                         className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-100 uppercase"
                       >
                         🖨️ Imprimir
@@ -4820,6 +5788,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                 {/* PRODUCT 2: TERRITORIAL RISK */}
                 {activeReport === "riesgo" && (
                   <div id="print-risk-report" className="bg-slate-900/40 border border-slate-800 rounded-2xl p-8 space-y-6 shadow-2xl relative">
+                    {informationReservation&&<p className="border border-amber-700 p-4 text-sm text-amber-200">{informationReservationText(informationReservation)}</p>}
                     <div className="flex justify-between border-b border-slate-800 pb-4">
                       <div>
                         <span className="text-[10px] font-black text-sky-400 uppercase tracking-widest">VISTA ANALÍTICA PRELIMINAR CEIPOL</span>
@@ -4902,7 +5871,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         📄 Anexar Reporte al Expediente
                       </button>
                       <button
-                        onClick={() => window.print()}
+                        onClick={() => void import('@/utils/governReportHtml').then(({printGovernedPage})=>printGovernedPage(projectId||activeProject?.id||selectedMasterGang?.projectId||'','Pan')).catch(error=>alert(error.message))}
                         className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-100 uppercase"
                       >
                         🖨️ Imprimir
@@ -4985,6 +5954,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                       </div>
                     </div>
 
+                    {informationReservation&&<p className="border border-amber-700 p-4 text-sm text-amber-200">{informationReservationText(informationReservation)}</p>}
                     {/* SECTION 1: RESUMEN GENERAL */}
                     <div className="space-y-4">
                       <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
@@ -5024,7 +5994,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                             </span>
                           </p>
                           <p className="flex justify-between">
-                            <strong className="text-slate-500 uppercase font-bold">Zona de Influencia:</strong> 
+                            <strong className="text-slate-500 uppercase font-bold">Colonia de Influencia:</strong> 
                             <span className="text-slate-300 font-semibold">{zonaInfluencia || "No registrada"}</span>
                           </p>
                           <div className="space-y-1 mt-2">
@@ -5109,7 +6079,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                                     <span className="text-slate-500 font-bold uppercase">CURP:</span> <span className="font-mono text-[9px] font-bold text-slate-300">{m.curp || "N/A"}</span>
                                   </p>
                                   <p className="text-[10px] text-slate-400 truncate">
-                                    <span className="text-slate-500 font-bold uppercase">DOMICILIO:</span> <span className="text-slate-300 font-bold">{m.domicilioConocido || "No reg."}</span>
+                                    <span className="text-slate-500 font-bold uppercase">DOMICILIO:</span> <span className="text-slate-300 font-bold">{memberDomicilesText(m) || "No reg."}</span>
                                   </p>
                                 </div>
                               </div>
@@ -5307,7 +6277,7 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
                         📄 Anexar Reporte Integral al Expediente
                       </button>
                       <button
-                        onClick={() => window.print()}
+                        onClick={() => void import('@/utils/governReportHtml').then(({printGovernedPage})=>printGovernedPage(projectId||activeProject?.id||selectedMasterGang?.projectId||'','Pan')).catch(error=>alert(error.message))}
                         className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-slate-800 to-slate-700 hover:from-slate-700 hover:to-slate-600 text-xs font-black text-slate-100 uppercase tracking-wider shadow-lg transition-all"
                       >
                         🖨️ Imprimir Reporte
@@ -5321,6 +6291,12 @@ export function PandillasUI({ projectId, onSaveAnalysisToCloud, project }: Pandi
         )}
 
       </div>
+
+      </fieldset>
+      {(activeTab === "registro" || (activeTab === "integrantes" && consultation.formOpen)) && <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-700 bg-slate-950 p-4 shadow-xl" aria-label="Guardado único del módulo de Pandillas">
+        <div><p className="text-sm text-slate-200">{nombre?'Pandilla: '+nombre:'Nueva pandilla'}</p><p role="status" aria-live="polite" className="text-xs text-sky-300">{moduleSaveFeedback||(!legacyWriteEnabled?'El guardado se habilitará al confirmar la sesión y los permisos de la pandilla.':'Incluye los cambios de la pandilla y la ficha de integrante que esté abierta.')}</p></div>
+        <button aria-busy={!!(savingGang||savingMember||savingModule)} type="button" disabled={!legacyWriteEnabled||savingGang||savingMember||savingModule||groupImagesBusy} onClick={()=>void handleSaveModule()} className="rounded-lg bg-sky-500 px-5 py-3 font-bold text-slate-950 disabled:opacity-50">{savingGang||savingMember||savingModule?'Guardando en la nube…':'Guardar cambios en la nube'}</button>
+      </div>}
     </div>
   );
 }

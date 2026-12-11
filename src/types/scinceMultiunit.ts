@@ -41,6 +41,8 @@ export interface ScinceMultiunitObservation extends Omit<ScinceCanonicalCoverage
   indicators: Array<ScinceIndicator & { observationId: string }>;
   aggregates: ScinceAggregate[];
   aggregationMethod: 'FULL_DISJOINT_SOURCE_UNITS_ONLY';
+  referenceUnitGeometry?:import('../modules/pandillas/pandillasTerritoryGeometry').ReportTerritoryGeometry;
+  referenceUnitFootprints?:Array<{code:string;geometry:import('../modules/pandillas/pandillasTerritoryGeometry').ReportTerritoryGeometry}>;
   partitionEvidence: { sameLevel: boolean; disjointInteriors: boolean; datasetIdentity: string; sourceReferences: string[] };
   methodologicalWarnings: string[];
 }

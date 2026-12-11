@@ -1,10 +1,12 @@
 "use client";
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { GoogleMap, useJsApiLoader, Marker, Circle, Polyline, InfoWindow } from "@react-google-maps/api";
+import { GoogleMap, useJsApiLoader, Marker, Circle, Polyline} from "@react-google-maps/api";
 import { InundacionesService } from "./inundaciones.service";
 import { FloodAssessment } from "./inundaciones.types";
 import { useAuth } from "@/context/AuthContext";
+import {SharedStatisticalContextPanel} from '@/components/SharedStatisticalContextPanel';
 import { GeoFloodForecastResult, ForecastZone } from "@/lib/geoint/geoFloodForecastEngine";
 
 const MAP_LIBRARIES: ("places" | "visualization" | "drawing")[] = ["places", "visualization", "drawing"];
@@ -162,7 +164,7 @@ export function InundacionesUI() {
   };
 
   // Cargar Google Maps JS API
-  const apiKey = typeof process !== "undefined" ? (process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "AIzaSyDSO_b0Hi9XEt5eB1vNH9AFoKYQ_a2d0Fc") : "AIzaSyDSO_b0Hi9XEt5eB1vNH9AFoKYQ_a2d0Fc";
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
   const { isLoaded, loadError } = useJsApiLoader({
     id: "google-map-script",
     googleMapsApiKey: apiKey,
@@ -462,6 +464,7 @@ export function InundacionesUI() {
       </div>
 
       {/* 10 STACKED FULL-WIDTH PANELS */}
+      <SharedStatisticalContextPanel consumer="INUNDACIONES"/>
       <div className="flex flex-col gap-6 w-full">
         
         {/* PANEL 1: ESTADO GENERAL DEL SISTEMA */}

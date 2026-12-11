@@ -1,38 +1,52 @@
 "use client";
+import {PerfiladorMultimodalPanel} from "./PerfiladorMultimodalPanel";
+import {OrderedFlowAnalysisPanel} from '@/components/OrderedFlowAnalysisPanel';
+import {AnalysisObjectivePanel} from "./AnalysisObjectivePanel";
+import {PerfiladorFlowSection,usePerfiladorWorkflow} from './PerfiladorWorkflow';
+import {registeredSweepProgress} from '@/utils/perfiladorWorkflow';
+import {ReplacedPhotoHistory} from "./ReplacedPhotoHistory";
+import {storedInstitutionalReportDownloadUrl,downloadStoredInstitutionalReport} from '@/utils/downloadStoredInstitutionalReport';
+import {InstitutionalReportDownloads} from './InstitutionalReportDownloads';
+import {beginProcess} from '@/utils/processClock';
+import { CollapsibleWorkspaceModule } from "@/components/CollapsibleWorkspaceModule";
 // @ts-nocheck
 /* eslint-disable */
 
 import React, { Fragment, useRef, useState, useEffect, useCallback, useMemo } from "react";
 import html2canvas from "html2canvas";
+import {newEvidenceCaptureId,queueEvidence,removeQueuedEvidence} from "@/services/projectEvidenceQueue";
+import {usePendingProjectEvidenceState} from "@/services/usePendingProjectEvidence";
+import {useProjectAttachmentDraft} from "@/services/useProjectAttachmentDraft";
 import { useAuth } from "@/context/AuthContext";
 import { useProject, AlbumPhoto } from "@/context/ProjectContext";
 import { EvidenceRelationship, EvidenceRelationshipEngine } from "@/utils/evidenceRelationshipEngine";
-import { TacticalCharts } from "./TacticalCharts";
 import { PhotoRolePresentation } from "./PhotoRolePresentation";
 import { ScinceHumanContextPanel } from "./ScinceHumanContextPanel";
-import { HumanHypothesisEditor } from "./HumanHypothesisEditor";
-import { PhotoPpcReviewPanel } from "./EvidencePpcReviewPanel";
+import { perfiladorAnalysisArea, perfiladorInterestRadius } from "@/utils/perfiladorAnalysisArea";
+import { PhotoContextReview } from "./EvidencePpcReviewPanel";
+import { perfiladorEvidence } from '@/utils/perfiladorEvidenceScope';
 import { TacticalMaps } from "./TacticalMaps";
 import { ReportEngine, ReportEngineKernel, KernelGuard, generatePdfProgrammatic } from "@/lib/reportEngine";
 import { exportToWord } from "@/lib/exportToWord";
-import { pingOsint, getDenueData, getTelegramOsintData, getRnpdnoData, getRepuveData } from "@/lib/osintActions";
+import { getTelegramOsintData } from "@/lib/osintActions";
 import { buildExpedientIncidenceCanonicalSpatialQuery } from "@/lib/projectIncidenceCanonicalSpatialQuery";
 import {
   mergeCifaFindingObservations,
   mergeStructuredRecords,
   prepareCifaFindingsForProject,
   prepareCrimeIncidenceContractForProject,
-  prepareDenuePoisForProject,
 } from "@/utils/institutionalStructuredPersistence";
 import { composeCrimeIncidenceProductionWorkspace } from "@/utils/crimeIncidenceProductionComposition";
-import { regenerateIsolatedCrimeIncidenceSnapshot } from "@/services/crimeIncidenceSnapshotRegenerationService";
+import PerfiladorInstitutionalIncidencePanel from './PerfiladorInstitutionalIncidencePanel';
 import { enrichInstitutionalPayloadWithCrimeIncidenceVisuals } from "@/utils/crimeIncidenceInstitutionalPayloadBridge";
 
 import { CifaCeipolPanel } from "./CifaCeipolPanel";
 import { ProjectMap } from "./ProjectMap";
-import { GangGeoSweepPanel } from "./GangGeoSweepPanel";
+
 import { CrimeCharts } from "./CrimeCharts";
 import { NetworkDashboard } from "./NetworkDashboard";
+import { PerfiladorStreetViewSweep } from "./PerfiladorStreetViewSweep";
+import {isPerfiladorVialSweep} from '@/utils/perfiladorStreetViewPolicy';
 
 import { StreetViewConfirmationModal } from "@/modules/streetView/StreetViewConfirmationModal";
 import { StreetViewDisclaimerModal } from "@/modules/streetView/StreetViewDisclaimerModal";
@@ -40,6 +54,9 @@ import { StreetViewPanoramaPicker } from "@/modules/streetView/streetViewPanoram
 import { mapStreetViewToAlbumPhoto, StreetViewCapturePayload } from "@/modules/streetView/streetViewMapper";
 import { buildPhotoEvidenceGeoFields } from "@/utils/photoEvidenceGeoIntegrity";
 import { markHumanApproved } from "@/utils/multimodalEvidenceContract";
+import { processPerfiladorAttachment } from "@/lib/perfiladorAttachmentActions";
+import { prepareInstitutionalProjectRead } from "@/lib/institutionalCollectionActions";
+import type { PerfiladorAttachmentAnalysis } from "@/utils/perfiladorAttachmentAnalysis";
 import {
   approveAiAnalyticalOutput,
   approveReportAnalysisOutput,
@@ -246,9 +263,11 @@ export async function persistAdditionalEvidenceFiles({
   setIsUploading(true);
   clearError();
   try {
-    const results = await Promise.allSettled(
-      files.map(async (file) => uploadDocument(file, normalizedContext))
-    );
+    const results:PromiseSettledResult<void>[]=[];
+    for(const file of files){
+      try{await uploadDocument(file,normalizedContext);results.push({status:"fulfilled",value:undefined});}
+      catch(reason){results.push({status:"rejected",reason});}
+    }
     const failedFiles = files.filter((_, index) => results[index].status === "rejected");
     if (failedFiles.length > 0) {
       const succeededCount = files.length - failedFiles.length;
@@ -274,9 +293,10 @@ export async function persistAdditionalEvidenceFiles({
 }
 
 function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isReadOnly }: any) {
-  const { documents, saveCustomDocument, removeDocument } = useProject();
+  const { documents: sharedDocuments, saveCustomDocument, removeDocument } = useProject();
+  const documents = perfiladorEvidence(sharedDocuments);
   const { user } = useAuth();
-  const [context, setContext] = useState(d.context || "");
+  const [context, setContext] = useState(d.context === "PENDIENTE DE CONTEXTUALIZAR EN GABINETE" ? "" : d.context || "");
   const [suggestions, setSuggestions] = useState("");
   const [auditScore, setAuditScore] = useState<number | null>(null);
   const [isRefining, setIsRefining] = useState(false);
@@ -286,6 +306,23 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
     d.multimodalEvidence?.humanValidationStatus === "APPROVED"
   );
   const [isSaving, setIsSaving] = useState(false);
+  const [localAnalysis, setLocalAnalysis] = useState<PerfiladorAttachmentAnalysis | null>(null);
+  const [processingError, setProcessingError] = useState("");
+  const analysis = localAnalysis ?? d.perfiladorAnalysis as PerfiladorAttachmentAnalysis | undefined;
+  const currentAnalysis = analysis?.context === context ? analysis : undefined;
+  const canProcess = Boolean(d.storagePath && d.multimodalEvidence?.forensicIntegrity?.rawSha256 && !d.photoAsset && !d.reportSource);
+
+  async function handleAttachmentAnalysis(action: "ANALYZE" | "APPROVE") {
+    setIsSaving(true);
+    setProcessingError("");
+    try {
+      setLocalAnalysis(await processPerfiladorAttachment(projectId, d.id, action, action === "ANALYZE" ? context : undefined));
+    } catch {
+      setProcessingError("El anexo sigue guardado. No se pudo completar la operación. Verifica el acceso y vuelve a intentar.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
   const parseJSONResponse = (suggestionsVal: string, scoreVal: number) => {
     let sVal = suggestionsVal;
@@ -353,6 +390,7 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
   const handleSave = async () => {
     setIsSaving(true);
     try {
+      if (!(await prepareInstitutionalProjectRead(projectId)).allowed) throw Error("No se pudo renovar el acceso al expediente.");
       const { getDb } = await import("@/lib/firebase");
       const { doc, updateDoc } = await import("firebase/firestore");
       const firestore = getDb();
@@ -379,6 +417,7 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
     if (isReadOnly || !d.multimodalEvidence) return;
     setIsSaving(true);
     try {
+      if (!(await prepareInstitutionalProjectRead(projectId)).allowed) throw Error("No se pudo renovar el acceso al expediente.");
       const { getDb } = await import("@/lib/firebase");
       const { doc, updateDoc } = await import("firebase/firestore");
       const firestore = getDb();
@@ -412,13 +451,32 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
          )}
        </div>
        <textarea value={context} disabled={isReadOnly} onChange={(e) => { setContext(e.target.value); setIsAudited(false); }} className="w-full bg-slate-800 text-slate-200 border border-slate-600 rounded-md p-2 text-xs outline-none focus:border-sky-500 min-h-[80px]" placeholder="Describa el contexto y justificación de esta evidencia capturada en campo..." />
+       {canProcess && <div className="space-y-2 text-xs text-slate-200">
+         <p role="status">{currentAnalysis?.status === "READY"
+           ? currentAnalysis.approvedAt ? "Cruce revisado e incorporable al informe." : "Cruce pendiente de revisión."
+           : currentAnalysis?.status === "SIZE_LIMIT" ? "El original está guardado. El análisis admite archivos de hasta 50 MB; reintenta procesarlo para aplicar este límite."
+           : currentAnalysis?.status === "UNSUPPORTED" ? "El original está guardado. Este formato requiere una versión legible para el análisis."
+           : "Procesamiento pendiente para el contexto actual."}</p>
+         {currentAnalysis?.status === "READY" && <div className="whitespace-pre-wrap">
+           <p>{currentAnalysis.summary}</p>
+           {currentAnalysis.matches?.map((match, index) => <p key={index}>{match.locator} · {match.excerpt} · {match.relevance}</p>)}
+           {currentAnalysis.limitations?.map((limitation, index) => <p key={index}>{limitation}</p>)}
+         </div>}
+         {processingError && <p role="alert" className="text-red-300">{processingError}</p>}
+         {!isReadOnly && <div className="flex flex-wrap gap-2">
+           <CEIPOLButton type="button" variant="secondary" size="sm" loading={isSaving} disabled={!context.trim() || isSaving}
+             onClick={() => void handleAttachmentAnalysis("ANALYZE")}>Procesar y cruzar anexo</CEIPOLButton>
+           {currentAnalysis?.status === "READY" && !currentAnalysis.approvedAt &&
+             <CEIPOLButton type="button" variant="confirm" size="sm" disabled={isSaving}
+               onClick={() => void handleAttachmentAnalysis("APPROVE")}>Aprobar cruce para el informe</CEIPOLButton>}
+         </div>}
+       </div>}
        
        {!isReadOnly && (
          <div className="mt-1.5 mb-1.5">
            <PowerUpsModule
-             onApplyPowerUp={(text) => {
-               setIsAudited(false);
-             }}
+             fileUrl={d.url} mimeType={d.type||d.mimeType}
+             onApplyPowerUp={(text) => {setContext((previous:string)=>[previous,text].filter(Boolean).join("\n"));setIsAudited(false);}}
              isReadOnly={isReadOnly}
              insumoText={context || ""}
              insumoType="document_pending"
@@ -508,7 +566,7 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
            type="button"
            variant="confirm"
            onClick={handleSave}
-           disabled={!context.trim() || !isAudited || isReadOnly}
+           disabled={!context.trim() || (!canProcess && !isAudited) || isReadOnly}
            loading={isSaving}
          >
            Guardar Dictamen
@@ -519,6 +577,7 @@ function PendingEvidenceEditor({ d, projectId, album, selectedIds, project, isRe
 }
 
 type PhotoAlbumProps = {
+  beforeSweepWorkspace?: React.ReactNode;
   onDeletePhoto?: (id: string) => void;
   projectId?: string;
   onSaveAnalysisToCloud?: (
@@ -700,6 +759,7 @@ function SweepSummaryItemRow({ sweep, updateSweep }: { sweep: any; updateSweep: 
 }
 
 export function PhotoAlbum({
+  beforeSweepWorkspace,
   onDeletePhoto,
   projectId,
   onSaveAnalysisToCloud,
@@ -708,7 +768,7 @@ export function PhotoAlbum({
   const { user, refreshUser } = useAuth();
   const {
     project,
-    album: rawAlbum,
+    album: sharedAlbum,
     selectedIds,
     analysisResult,
     togglePhotoSelection,
@@ -720,7 +780,7 @@ export function PhotoAlbum({
     updatePhotoRelationship,
     removePhotoFromAlbum,
     removeAllPhotosFromAlbum,
-    documents,
+    documents: sharedDocuments,
     uploadDocument,
     removeDocument,
     saveCustomDocument,
@@ -732,14 +792,19 @@ export function PhotoAlbum({
     setDatosGobMxResult,
     softDeleteDoc,
     savePhotoContextualization,
+    applyPhotoReviewResult,
     updateProjectDetails,
     saveHumanHypothesis,
     loadProject,
     registerSweep,
+    reloadDenueAnalyticalWorkflow,
     updateSweep,
     setActiveSweepForModal,
     logAuditAction,
   } = useProject();
+
+  const rawAlbum = useMemo(() => perfiladorEvidence(sharedAlbum), [sharedAlbum]);
+  const documents = useMemo(() => perfiladorEvidence(sharedDocuments), [sharedDocuments]);
 
   // 1. Auditoría y validación de Street View (Gobernanza FIX-GEO-01)
   const streetViewValidation = useMemo(() => {
@@ -817,7 +882,7 @@ export function PhotoAlbum({
   }, [rawAlbum, streetViewValidation]);
 
   // Sobrescribir "album" local para que todo el componente herede las reglas gobernadas
-  const album: AlbumPhoto[] = useMemo(() => sortGeographicEvidence(normalizedAlbum, project?.canonicalGeography), [normalizedAlbum, project?.canonicalGeography]);
+  const album: AlbumPhoto[] = useMemo(() => sortGeographicEvidence(normalizedAlbum.filter(photo => !photo.replacedByInitialPhotoId), project?.canonicalGeography), [normalizedAlbum, project?.canonicalGeography]);
   const additionalPhotoEvidence = useMemo(
     () => album.filter(isAdditionalPhotoEvidence),
     [album]
@@ -830,9 +895,6 @@ export function PhotoAlbum({
   const [activeDelitos, setActiveDelitos] = useState<string[]>(DELITOS_CATEGORIES.map(d => d.id));
   const [incidents, setIncidents] = useState<any[]>([]);
   const [isCheckingIncidencia, setIsCheckingIncidencia] = useState(false);
-  const incidenceRegenerationInFlight = useRef(false);
-  const [isRegeneratingIncidence, setIsRegeneratingIncidence] = useState(false);
-  const [incidenceRegenerationResult, setIncidenceRegenerationResult] = useState<string | null>(null);
   const [delitoText, setDelitoText] = useState("");
 
   useEffect(() => {
@@ -1133,6 +1195,7 @@ export function PhotoAlbum({
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [denueDataConfirm, setDenueDataConfirm] = useState<ProductiveSourceConfirmation | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [reportExportError, setReportExportError] = useState<string | null>(null);
   const getDynamicModalStyle = (_estimatedW = 950, _estimatedH = 600) => ({
     position: "fixed" as const, top: "50%", left: "50%", transform: "translate(-50%, -50%)", margin: 0
   });
@@ -1155,6 +1218,10 @@ export function PhotoAlbum({
       alert("Error al agregar punto geográfico: " + errorMsg);
     }
   };
+  const [preparedInstitutionalReport,setPreparedInstitutionalReport]=useState<InstitutionalReportPackageManifest|null>(null);
+  const [reportGenerationBusy,setReportGenerationBusy]=useState(false);
+  const [requestedReportFormat,setRequestedReportFormat]=useState<'PDF'|'WORD'|null>(null);
+  useEffect(()=>setPreparedInstitutionalReport(null),[projectId]);
   const [reportGenerationMeta, setReportGenerationMeta] = useState<{ date: string; time: string; user: string } | null>(null);
   const [datasetReport, setDatasetReport] = useState<any | null>(null);
   const [isValidatingDataset, setIsValidatingDataset] = useState(false);
@@ -1180,13 +1247,13 @@ export function PhotoAlbum({
     fetchReport();
   }, [fetchReport]);
 
-  const [analysisContext, setAnalysisContext] = useState("");
-  const [analysisRadius, setAnalysisRadius] = useState(500);
+
+  const analysisRadius = perfiladorInterestRadius(project);
   const [qaIteration, setQaIteration] = useState(0);
   const [aiQuestionsList, setAiQuestionsList] = useState<string[]>([]);
   const [userAnswersMap, setUserAnswersMap] = useState<Record<number, string>>({});
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
-  const [analysisContextExtra, setAnalysisContextExtra] = useState("");
+
   const [isRefining, setIsRefining] = useState(false);
   const [profileRiskLevel, setProfileRiskLevel] = useState<
     "bajo" | "medio" | "alto" | null
@@ -1199,6 +1266,17 @@ export function PhotoAlbum({
   const [docContext, setDocContext] = useState("");
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [docUploadError, setDocUploadError] = useState<string | null>(null);
+  const pendingEvidenceState=usePendingProjectEvidenceState(user?.id?String(user.id):null,project?.id||projectId||null);
+  const attachmentDraft=useProjectAttachmentDraft({actorId:user?.id?String(user.id):null,projectId:project?.id||projectId||null,
+    files:docFiles,context:docContext,setFiles:setDocFiles,setContext:setDocContext,setError:setDocUploadError,onRestore:()=>setIsDocContextAudited(false)});
+  const sweepBusyRef=useRef(false);
+  const pendingEvidenceCount=pendingEvidenceState.count;
+  const workflow=usePerfiladorWorkflow();
+  const localContextPending=Boolean(workflow?.localPending.album);
+  const ingestionPending=pendingEvidenceCount===undefined||pendingEvidenceCount>0||docFiles.length>0||isUploadingDoc||localContextPending;
+  const setWorkflowLocalPending=workflow?.setLocalPending;
+  useEffect(()=>{if(!setWorkflowLocalPending)return;const pending=pendingEvidenceCount===undefined||pendingEvidenceCount>0||docFiles.length>0||isUploadingDoc;setWorkflowLocalPending(previous=>{const next={...previous};if(pending)next.capture='Hay archivos seleccionados o capturas pendientes de guardar.';else delete next.capture;return previous.capture===next.capture?previous:next;});},[pendingEvidenceCount,docFiles.length,isUploadingDoc,setWorkflowLocalPending]);
+
   const [isRefiningDoc, setIsRefiningDoc] = useState(false);
   const [docSuggestions, setDocSuggestions] = useState("");
   const [isAuditingDoc, setIsAuditingDoc] = useState(false);
@@ -1269,6 +1347,7 @@ export function PhotoAlbum({
       return supported && reviewed;
     }).length;
   }, [reportAnalysisCandidates]);
+  const pendingReportAnalysisCount=useMemo(()=>reportAnalysisCandidates.filter((item:any)=>!['APPROVED'].includes(item.humanValidationStatus||item.validationStatus)).length,[reportAnalysisCandidates]);
   const institutionalAnalysisEvidenceIds = useMemo(() => {
     return collectInstitutionalAnalysisEvidenceIds({ project, album, documents, analysisResult });
   }, [project, album, documents, analysisResult]);
@@ -1354,7 +1433,7 @@ export function PhotoAlbum({
         validatedBy: buildValidatorIdentity(),
       };
       const approvedAnalysisOutputs = compactReportAnalysisOutputs(reportAnalysisCandidates.map((item: any) =>
-        item.acquisitionMode === "AI_GENERATED" || item.epistemicClass === "AI_GENERATED"
+        (item.humanValidationStatus==='APPROVED'||item.validationStatus==='APPROVED')?item:item.acquisitionMode === "AI_GENERATED" || item.epistemicClass === "AI_GENERATED"
           ? approveAiAnalyticalOutput(item, validation)
           : approveReportAnalysisOutput(item, validation)
       ));
@@ -1463,19 +1542,24 @@ export function PhotoAlbum({
 
     if (!institutionalProducts.hasInstitutionalIdentity) {
       targetId = "report-readiness-institutional";
+    } else if (reasonDomains.has("GEOGRAPHY")) {
+      targetId = "perfilador-step-geography";
     } else if (reasonDomains.has("HYPOTHESIS")) {
       targetId = "report-readiness-hypothesis";
     } else if (reasonDomains.has("SWEEP_LIFECYCLE")) {
       targetId = "report-readiness-sweeps";
+    } else if(reasonDomains.has('FINDING')||reasonDomains.has('EVIDENCE')||reasonDomains.has('FORENSIC_INTEGRITY')){
+      targetId='perfilador-step-album';
     } else if (
       reasonDomains.has("ANALYSIS") ||
       reasonDomains.has("HUMAN_VALIDATION") ||
       reasonDomains.has("LINEAGE") ||
       reasonDomains.has("SOURCE_INTEGRITY")
     ) {
-      targetId = "report-readiness-institutional";
+      targetId = "perfilador-step-album";
     }
 
+    window.dispatchEvent(new CustomEvent('perfilador:reveal',{detail:{targetId}}));
     window.setTimeout(() => {
       document.getElementById(targetId)?.scrollIntoView({
         behavior: "smooth",
@@ -1508,52 +1592,24 @@ export function PhotoAlbum({
     reportReadyAssessment.unresolvedItems,
   ]);
 
-  const handleInstitutionalProductExport = useCallback(async (reportKind: InstitutionalReportKind) => {
+  const handleInstitutionalProductExport = useCallback(async (reportKind: InstitutionalReportKind,selectedFormat:'PDF'|'WORD'='PDF') => {
+    if(sweepBusyRef.current){setToast({type:"warning",message:"Espera a que terminen las consultas y los barridos antes de generar el informe."});return;}
+    if(ingestionPending){setToast({type:"warning",message:"Guarda los contextos y completa o retira las imágenes pendientes antes de generar el informe."});return;}
     if (institutionalGenerationInFlightRef.current) return;
     if (!institutionalProducts.readyForInstitutionalReport) {
       setShowReportPreflightModal(true);
       return;
     }
     institutionalGenerationInFlightRef.current = true;
+    setReportGenerationBusy(true);setRequestedReportFormat(selectedFormat);
+    setReportExportError(null);
     console.info(`[REPORT PRODUCT] ${reportKind}`);
     setIsSavingAnalysis(true);
     setError(null);
     try {
-      const institutionalPayload =
-        buildInstitutionalProductExportPayload(project, {
-          projectId,
-          user,
-          editableProfile,
-          aiProfile,
-          reportSummary,
-          reportReadyAssessment,
-          album,
-          documents,
-          mapSnapshots,
-          analysisResult,
-        });
-
-      const payloadWithCrimeIncidenceVisuals =
-        await enrichInstitutionalPayloadWithCrimeIncidenceVisuals(
-          institutionalPayload,
-          {
-            recoverIncompleteSnapshot: {
-              expedienteId: projectId || project?.id || "",
-              canonicalGeography: project?.canonicalGeography,
-              radiusMeters:
-                project?.canonicalGeography?.type === "POLYGON"
-                  ? null
-                  : analysisRadius,
-              requestedBy:
-                user?.id
-                  ? String(user.id)
-                  : user?.username || user?.email || "",
-            },
-          }
-        );
-
+      // The server reloads authorized evidence and builds every visual. Send only the case identity.
       const generatedPackage = await exportToWord(
-        payloadWithCrimeIncidenceVisuals,
+        { projectId: projectId || project?.id || "" },
         project?.nombre || "Expediente",
         institutionalProducts.numeroExpediente,
         user,
@@ -1562,13 +1618,18 @@ export function PhotoAlbum({
       if (!generatedPackage || !isCompleteInstitutionalReportPackage(generatedPackage)) {
         throw new Error("REPORT_PACKAGE_COMPLETE_PRODUCT_REQUIRED");
       }
+      setPreparedInstitutionalReport(generatedPackage);
+
+      
       if (generatedPackage?.packageId) {
         setInstitutionalReportPackages((current) => [
           generatedPackage,
           ...current.filter((item) => item.packageId !== generatedPackage.packageId),
         ].sort((a, b) => b.version - a.version));
       }
+      await downloadStoredInstitutionalReport(generatedPackage.projectId,generatedPackage.packageId,selectedFormat);
     } catch (err: any) {
+      if(err instanceof Error&&err.message.startsWith('Generación cancelada.'))return;
       const diagnostic = getReportPackageErrorDiagnostic(err);
       const diagnosticLabel = diagnostic.stage
         ? `[${diagnostic.stage}/${diagnostic.code}] ${diagnostic.message}`
@@ -1578,13 +1639,15 @@ export function PhotoAlbum({
         stage: diagnostic.stage,
         code: diagnostic.code,
       });
+      setReportExportError(diagnosticLabel || "No fue posible generar el producto institucional.");
       setError(diagnosticLabel || "No fue posible generar el producto institucional.");
       setToast({ type: "error", message: diagnosticLabel || "No fue posible generar el producto institucional." });
     } finally {
       institutionalGenerationInFlightRef.current = false;
+      setReportGenerationBusy(false);setRequestedReportFormat(null);
       setIsSavingAnalysis(false);
     }
-  }, [institutionalProducts, project, projectId, user, editableProfile, aiProfile, reportSummary, reportReadyAssessment, album, documents, mapSnapshots, analysisResult, analysisRadius]);
+  }, [institutionalProducts, project, projectId, user, editableProfile, aiProfile, reportSummary, reportReadyAssessment, album, documents, mapSnapshots, analysisResult, analysisRadius, ingestionPending]);
 
   const handleConsultarHistorialInstitucional = useCallback(async () => {
     const currentProjectId = project?.id || projectId;
@@ -1599,26 +1662,6 @@ export function PhotoAlbum({
       setIsLoadingInstitutionalReportHistory(false);
     }
   }, [project?.id, projectId]);
-
-  const handleDownloadInstitutionalPackage = useCallback(async (item: InstitutionalReportPackageManifest) => {
-    setIsLoadingInstitutionalReportHistory(true);
-    try {
-      if (!isCompleteInstitutionalReportPackage(item)) throw new Error("REPORT_PACKAGE_COMPLETE_PRODUCT_REQUIRED");
-      const pair = await institutionalReportPackageService.downloadPackage(item.projectId, item.packageId);
-      if (!isCompleteInstitutionalReportPackage(pair.manifest) || !pair.executivePdf || !pair.technicalAnnexPdf || !pair.manifest.artifacts.executivePdf || !pair.manifest.artifacts.technicalAnnexPdf) {
-        throw new Error("REPORT_PACKAGE_COMPLETE_PRODUCT_REQUIRED");
-      }
-      const { saveAs: saveFile } = await import("file-saver");
-      saveFile(pair.executiveReport, pair.manifest.artifacts.executiveReport.filename);
-      saveFile(pair.technicalAnnex, pair.manifest.artifacts.technicalAnnex.filename);
-      saveFile(pair.executivePdf, pair.manifest.artifacts.executivePdf.filename);
-      saveFile(pair.technicalAnnexPdf, pair.manifest.artifacts.technicalAnnexPdf.filename);
-    } catch (err: any) {
-      setError(err?.message || "No fue posible descargar el paquete institucional.");
-    } finally {
-      setIsLoadingInstitutionalReportHistory(false);
-    }
-  }, []);
 
   // 🔒 5. REACT RENDER ISOLATION LAYER
   useEffect(() => {
@@ -1646,7 +1689,7 @@ export function PhotoAlbum({
 
   const sweepsSummaryText = React.useMemo(() => {
     if (!project?.sweeps || project.sweeps.length === 0) {
-      return "No hay barridos de información registrados o integrados en la hipótesis de este expediente todavía.";
+      return "No hay barridos registrados en este expediente todavía.";
     }
     return dedupeSweeps(project.sweeps)
       .map((s: any) => `• [Barrido ${s.engine}] Tipo: ${s.type} | Relevancia: ${s.relevance}\n  Datos: ${s.extractedData || "Sin datos"}`)
@@ -1691,18 +1734,12 @@ export function PhotoAlbum({
   }, [project?.id, visibleNumeroExpediente]);
 
   useEffect(() => {
-    if (project && project.reportSummary && !reportSummary) {
-      setReportSummary(project.reportSummary);
-    }
-    if (project && project.hipotesis !== undefined) {
-      setAnalysisContext(project.hipotesis || "");
-    }
-  }, [project?.hipotesis, project?.reportSummary]);
+    setReportSummary(project?.reportSummary || "");
+  }, [project?.id, project?.reportSummary]);
+
+
 
   // Estado para Consulta Vehicular OSINT
-  const [plateQuery, setPlateQuery] = useState("");
-  const [isCheckingPlate, setIsCheckingPlate] = useState(false);
-  const [plateContext, setPlateContext] = useState("");
 
 
 
@@ -1713,10 +1750,6 @@ export function PhotoAlbum({
   const [osintSuiteTab, setOsintSuiteTab] = useState<"telegram" | "territorial">("territorial");
 
   // Estado para Consulta RNPDNO (Desaparecidos)
-  const [rnpdnoEstado, setRnpdnoEstado] = useState("Aguascalientes");
-  const [rnpdnoMunicipio, setRnpdnoMunicipio] = useState("Todos");
-  const [isCheckingRnpdno, setIsCheckingRnpdno] = useState(false);
-  const [rnpdnoContext, setRnpdnoContext] = useState("");
 
   // Estado para Consulta INEGI SCINCE
 
@@ -1727,31 +1760,37 @@ export function PhotoAlbum({
   const [isCheckingRss, setIsCheckingRss] = useState(false);
 
   // Estado para Búsqueda Multimodal Geo-Espacial
-  const [geoQueries, setGeoQueries] = useState<any[]>([]);
+  const [isCheckingStreetViewSweep, setIsCheckingStreetViewSweep] = useState(false);
   const [isCheckingGeo, setIsCheckingGeo] = useState(false);
 
+
   // FASE 3: Indicadores de Conexión en tiempo real (Telemetría)
-  const [statusScince, setStatusScince] = useState<"checking" | "online" | "offline">("checking");
-  const [statusDenue, setStatusDenue] = useState<"checking" | "online" | "offline">("checking");
+  const [statusDenue, setStatusDenue] = useState<"unverified" | "online" | "empty" | "offline">("unverified");
+  const [denueQueryError,setDenueQueryError]=useState<string|null>(null);
+  const [isIncorporatingDenue,setIsIncorporatingDenue]=useState(false);
+  const denueRequestSequence=useRef(0),denueProjectScope=useRef(project?.id);denueProjectScope.current=project?.id;
   const [toast, setToast] = useState<{ type: "success" | "warning" | "error" | "info"; message: string } | null>(null);
 
   // FASE 2: Estados de validación de auditoría (semáforo)
   const [isDocContextAudited, setIsDocContextAudited] = useState(false);
-  const [isAnalysisContextAudited, setIsAnalysisContextAudited] = useState(false);
+
   const [editingPhoto, setEditingPhoto] = useState<any>(null); // Estado para la ventana de edición
+  const [reviewImageAvailability,setReviewImageAvailability]=useState<Record<string,{source:string;available:boolean}>>({});
 
   const handlePersistAdditionalEvidence = useCallback(async () => {
+    if(!attachmentDraft.ready){setDocUploadError("Espera a que se recuperen los archivos pendientes.");return;}
     await persistAdditionalEvidenceFiles({
       files: docFiles,
       context: docContext,
       isReadOnly,
-      uploadDocument,
+      uploadDocument:(file,context)=>attachmentDraft.upload(file,context,uploadDocument),
       setIsUploading: setIsUploadingDoc,
       clearError: () => {
         setError(null);
         setDocUploadError(null);
       },
       onSuccess: () => {
+        if(!attachmentDraft.isCurrent())return;
         setDocFiles([]);
         setDocContext("");
         setDocSuggestions("");
@@ -1759,12 +1798,13 @@ export function PhotoAlbum({
         setIsDocContextAudited(false);
       },
       onError: (message, failedFiles) => {
+        if(!attachmentDraft.isCurrent())return;
         if (failedFiles) setDocFiles(failedFiles);
         setDocUploadError(message);
         setError(message);
       },
     });
-  }, [docFiles, docContext, isReadOnly, uploadDocument]);
+  }, [docFiles, docContext, isReadOnly, uploadDocument, attachmentDraft]);
 
   // Validación mínima de fotografías según geometría
 const minimumPhotos = {
@@ -1782,16 +1822,12 @@ const currentPhotos = geometricPhotoEvidence.length;
 const hasMinimumPhotos =
   currentPhotos >= requiredPhotos;
 
-  // Verificar conexión de las APIs al cargar el componente
+  // A local ping cannot establish provider connectivity. Reset for each dossier.
   useEffect(() => {
-    pingOsint().then(() => {
-      setStatusScince("online");
-      setStatusDenue("online");
-    }).catch(() => {
-      setStatusScince("offline");
-      setStatusDenue("offline");
-    });
-  }, []);
+    denueRequestSequence.current++;
+    setStatusDenue("unverified");
+    setDenueQueryError(null);setIsCheckingDenue(false);setIsIncorporatingDenue(false);setDenueDataConfirm(null);
+  }, [project?.id]);
 
   const toggleDictation = (fieldId: string, onUpdate: (text: string) => void) => {
     if (typeof window === "undefined") return;
@@ -1845,6 +1881,7 @@ const hasMinimumPhotos =
   const [isRetrievingAnalysisData, setIsRetrievingAnalysisData] = useState(false);
 
   const loadAnalysisData = async () => {
+    if(isReadOnly||!project)return;const requestProjectId=project.id;
     const selected = album.filter((p) => selectedIds.includes(p.id));
     const withCoords = selected.filter(
       (p) =>
@@ -1860,12 +1897,14 @@ const hasMinimumPhotos =
       const photosPayload = await Promise.all(
         selected.map(async (p) => {
           let imageBase64: string | null = null;
-          if (p.file) {
+          let sourceFile=p.file;
+          if(!sourceFile&&p.previewUrl){try{const downloaded=await fetch(p.previewUrl);if(downloaded.ok){const blob=await downloaded.blob();if(blob.type.startsWith("image/")&&blob.size<=15*1024*1024)sourceFile=new File([blob],"evidence.jpg",{type:blob.type});}}catch{/* Missing bytes are disclosed by the server. */}}
+          if (sourceFile) {
             try {
-              imageBase64 = await resizeImageToBase64(p.file, 640, 0.5);
+              imageBase64 = await resizeImageToBase64(sourceFile, 640, 0.5);
             } catch {
-              const sizeMb = p.file.size / (1024 * 1024);
-              if (sizeMb <= 2) imageBase64 = await readFileAsBase64(p.file);
+              const sizeMb = sourceFile.size / (1024 * 1024);
+              if (sizeMb <= 2) imageBase64 = await readFileAsBase64(sourceFile);
             }
           }
           return {
@@ -1886,6 +1925,7 @@ const hasMinimumPhotos =
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          projectId:project?.id||projectId,
           photos: photosPayload,
           analysisRadius,
           analysisPolygon,
@@ -1893,15 +1933,11 @@ const hasMinimumPhotos =
         }),
       });
 
-      if (res.ok) {
-        const text = await res.text();
-        if (text) {
-          const mapData = JSON.parse(text);
-          setAnalysisResult(mapData);
-        }
-      }
+      const mapData=await res.json().catch(()=>null);
+      if(!res.ok||!mapData)throw Error(mapData?.error||"No se pudo completar el barrido. Conserva la selección y reintenta.");
+      if(attachmentDraft.isCurrent()&&requestProjectId===project.id)setAnalysisResult(mapData);
     } catch (err) {
-      console.error("[PhotoAlbum] Error retrieving analysis data:", err);
+      if(attachmentDraft.isCurrent())setError(err instanceof Error?err.message:"No se pudo completar el barrido.");
     } finally {
       setIsRetrievingAnalysisData(false);
     }
@@ -2265,19 +2301,13 @@ const hasMinimumPhotos =
     }
   };
 
-  if (album.length === 0) {
-    return (
-      <div className="p-6 col-span-full w-full">
-        <CEIPOLEmptyState
-          icon="📸"
-          title="Álbum sin fotografías"
-          description="Agregue fotografías desde el bloque de captura."
-        />
-      </div>
-    );
-  }
-
-  return (
+    useEffect(()=>{
+      if(!(reportGenerationBusy||isGeneratingAI||isGeneratingSummary||isCheckingIncidencia||isCheckingTelegram||isCheckingDenue||isCheckingRss||isCheckingGeo||isCheckingStreetViewSweep||isRetrievingAnalysisData||isSavingAnalysis))return;
+      return beginProcess(reportGenerationBusy?'Preparando el informe institucional':isCheckingStreetViewSweep?'Ejecutando barrido vial':isGeneratingAI||isGeneratingSummary?'Procesando el análisis':'Procesando información del expediente');
+    },[reportGenerationBusy,isGeneratingAI,isGeneratingSummary,isCheckingIncidencia,isCheckingTelegram,isCheckingDenue,isCheckingRss,isCheckingGeo,isCheckingStreetViewSweep,isRetrievingAnalysisData,isSavingAnalysis]);
+    const activeReportProcesses=[isCheckingIncidencia&&'consulta de incidencia',isCheckingTelegram&&'consulta de Telegram',isCheckingDenue&&'consulta DENUE',isCheckingRss&&'consulta de noticias',isCheckingGeo&&'barrido del entorno',isCheckingStreetViewSweep&&'barrido vial Street View',isRetrievingAnalysisData&&'análisis de imágenes seleccionadas',isSavingAnalysis&&'generación o guardado del informe'].filter(Boolean);
+    sweepBusyRef.current=isCheckingIncidencia||isCheckingTelegram||isCheckingDenue||isCheckingRss||isCheckingGeo||isCheckingStreetViewSweep||isRetrievingAnalysisData;
+return (
     <>
       <section className="bg-slate-900/60 backdrop-blur-md border border-slate-700/50 shadow-2xl rounded-xl p-4 md:p-6 space-y-4 col-span-full w-full">
       {error && (
@@ -2292,7 +2322,7 @@ const hasMinimumPhotos =
           </button>
         </div>
       )}
-      <header className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+      <PerfiladorFlowSection step="album"><header className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <h3 className="text-lg font-semibold text-slate-100">Álbum fotográfico</h3>
         <div className="flex gap-2">
           <button
@@ -2429,7 +2459,8 @@ const hasMinimumPhotos =
         </div>
       </div>
 
-      <PhotoPpcReviewPanel />
+      <p className="mb-4 rounded border border-cyan-800 p-3 text-sm text-cyan-100">Describe lo que se observa y su relación con el expediente. Escribe el contexto una sola vez y pulsa «Guardar contexto y confirmar imagen».</p>
+      <PerfiladorFlowSection step="clock"><ReplacedPhotoHistory photos={normalizedAlbum.filter(photo=>!photo.deleted && photo.replacedByInitialPhotoId&&!photo.initialEvidenceOrigin&&!photo.territorialRef&&!photo.isIndependentPoi)}/></PerfiladorFlowSection>
       {(() => {
         let groups = [
           { title: "Evidencia territorial", photos: geometricPhotoEvidence },
@@ -2496,8 +2527,10 @@ const hasMinimumPhotos =
                         }
                         return url || "/no-image.png";
                       })()}
-                      alt=""
-                      className="w-full h-auto max-h-[75vh] object-contain"
+                      alt="Fotografía del expediente para contextualizar y validar"
+                      onLoad={()=>setReviewImageAvailability(previous=>({...previous,[`${project?.id}/${p.id}`]:{source:p.previewUrl||(p as any).url||'',available:!!(p.previewUrl||(p as any).url)}}))}
+                      onError={()=>setReviewImageAvailability(previous=>({...previous,[`${project?.id}/${p.id}`]:{source:p.previewUrl||(p as any).url||'',available:false}}))}
+                      className="w-full h-auto min-h-[280px] max-h-[75vh] object-contain"
                     />
                   </div>
                   {!isReadOnly && (
@@ -2527,13 +2560,15 @@ const hasMinimumPhotos =
                   
                   {/* Campo de comentarios (Obligatorio) - Visible en móvil y PC */}
                   <div className="relative w-full mt-2">
+                    <label htmlFor={`photo-context-${p.id}`} className="mb-2 block text-sm font-semibold">Contexto de la imagen</label>
                     <textarea
+                      id={`photo-context-${p.id}`}
                       spellCheck={true}
-                      placeholder="Contexto e Instrucciones Específicas para la IA (Ej. Buscar grafitis similares a 1km)..."
+                      placeholder="Describe qué se observa, dónde y por qué es relevante para el expediente."
                       value={p.comentario || ""}
                       disabled={isReadOnly}
                       onChange={(e) => updatePhotoMeta(p.id, { tipo: p.tipo, comentario: e.target.value })}
-                      className={`w-full bg-slate-800 text-slate-200 border rounded-md p-2 pr-14 text-xs outline-none focus:border-sky-500 disabled:opacity-50 resize-y min-h-[80px] ${!p.comentario?.trim() ? 'border-amber-500/70 bg-amber-900/10' : 'border-slate-700'}`}
+                      className={`w-full bg-slate-800 text-slate-200 border rounded-md p-2 pr-14 text-sm outline-none focus:border-sky-500 disabled:opacity-50 resize-y min-h-[120px] ${!p.comentario?.trim() ? 'border-amber-500/70 bg-amber-900/10' : 'border-slate-700'}`}
                     />
                     {!isReadOnly && (
                       <>
@@ -2556,12 +2591,14 @@ const hasMinimumPhotos =
                       </>
                     )}
                   </div>
+{project&&<PhotoContextReview key={`${project.id}:${p.id}`} projectId={project.id} item={p} integrated readOnly={isReadOnly||savingPhotoId===p.id}
+                    imageAvailable={reviewImageAvailability[`${project.id}/${p.id}`]?.source===(p.previewUrl||(p as any).url||'')?reviewImageAvailability[`${project.id}/${p.id}`]?.available:undefined}
+                    onConfirmed={record=>applyPhotoReviewResult(p.id,record)} onRegistered={()=>loadProject(project.id)} otherActions={onDraftSaved=><>
                   {!isReadOnly && (
                     <div className="mt-1.5 mb-1.5">
                       <PowerUpsModule
-                        onApplyPowerUp={(text) => {
-                          // PowerUps exist ONLY as structured metadata, not inline text
-                        }}
+                        file={p.file} fileUrl={p.previewUrl} mimeType="image/jpeg"
+                        onApplyPowerUp={(text) => {void updatePhotoMeta(p.id,{tipo:p.tipo,comentario:[p.comentario,text].filter(Boolean).join("\n")});}}
                         isReadOnly={isReadOnly}
                         insumoText={p.comentario || ""}
                         insumoType="photo"
@@ -2643,6 +2680,7 @@ const hasMinimumPhotos =
                   )}
 
                   {/* BOTÓN Y ESTADO DE GUARDAR CONTEXTUALIZACIÓN (REQUERIMIENTO 1) */}
+                  <details className="mt-3 rounded border border-slate-700 p-2 text-sm"><summary>Guardar borrador del contexto</summary>
                   <div className="mt-2.5 mb-2.5 bg-slate-900/50 p-2 rounded-lg border border-slate-800/40 flex flex-col gap-2">
                     {p.evidenceId ? (
                       <div className="flex flex-col gap-1">
@@ -2665,6 +2703,7 @@ const hasMinimumPhotos =
                               try {
                                 setSavingPhotoId(p.id);
                                 const evId = await savePhotoContextualization(p.id);
+                                onDraftSaved(p.comentario || '');
                                 alert(`¡Contextualización actualizada!\nFolio: ${evId}`);
                               } catch (err: any) {
                                 alert("Error: " + err.message);
@@ -2691,6 +2730,7 @@ const hasMinimumPhotos =
                               try {
                                 setSavingPhotoId(p.id);
                                 const evId = await savePhotoContextualization(p.id);
+                                onDraftSaved(p.comentario || '');
                                 alert(`¡Evidencia contextualizada y guardada con éxito!\nFolio único generado: ${evId}`);
                               } catch (err: any) {
                                 alert("Error: " + err.message);
@@ -2706,6 +2746,10 @@ const hasMinimumPhotos =
                       </div>
                     )}
                   </div>
+
+                  </details>
+                  
+
 
                   {visionData[p.id]?.extractedText && (
                     <span className="mt-0.5 inline-flex items-center gap-1 bg-blue-900/80 text-blue-200 text-[10px] px-2 py-0.5 rounded border border-blue-700">
@@ -2942,7 +2986,9 @@ const hasMinimumPhotos =
                       </div>
                     </div>
                   </div>
-                </div>
+                
+</>}/> }
+</div>
               </div>
           </div>
           </div>
@@ -2950,1391 +2996,10 @@ const hasMinimumPhotos =
             </div>
           </div>
         ));
-      })()}
+      })()}</PerfiladorFlowSection>
 
-      {/* Formulario de Hipótesis y Precisiones de Barridos en la página principal */}
-      <div id="report-readiness-hypothesis" className="pt-8 mt-6 border-t border-slate-800 w-full print:hidden">
-        <HumanHypothesisEditor />
-        {reportReadinessGuidanceActive && !reportReadyAssessment.hypothesisReady && (
-          <div className="max-w-4xl mx-auto mb-4 rounded-xl border border-red-500/60 bg-red-950/40 px-4 py-3 text-left shadow-lg">
-            <p className="text-[10px] font-black uppercase tracking-wider text-red-300">
-              INFORMACIÓN OBLIGATORIA PENDIENTE
-            </p>
-            <p className="mt-1 text-xs font-semibold text-red-100">
-              Falta formular o ratificar la hipótesis humana obligatoria del expediente.
-            </p>
-            <p className="mt-1 text-[11px] text-red-200/80">
-              Acción requerida: complete y registre la hipótesis humana antes de generar el informe institucional.
-            </p>
-          </div>
-        )}
-        {isHypothesisValidatedInWorkspace && (
-          <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 max-w-4xl mx-auto mb-6 text-center md:text-left shadow-xl backdrop-blur-sm font-sans">
-            <div className="space-y-1">
-              <span className="text-xs text-emerald-400 font-black tracking-wider uppercase flex items-center gap-1.5">
-                🛡️ Hipótesis Humana Formulada para Gobernanza
-              </span>
-              <p className="text-[11px] text-slate-400">
-                Las herramientas de análisis táctico y el dictamen oficial están habilitados. La hipótesis humana formulada se encuentra en modo de lectura protegida.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsHypothesisValidatedInWorkspace(false)}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2 px-4 rounded-lg text-xs transition-all flex items-center gap-1.5 border border-slate-700 whitespace-nowrap active:scale-[0.97]"
-            >
-              🔓 Editar Hipótesis y Precisiones
-            </button>
-          </div>
-        )}
-
-        <div className="space-y-6 max-w-4xl mx-auto w-full">
-          <header className="text-center space-y-2 mb-6">
-            <h3 className="text-lg font-black text-slate-100 uppercase tracking-wider">
-              🧠 Formulación de Hipótesis y Ajustes de Barridos
-            </h3>
-            <p className="text-xs text-slate-400">
-              Escriba la hipótesis central del expediente, revise el resumen de todos los barridos de inteligencia y agregue precisiones generales para validar con la IA.
-            </p>
-          </header>
-
-          {/* 1. TEXTAREA DE HIPÓTESIS */}
-          <div className="space-y-3 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-            <div className="flex items-center justify-between gap-2">
-              <label className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
-                📝 Hipótesis de la Persona Perfiladora (Contexto de cruce de ubicaciones)
-              </label>
-              {!isHypothesisValidatedInWorkspace && (
-                <div className="flex items-center gap-2">
-                  {!isReadOnly && projectId && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const { getDb } = await import("@/lib/firebase");
-                          const { doc, updateDoc } = await import("firebase/firestore");
-                          const firestore = getDb();
-                          await updateDoc(doc(firestore, "projects", projectId || ""), {
-                            hipotesis: analysisContext,
-                            sweepsComments: sweepsComments
-                          });
-                          window.alert("Hipótesis y precisiones guardadas exitosamente en el expediente.");
-                        } catch (err) {
-                          console.error("Error al guardar:", err);
-                          window.alert("Error al guardar.");
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold border border-emerald-600 text-emerald-300 bg-emerald-900/40 hover:bg-emerald-800 transition-colors"
-                    >
-                      <span>💾</span> Guardar Borrador
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => toggleDictation('analysisContext', (text) => {
-                      setAnalysisContext(prev => (prev ? `${prev.trim()} ${text}` : text));
-                      setIsAnalysisContextAudited(false);
-                    })}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold border transition-colors ${listeningField === 'analysisContext' ? "border-red-500 text-red-300 bg-red-900/60 animate-pulse" : "border-slate-600 text-slate-300 bg-slate-800 hover:bg-slate-700"}`}
-                  >
-                    <span>🎙️</span> {listeningField === 'analysisContext' ? "Grabando..." : "Dictar hipótesis"}
-                  </button>
-                </div>
-              )}
-            </div>
-            <textarea
-              spellCheck={true}
-              value={analysisContext}
-              disabled={isHypothesisValidatedInWorkspace}
-              onChange={(e) => {
-                setAnalysisContext(e.target.value);
-                setIsAnalysisContextAudited(false);
-              }}
-              rows={6}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 text-slate-100 px-4 py-3 text-sm resize-none focus:ring-2 focus:ring-sky-500 focus:outline-none disabled:opacity-75 disabled:bg-slate-955"
-              placeholder="Ejemplo: Posible corredor de riesgo entre polígono habitacional y zona de bares, con vulnerabilidad en rutas peatonales sin vigilancia..."
-            />
-            
-            <div className="mt-1.5">
-              <div className="flex justify-between items-center text-[10px] mb-1">
-                <span className="text-slate-400 font-bold">Aptitud de contenido (Longitud mínima):</span>
-                <span className={`font-bold ${analysisContext.length < 60 ? "text-red-400" : analysisContext.length < 180 ? "text-amber-400" : "text-emerald-400"}`}>
-                  {analysisContext.length === 0 ? "Sin contexto" : analysisContext.length < 60 ? "Básico" : analysisContext.length < 180 ? "Aceptable" : "Óptimo"}
-                </span>
-              </div>
-              <div className="w-full bg-slate-800 rounded-full h-1.5">
-                <div 
-                  className={`h-1.5 rounded-full transition-all duration-300 ${analysisContext.length < 60 ? "bg-red-500" : analysisContext.length < 180 ? "bg-amber-500" : "bg-emerald-500"}`}
-                  style={{ width: `${Math.min((analysisContext.length / 250) * 100, 100)}%` }}
-                ></div>
-              </div>
-            </div>
-
-            {/* PowerUps y Resultados de Puente */}
-            {!isReadOnly && !isHypothesisValidatedInWorkspace && (
-              <div className="mt-2.5">
-                <PowerUpsModule
-                  onApplyPowerUp={(text) => {
-                    setIsAnalysisContextAudited(false);
-                  }}
-                  isReadOnly={isReadOnly}
-                  insumoText={analysisContext || ""}
-                  insumoType="hypothesis"
-                  insumoId="main_hypothesis"
-                  insumoName="Hipótesis de Análisis"
-                  isContextualized={isAnalysisContextAudited}
-                  locationCoords={(() => {
-                    const geo = album.find(p => p.lat != null && p.lng != null);
-                    return geo ? { lat: geo.lat!, lng: geo.lng! } : undefined;
-                  })()}
-                  onApplyDetailedAnalysis={async (results) => {
-                    for (const res of results) {
-                      res.insumoId = "main_hypothesis";
-                      await saveCustomDocument(
-                        `Resultados Puente Contextual: ${res.powerUpTitle}`,
-                        "powerup_execution",
-                        JSON.stringify(res)
-                      );
-                    }
-                  }}
-                />
-              </div>
-            )}
-            {documents && documents
-              .filter((doc: any) => doc.type === "powerup_execution")
-              .map((doc: any) => {
-                try {
-                  const parsed = JSON.parse(doc.context);
-                  if (parsed.insumoId === "main_hypothesis") {
-                    return (
-                      <div key={doc.id} className="mt-2 text-left">
-                        <VentanaResultadosPuente
-                          data={parsed}
-                          onRemove={isReadOnly || isHypothesisValidatedInWorkspace ? undefined : () => removeDocument(doc.id)}
-                        />
-                      </div>
-                    );
-                  }
-                } catch (err) {
-                  console.error("Error parsing powerup_execution doc.context", err);
-                }
-                return null;
-              })
-            }
-
-            {/* Radio de búsqueda geoespacial */}
-            <div className="space-y-2 pt-3 border-t border-slate-800/60 mt-3">
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                📏 Radio de búsqueda geoespacial
-              </label>
-              <input
-                type="range"
-                min={100}
-                max={10000}
-                step={100}
-                disabled={isHypothesisValidatedInWorkspace}
-                value={analysisRadius}
-                onChange={(e) => setAnalysisRadius(Number(e.target.value))}
-                className="w-full accent-sky-500 disabled:opacity-50"
-              />
-              <p className="text-[10px] text-slate-400 font-bold">
-                Radio de búsqueda:{" "}
-                <span className="font-semibold text-slate-100">
-                  {analysisRadius >= 1000 ? `${(analysisRadius / 1000).toFixed(1)} km` : `${analysisRadius} metros`}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {/* 2. RESUMEN Y PRECISIONES DE BARRIDOS */}
-          <div className="space-y-3 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-            <label className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
-              📡 Resumen de todos los Barridos con sus hallazgos
-            </label>
-            
-            <div className="bg-slate-950 border border-slate-805 rounded-lg p-3 max-h-[160px] overflow-y-auto text-xs text-slate-300 font-mono whitespace-pre-wrap leading-relaxed shadow-inner">
-              {sweepsSummaryText}
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <label className="block text-[11px] text-slate-400 uppercase tracking-wider font-bold">
-                ✍️ Precisiones del Analista e Indicaciones para la IA
-              </label>
-              <textarea
-                value={sweepsComments}
-                disabled={isHypothesisValidatedInWorkspace}
-                onChange={(e) => setSweepsComments(e.target.value)}
-                rows={4}
-                placeholder="Escriba aquí los ajustes, exclusiones, precisiones sobre los hallazgos de los barridos, o instrucciones específicas que desea que la IA analice en conjunto..."
-                className="w-full text-xs bg-slate-955 border border-slate-850 rounded-lg p-3 text-slate-100 focus:outline-none focus:border-sky-500 resize-none min-h-[80px] disabled:opacity-75 disabled:bg-slate-955"
-              />
-            </div>
-          </div>
-
-          {/* 3. BOTÓN FUSIONADO DE VALIDACIÓN Y GENERACIÓN */}
-          {!isHypothesisValidatedInWorkspace && (
-            <div className="bg-slate-900/20 p-5 rounded-xl border border-slate-800 space-y-4">
-              <div className="flex flex-col gap-2">
-                {!isAnalysisContextAudited && aiQuestionsList.length === 0 && (
-                  <p className="text-xs text-amber-400 text-center">⚠️ La hipótesis y las precisiones de barridos deben contar con la Auditoría Soft IA aprobada para habilitar las herramientas de análisis.</p>
-                )}
-                {isAnalysisContextAudited && (
-                  <p className="text-xs text-emerald-400 text-center">✅ Auditoría Soft IA: Aprobada con éxito. Las herramientas de análisis y el informe oficial están habilitados.</p>
-                )}
-              </div>
-
-              <div className="flex justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsRefining(true);
-                    setAnalysisAuditScore(null);
-                    try {
-                      let selected = album.filter((p) => selectedIds.includes(p.id));
-                      if (selected.length === 0) {
-                        if (album.length > 0) {
-                          selectAllPhotos();
-                          selected = album;
-                        } else {
-                          window.alert("Debe agregar al menos una fotografía al expediente para poder formular una hipótesis.");
-                          return;
-                        }
-                      }
-                      const minimalPhotos = selected.map((p) => ({
-                        id: p.id,
-                        evidenceId: p.evidenceId || p.id,
-                        lat: p.lat,
-                        lng: p.lng,
-                        tipo: p.tipo || "",
-                        comentario: p.comentario || ""
-                      }));
-                      
-                      let focusContext = focusAreas.length > 0 ? `\nObjetivos prioritarios marcados: ${focusAreas.join(", ")}.` : "";
-                      if (analysisContextExtra) focusContext += ` Otros: ${analysisContextExtra}`;
-                      
-                      let answersString = Object.entries(userAnswersMap)
-                        .filter(([_, ans]) => ans.trim())
-                        .map(([idx, ans]) => `Pregunta: ${aiQuestionsList[Number(idx)]}\nRespuesta: ${ans}`)
-                        .join("\n\n");
-
-                      const fullContext = analysisContext + `\n\n[Precisiones de Barridos e Indicaciones del Analista]\n${sweepsComments}` + focusContext + (answersString ? `\n\nRespuestas a preguntas previas:\n${answersString}` : "") + `\n\n(INSTRUCCIÓN DEL SISTEMA: Evalúa la hipótesis. Score >= 80 si es sólida; si es vaga, score < 80. OBLIGATORIO: Sugiere usar ST_DWithin o Búsqueda Semántica.)`;
-
-                      const res = await fetch("/api/refine-context", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          context: fullContext,
-                          originalHumanText: analysisContext,
-                          photos: minimalPhotos,
-                          mode: "hypothesis-qa",
-                          projectId,
-                          geographyId: project?.geographyId || project?.canonicalGeography?.geographyId || null,
-                          geometryType: project?.geometryType || "individual",
-                          projectDescription: project?.descripcion || "",
-                          analysisRadius,
-                        }),
-                      });
-                      const textRes = await res.text();
-                      let data = JSON.parse(textRes);
-                      if (res.ok) {
-                        let scoreVal = data.score ?? 0;
-                        let questionsVal: string[] = Array.isArray(data.questions) ? data.questions : [];
-                        const aiHypothesisSuggestion = createAiAnalyticalOutput({
-                          outputType: "HYPOTHESIS_SUGGESTION",
-                          provider: "/api/refine-context",
-                          model: data.model || null,
-                          confidence: data.score,
-                          confidenceSource: typeof data.score === "number" ? "PROVIDER" : "UNKNOWN",
-                          sourceReferences: ["hypothesis-qa", "analysisContext", "sweepsComments"],
-                          evidenceIds: selected.map((p: any) => p.evidenceId || p.id).filter(Boolean),
-                          geographyId: project?.geographyId || project?.canonicalGeography?.geographyId || null,
-                          limitations: ["AI hypothesis QA is a suggestion and does not overwrite the human hypothesis automatically."],
-                        });
-                        
-                        setAnalysisAuditScore(scoreVal);
-                        if (scoreVal >= 80) {
-                          const updatedContext = answersString.trim()
-                            ? analysisContext + "\n\nContexto adicional:\n" + answersString
-                            : analysisContext;
-
-                          setAiQuestionsList([]);
-                          setUserAnswersMap({});
-                          
-                          // Registrar sugerencia IA sin promoverla a hipótesis humana ni conclusión validada.
-                          const { getDb } = await import("@/lib/firebase");
-                          const { doc, updateDoc } = await import("firebase/firestore");
-                          const firestore = getDb();
-                          await updateDoc(doc(firestore, "projects", projectId || ""), {
-                            lastAiHypothesisSuggestion: aiHypothesisSuggestion,
-                            aiHypothesisSuggestionText: updatedContext,
-                            sweepsComments: sweepsComments,
-                          });
-
-                          setIsAnalysisContextAudited(false);
-                          setIsHypothesisValidatedInWorkspace(false);
-
-                          window.alert("La IA generó una sugerencia de hipótesis lista para revisión humana; no se certificó ni se generó dictamen automáticamente.");
-                        } else {
-                          setAiQuestionsList(questionsVal.length > 0 ? questionsVal.slice(0,5) : [
-                            "¿Cómo describiría el estado de la iluminación o deterioro en el lugar específico?",
-                            "¿Hacia dónde se dirigen las posibles rutas de escape físicas desde este nodo?",
-                            "¿Qué tipo de personas transitaban o frecuentan esta zona cuando observó?"
-                          ]);
-                          setIsAnalysisContextAudited(false);
-                          setQaIteration((prev) => prev + 1);
-                        }
-                      }
-                    } catch (err: any) {
-                      console.error(err);
-                      window.alert("Error de validación: " + err.message);
-                    } finally {
-                      setIsRefining(false);
-                    }
-                  }}
-                  disabled={isRefining || !analysisContext.trim()}
-                  className="bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-black px-6 py-3 rounded-lg text-xs uppercase tracking-wider transition active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none shadow-lg flex items-center gap-2"
-                >
-                  {isRefining ? (
-                    <>
-                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                      Certificando consistencia...
-                    </>
-                  ) : (
-                    <>🧠 Validar Hipótesis e Iniciar Auditoría Soft IA</>
-                  )}
-                </button>
-              </div>
-
-              {!isAnalysisContextAudited && aiQuestionsList.length > 0 && (
-                <div className="mt-4 rounded-md border border-yellow-750 bg-yellow-950/20 px-4 py-4 text-xs text-yellow-200 space-y-4 max-w-2xl mx-auto shadow-xl">
-                  <p className="font-bold text-yellow-400">💡 Preguntas de afinación de la IA (Estado de Auditoría Soft IA: Requiere precisiones):</p>
-                  {aiQuestionsList.map((q, idx) => (
-                    <div key={idx} className="space-y-2">
-                      <p className="font-semibold text-yellow-100">{idx + 1}. {q}</p>
-                      <textarea
-                        value={userAnswersMap[idx] || ""}
-                        onChange={(e) => setUserAnswersMap(prev => ({ ...prev, [idx]: e.target.value }))}
-                        className="w-full bg-yellow-950/40 border border-yellow-750/40 rounded-md p-2.5 text-xs text-yellow-100 focus:outline-none"
-                        placeholder="Escriba su respuesta aquí..."
-                        rows={2}
-                      />
-                    </div>
-                  ))}
-                  
-                  <div className="flex justify-end gap-3 pt-2 border-t border-yellow-750/30">
-                    <CEIPOLButton
-                      variant="warning"
-                      loading={isRefining}
-                      onClick={async () => {
-                        setIsRefining(true);
-                        try {
-                          let answersString = Object.entries(userAnswersMap)
-                            .filter(([_, ans]) => ans.trim())
-                            .map(([idx, ans]) => `Pregunta: ${aiQuestionsList[Number(idx)]}\nRespuesta: ${ans}`)
-                            .join("\n\n");
-                          
-                          const updatedContext = answersString.trim()
-                            ? analysisContext + "\n\nContexto adicional:\n" + answersString
-                            : analysisContext;
-                          
-                          setAnalysisContext(updatedContext);
-
-                          const savedHypothesis = await saveHumanHypothesis(updatedContext);
-                          await updateProjectDetails({ sweepsComments: sweepsComments } as any);
-
-                          setIsAnalysisContextAudited(true);
-                          setIsHypothesisValidatedInWorkspace(true);
-                          void loadAnalysisData();
-
-                          window.alert("¡Aceptación manual confirmada! La hipótesis humana quedó registrada. Utilice GENERAR INFORME para iniciar la emisión institucional.");
-                        } catch (err: any) {
-                          console.error(err);
-                          alert("Error al procesar la aceptación: " + err.message);
-                        } finally {
-                          setIsRefining(false);
-                        }
-                      }}
-                    >
-                      ⚠️ Confirmar y Certificar Hipótesis con Precisiones Adicionales
-                    </CEIPOLButton>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 4. AUDITORÍA SOFT IA */}
-      <CEIPOLCard
-        variant="glass"
-        className="max-w-4xl mx-auto w-full mt-6 space-y-4 font-sans"
-      >
-        <header className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-lg">🛡️</span>
-            <h4 className="text-xs font-black text-slate-100 uppercase tracking-wider">
-              Auditoría Soft IA
-            </h4>
-          </div>
-          <span className={`px-2.5 py-1 text-[9px] font-bold rounded-full tracking-wider uppercase ${isHypothesisValidatedInWorkspace ? "bg-emerald-950 text-emerald-400 border border-emerald-800" : "bg-amber-950 text-amber-400 border border-amber-800"}`}>
-            {isHypothesisValidatedInWorkspace ? "HIPÓTESIS FORMULADA" : "ANÁLISIS EN CURSO"}
-          </span>
-        </header>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <CEIPOLCard
-            variant="default"
-            className="p-4 flex flex-col gap-1.5"
-          >
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Coherencia Visual</span>
-            <div className="flex items-center gap-2 mt-1">
-              <span className={album.length > 0 ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
-                {album.length > 0 ? "✓ Revisada" : "⚠ Pendiente"}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-500 leading-normal">Evaluación automatizada de correlación de evidencia in situ.</p>
-          </CEIPOLCard>
-
-          <CEIPOLCard
-            variant="default"
-            className="p-4 flex flex-col gap-1.5"
-          >
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Correspondencia Territorial</span>
-            <div className="flex items-center gap-2 mt-1">
-              <span className={project?.latitude || album.some(p => p.lat != null) ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
-                {project?.latitude || album.some(p => p.lat != null) ? "✓ Compatible" : "⚠ Sin georreferencia"}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-500 leading-normal">Cruce geoespacial de polígonos, corredores e hitos urbanos.</p>
-          </CEIPOLCard>
-
-          <CEIPOLCard
-            variant="default"
-            className="p-4 flex flex-col gap-1.5"
-          >
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Consistencia Descriptiva</span>
-            <div className="flex items-center gap-2 mt-1">
-              <span className={isHypothesisValidatedInWorkspace ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
-                {isHypothesisValidatedInWorkspace ? "✓ Formulada" : "⚠ Borrador / Sin Formular"}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-500 leading-normal">Análisis gramatical y correlación predictiva de la hipótesis.</p>
-          </CEIPOLCard>
-        </div>
-      </CEIPOLCard>
-
-      <div className="flex flex-col gap-6 pt-6 mt-6 border-t border-slate-800 w-full print:hidden">
-
-      {/* PASO 2: MAPA INTERACTIVO */}
-      <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-          <div className="space-y-1">
-            <h4 className="text-base font-semibold text-slate-200 flex items-center gap-2">
-              <span>📍</span> Mapa Interactivo de Evidencias (Paso 2)
-            </h4>
-            <p className="text-xs text-slate-400">
-              Visualización en tiempo real del polígono de interés y la geolocalización de las evidencias de campo.
-            </p>
-          </div>
-        </header>
-        <div className="w-full overflow-hidden rounded-lg border border-slate-700 bg-slate-950/20">
-          {album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))).length === 0 ? (
-            <CEIPOLEmptyState
-              icon="📍"
-              title="Sin ubicación disponible"
-              description="Seleccione fotografías con coordenadas GPS o agregue vértices al mapa."
-            />
-          ) : (
-            album.length > 0 && project && (
-              <ProjectMap
-                project={project}
-                album={album}
-                geometryType={project.geometryType || "individual"}
-                canonicalGeography={project.canonicalGeography}
-                coordinates={album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && geographicEvidenceRole(p) !== "NONE" && !p.isIndependentPoi && p.tipo !== "POI").map((photo) => ({
-                  lat: Number(photo.lat),
-                  lng: Number(photo.lng),
-                }))}
-                onPoiSelect={handleStartStreetViewFlow}
-                onAddPoint={handleAddMapPoint}
-                onMoveMarker={updatePhotoCoordinates}
-                onCandidateCapture={handleCandidateCapture}
-                onUpdateCoordinates={(newCoords) => {
-                  newCoords.forEach((coord, idx) => {
-                    const photo = album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && geographicEvidenceRole(p) !== "NONE" && !p.isIndependentPoi && p.tipo !== "POI")[idx];
-                    if (photo && (photo.lat !== coord.lat || photo.lng !== coord.lng)) {
-                      void updatePhotoCoordinates(photo.id, coord.lat, coord.lng);
-                    }
-                  });
-                }}
-              />
-            )
-          )}
-        </div>
-
-        {/* CINTILLA TEMPORAL DE MAPA (MAP EVIDENCE CAPTURE LAYER) */}
-        {mapTemporaryCintilla.length > 0 && (
-          <div className="mt-4 bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🎞️</span>
-                <h4 className="text-xs font-black text-slate-200 uppercase tracking-wider">
-                  Cintilla Temporal de Evidencias de Mapa ({mapTemporaryCintilla.length})
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm("¿Desea limpiar todas las capturas de mapa temporales?")) {
-                    setMapTemporaryCintilla([]);
-                  }
-                }}
-                className="text-[10px] text-red-400 hover:text-red-300 font-bold uppercase tracking-wider"
-              >
-                Limpiar todo
-              </button>
-            </div>
-
-            <div className="flex gap-4 overflow-x-auto pb-3 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
-              {mapTemporaryCintilla.map((item, idx) => (
-                <div 
-                  key={item.id} 
-                  className="flex-shrink-0 w-72 bg-slate-900 border border-slate-800 rounded-lg p-3 space-y-3 relative group animate-fade-in"
-                >
-                  <div className="w-full h-36 relative rounded overflow-hidden bg-black border border-slate-800">
-                    <img 
-                      src={item.url} 
-                      alt={`Captura de Mapa ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMapTemporaryCintilla(prev => prev.filter(c => c.id !== item.id));
-                      }}
-                      className="absolute top-1.5 right-1.5 p-1 bg-red-600/90 text-white hover:bg-red-500 rounded-full shadow-lg border border-red-500/20"
-                      title="Eliminar de la cintilla"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                      </svg>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2 text-[10px]">
-                    <div className="grid grid-cols-2 gap-1 text-[9px] text-slate-400 border-b border-slate-800 pb-1.5">
-                      <div><span className="text-slate-500 font-bold">Origen:</span> MAP_CAPTURE</div>
-                      <div><span className="text-slate-500 font-bold">Tipo:</span> STATIC_MAP_CONTEXT</div>
-                      <div><span className="text-slate-500 font-bold">Geometría:</span> {item.geometryType}</div>
-                      <div><span className="text-slate-500 font-bold">Contexto:</span> {item.captureContext}</div>
-                      <div className="col-span-2"><span className="text-slate-500 font-bold">Coords:</span> {item.lat.toFixed(5)}, {item.lng.toFixed(5)}</div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                        Categoría Táctica *
-                      </label>
-                      <select
-                        value={item.streetViewCategory}
-                        onChange={(e) => {
-                          const val = e.target.value as any;
-                          setMapTemporaryCintilla(prev => prev.map(c => c.id === item.id ? { ...c, streetViewCategory: val } : c));
-                        }}
-                        className="w-full bg-slate-950/60 border border-slate-800 rounded-lg p-1.5 text-[10px] text-slate-200 focus:outline-none focus:border-sky-500/50"
-                      >
-                        <option value="hideout">Lugar de acecho o escondite</option>
-                        <option value="graffiti">Grafiti de pandilla</option>
-                        <option value="denue_interest">Punto de interés DENUE</option>
-                        <option value="other">Otros / Sin clasificar</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                        Comentario / Observación *
-                      </label>
-                      <textarea
-                        value={item.comentario}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setMapTemporaryCintilla(prev => prev.map(c => c.id === item.id ? { ...c, comentario: val } : c));
-                        }}
-                        placeholder="Describa el contexto o la actualización de trazado observada..."
-                        rows={2}
-                        className="w-full bg-slate-950/60 border border-slate-800 rounded-lg p-1.5 text-[10px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 resize-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-end pt-2 border-t border-slate-800/60">
-              <CEIPOLButton
-                variant="primary"
-                size="sm"
-                disabled={isCapturingMap || mapTemporaryCintilla.some(c => !c.comentario.trim())}
-                onClick={() => setMapConfirmModal({ isOpen: true })}
-              >
-                {isCapturingMap ? "Incorporando..." : "📥 Incorporar Capturas de Mapa al Expediente (ADR-011)"}
-              </CEIPOLButton>
-            </div>
-            {mapTemporaryCintilla.some(c => !c.comentario.trim()) && (
-              <p className="text-[9px] text-amber-400 text-right leading-none mt-1">
-                ⚠️ Complete el comentario / observación de todas las capturas de mapa para poder incorporarlas.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-
-
-
-
-      {/* MÓDULO DE DEMOGRAFÍA TERRITORIAL OFICIAL INEGI (Paso 5) */}
-      <ScinceHumanContextPanel
-        key={project?.id || "scince-no-project"}
-        projectId={project?.id || ""}
-        canonicalGeography={project?.canonicalGeography}
-        analysis={analysisResult as any}
-        isReadOnly={isReadOnly}
-        updateProjectDetails={updateProjectDetails as any}
-        setAnalysisResult={setAnalysisResult as any}
-      />
-
-      {/* MÓDULO DE GIROS COMERCIALES Y NEGOCIOS (INEGI DENUE) (Paso 6) */}
-      <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-        <CEIPOLSectionHeader
-          icon="🏬"
-          title="Giros Comerciales (INEGI DENUE) (Paso 6)"
-          subtitle="Realice un barrido para identificar negocios, bares, chatarreras y unidades económicas formales a 500 metros de la evidencia."
-          className="mb-2"
-          actions={
-            <>
-              {statusDenue === "checking" && <CEIPOLBadge status="processing">Verificando...</CEIPOLBadge>}
-              {statusDenue === "online" && <CEIPOLBadge status="validated">ONLINE</CEIPOLBadge>}
-              {statusDenue === "offline" && <CEIPOLBadge status="error">OFFLINE (404)</CEIPOLBadge>}
-            </>
-          }
-        />
-        {isCheckingDenue ? (
-          <CEIPOLLoader message="Consultando información comercial INEGI DENUE" />
-        ) : (
-          <div className="flex flex-col md:flex-row gap-3 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700 items-start md:items-center">
-            <p className="text-xs text-slate-300 flex-1">
-              {selectedIds.length > 0
-                ? `El barrido buscará negocios a 500 metros del centroide de las ${selectedIds.length} fotos seleccionadas.`
-                : "⚠️ Seleccione al menos una fotografía en el álbum para establecer el punto GPS de búsqueda."}
-            </p>
-            <CEIPOLButton
-              variant="primary"
-              loading={isCheckingDenue}
-              disabled={selectedIds.length === 0 || isReadOnly}
-              onClick={async (e: React.MouseEvent<HTMLButtonElement>) => {
-                setClickCoords({ x: e.clientX, y: e.clientY });
-                setIsCheckingDenue(true);
-                setError(null);
-                try {
-                  const selectedPhotos = album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && selectedIds.includes(p.id));
-                  if (selectedPhotos.length === 0) {
-                    setError("Las fotos seleccionadas no tienen coordenadas GPS válidas.");
-                    setIsCheckingDenue(false);
-                    return;
-                  }
-                  const centerLat = selectedPhotos.reduce((acc, p) => acc + Number(p.lat), 0) / selectedPhotos.length;
-                  const centerLng = selectedPhotos.reduce((acc, p) => acc + Number(p.lng), 0) / selectedPhotos.length;
-
-                  const data = await getDenueData(centerLat, centerLng, 500);
-                  const denueStatus = data.denueStatus || (data.exito ? "SUCCESS" : "PROVIDER_ERROR");
-                  if (denueStatus === "SUCCESS") {
-                    const newContext = `[INTELIGENCIA COMERCIAL - INEGI DENUE] A 500 metros del epicentro se detectaron ${data.total} negocios formales. Destacan: ${data.resumen}. Observaciones tácticas: Este mapeo permite cruzar giros antagónicos (ej. bares cerca de escuelas) y detectar vulnerabilidades o atractores de riesgo en la zona.`;
-                    const sourceItem = adaptDenueScinceSource({
-                      expedienteId: project?.id,
-                      integrity: data.epistemicIntegrity,
-                    });
-                    if (!canAdmitSourceToInstitutionalContext(sourceItem)) {
-                      setError("DENUE no cuenta con elegibilidad institucional para incorporarse al expediente.");
-                      return;
-                    }
-                    setDenueDataConfirm({ content: newContext, integrity: data.epistemicIntegrity, sourceItem, payload: data });
-                  } else if (denueStatus === "EMPTY") {
-                    setError("SIN ESTABLECIMIENTOS DENUE EN LA GEOMETRÍA CONSULTADA");
-                  } else if (denueStatus === "NOT_CONFIGURED") {
-                    setError("DENUE no está configurado en este entorno.");
-                  } else if (denueStatus === "AUTH_ERROR") {
-                    setError("Credencial DENUE inválida o no autorizada.");
-                  } else {
-                    setError(data.error || "Error al consultar INEGI DENUE.");
-                  }
-                } catch (err: any) { setError(err.message || "Error de red al conectar con DENUE."); } 
-                finally { setIsCheckingDenue(false); }
-              }}
-            >
-              🏪 Consultar DENUE y Añadir a Hipótesis
-            </CEIPOLButton>
-          </div>
-        )}
-      </div>
-
-
-
-      {/* PASO 8: INCIDENCIA DELICTIVA */}
-      <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-        <header className="space-y-1">
-          <h4 className="text-base font-semibold text-slate-200">🚔 Incidencia Delictiva (Paso 8)</h4>
-          <p className="text-xs text-slate-400">
-            Filtre los delitos y visualice gráficas de severidad basadas en la base local georreferenciada.
-          </p>
-        </header>
-        <CEIPOLButton
-          variant="primary"
-          loading={isRegeneratingIncidence}
-          disabled={!project?.id || isReadOnly || isRegeneratingIncidence || isCheckingIncidencia}
-          onClick={async () => {
-            if (!project?.id || isReadOnly || incidenceRegenerationInFlight.current || isCheckingIncidencia) return;
-            incidenceRegenerationInFlight.current = true;
-            try {
-              if (!confirm("Se reemplazará el resumen institucional de incidencia vigente. ¿Desea continuar?")) return;
-              if (!confirm("Se realizará una nueva consulta con la geografía actual. El resumen histórico no será reconstruido. ¿Confirma esta nueva generación?")) return;
-              if (!confirm("Los incidentes, barridos y evidencias permanecerán intactos. ¿Autoriza reemplazar únicamente el resumen institucional de incidencia?")) return;
-              setIsRegeneratingIncidence(true);
-              setIncidenceRegenerationResult(null);
-              const result = await regenerateIsolatedCrimeIncidenceSnapshot(project.id);
-              setIncidenceRegenerationResult(result.code);
-            } finally {
-              incidenceRegenerationInFlight.current = false;
-              setIsRegeneratingIncidence(false);
-            }
-          }}
-        >
-          Regenerar snapshot institucional de Incidencia
-        </CEIPOLButton>
-        {incidenceRegenerationResult && <p role="status" className="text-xs text-slate-300">{incidenceRegenerationResult}</p>}
-        {/* INCIDENCIA DELICTIVA DATA CHECK REMOVED */}
-        
-        <div className="space-y-4 w-full">
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-300">Filtro de Delitos a Analizar:</label>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 p-3 bg-slate-800/20 rounded-lg border border-slate-700/50">
-              {DELITOS_CATEGORIES.map((cat) => {
-                const isChecked = activeDelitos.includes(cat.id);
-                return (
-                  <label key={cat.id} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => {
-                        const newDelitos = activeDelitos.includes(cat.id)
-                          ? activeDelitos.filter(d => d !== cat.id)
-                          : [...activeDelitos, cat.id];
-                        setActiveDelitos(newDelitos);
-                        if (!isReadOnly && project) {
-                          void updateProjectDetails({ delitosSeleccionados: newDelitos });
-                        }
-                      }}
-                      className="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 w-3.5 h-3.5"
-                    />
-                    <span>{cat.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-300">Contextualización Soft (Incidencia Delictiva)</label>
-              {!isReadOnly && project && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await updateProjectDetails({ contextoIncidencia: delitoText });
-                      alert("Contextualización de incidencia delictiva guardada.");
-                    } catch (err) {
-                      alert("Error al guardar la contextualización.");
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded bg-emerald-900/40 border border-emerald-700 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold hover:bg-emerald-800/40"
-                >
-                  <span>💾</span> Guardar
-                </button>
-              )}
-            </div>
-            <textarea
-              spellCheck={true}
-              value={delitoText}
-              onChange={(e) => setDelitoText(e.target.value)}
-              onBlur={() => {
-                if (!isReadOnly && project) {
-                  void updateProjectDetails({ contextoIncidencia: delitoText });
-                }
-              }}
-              placeholder="Escriba comentarios, interpretaciones o notas sobre la incidencia delictiva de este sector..."
-              className="w-full bg-slate-900 text-slate-200 border border-slate-600 rounded-md p-3 text-xs outline-none focus:border-sky-500 min-h-[80px]"
-            />
-          </div>
-
-        {isCheckingIncidencia ? (
-          <CEIPOLLoader message="Consultando información delictiva territorial" />
-        ) : (
-          <div className="flex flex-col md:flex-row gap-3 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700 items-start md:items-center">
-            <p className="text-xs text-slate-300 flex-1">
-              {project?.canonicalGeography?.validationStatus === "VALID"
-                ? `El barrido usará la geometría canónica ${project.canonicalGeography.type} del expediente.`
-                : "⚠️ Confirme una geografía canónica válida del expediente antes de ejecutar incidencia."}
-            </p>
-            <CEIPOLButton
-              variant="primary"
-              loading={isCheckingIncidencia}
-              disabled={isReadOnly || isRegeneratingIncidence || project?.canonicalGeography?.validationStatus !== "VALID"}
-              onClick={async () => {
-                if (incidenceRegenerationInFlight.current) return;
-                let canonicalSpatialQuery;
-                try {
-                  canonicalSpatialQuery = buildExpedientIncidenceCanonicalSpatialQuery({
-                    expedienteId: projectId,
-                    canonicalGeography: project?.canonicalGeography,
-                    radiusMeters: 1000,
-                    corridorWidthMeters: 30,
-                  });
-                } catch {
-                  setIncidenceError("No fue posible preparar la geografía para consultar la incidencia delictiva.");
-                  return;
-                }
-
-                if (incidents.length > 0) {
-                  const reAudit = confirm("Los incidentes ya se encuentran cargados en este expediente. ¿Desea ejecutar el barrido delictivo nuevamente para re-auditar la zona?");
-                  if (!reAudit) return;
-                }
-
-                setIsCheckingIncidencia(true);
-                setIncidenceError(null);
-                try {
-                  const res = await fetch("/api/incidencia", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      canonicalSpatialQuery,
-                      allowLegacyFallback: true,
-                      incidentTypes: [],
-                      selectedCrimeCategoryFilters: activeDelitos,
-                    })
-                  });
-                  const data = await res.json();
-                  if (!res.ok || data.resultStatus === "ERROR" || data.resultStatus === "SOURCE_UNAVAILABLE" || data.resultStatus === "UNSUPPORTED_GEOMETRY" || data.resultStatus === "FALLBACK_BLOCKED" || !data.success) {
-                    const incidenceMessage = data.error || data.resultStatus || "Servicio de incidencia delictiva no disponible temporalmente.";
-                    setIncidenceError(
-                      /DATABASE_CONFIGURATION_ERROR|DATABASE_URL/i.test(incidenceMessage)
-                        ? "Servicio de incidencia delictiva no disponible temporalmente."
-                        : incidenceMessage
-                    );
-                    return;
-                  }
-                  const incidenceBinding = await composeCrimeIncidenceProductionWorkspace({
-                    expedienteId: projectId || project?.id || "",
-                    canonicalGeography: project?.canonicalGeography,
-                    radiusMeters: project?.canonicalGeography?.type === "POLYGON" ? null : 1000,
-                    requestedBy: user?.id ? String(user.id) : user?.username || "",
-                    result: data,
-                  });
-                  if (incidenceBinding.viewModel) {
-                    const contract = prepareCrimeIncidenceContractForProject(incidenceBinding.viewModel.exportReference);
-                    if (contract) await updateProjectDetails({ crimeIncidenceExportContract: contract } as any);
-                  }
-                  if (data.resultStatus === "SUCCESS_EMPTY") {
-                    setIncidents([]);
-                    setToast({ type: "info", message: "Sin registros de incidencia para la geometría y período consultados." });
-                    return;
-                  }
-                  if (data.success && data.data) {
-                    setIncidents(data.data);
-                    if (projectId) {
-                      try {
-                        const { doc, updateDoc } = await import("firebase/firestore");
-                        const { getDb } = await import("@/lib/firebase");
-                        const firestore = getDb();
-                        const optimizedIncidents = data.data.map((inc: any) => ({
-                          INCIDENTE: inc.INCIDENTE || inc.incidente || "",
-                          FECHA: inc.FECHA || inc.fecha || "",
-                          NOM_ASEN: inc.NOM_ASEN || inc.nom_asen || "",
-                          lat: inc.lat,
-                          lng: inc.lng,
-                          distancia_m: inc.distancia_m,
-                          fuente: inc.fuente || ""
-                        }));
-                        await updateDoc(doc(firestore, "projects", projectId), {
-                          incidents: optimizedIncidents
-                        });
-                      } catch (fsErr) {
-                        console.error("Error persisting incidents in Firestore:", fsErr);
-                      }
-                    }
-                    
-                    const total = data.data.length;
-                    const crimeCounts: Record<string, number> = {};
-                    data.data.forEach((inc: any) => {
-                      const type = inc.INCIDENTE || "Delito No Especificado";
-                      crimeCounts[type] = (crimeCounts[type] || 0) + 1;
-                    });
-                    
-                    const topCrimes = Object.entries(crimeCounts)
-                      .sort((a, b) => b[1] - a[1])
-                      .slice(0, 4)
-                      .map(([type, count]) => `${type} (${count})`)
-                      .join(", ");
-
-                    const summaryContext = `[BARRIDO DE INCIDENCIA DELICTIVA - GEOINT] Se detectaron un total de ${total} incidentes delictivos registrados en un radio de 1 km del polígono. Principales ilícitos reportados: ${topCrimes || "Ninguno"}. Observaciones tácticas: Este acumulado indica la severidad delictiva del sector, destacando dinámicas de incidencia criminal que alimentan la hipótesis de movilidad y acecho.`;
-                    
-                    await registerSweep({
-                      engine: "Incidencia Delictiva",
-                      source: "GEOINT",
-                      type: "Directa",
-                      relevance: "Alto",
-                      data: summaryContext,
-                      createVisualEvidence: false
-                    } as any);
-                  } else {
-                    setIncidenceError(data.error || "Servicio de incidencia delictiva no disponible temporalmente.");
-                  }
-                } catch {
-                  setIncidenceError("Servicio de incidencia delictiva no disponible temporalmente.");
-                } finally {
-                  setIsCheckingIncidencia(false);
-                }
-              }}
-            >
-              🚔 Ejecutar Barrido Delictivo
-            </CEIPOLButton>
-          </div>
-        )}
-
-          {incidenceError && (
-            <div
-              role="alert"
-              className="rounded-md border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100"
-            >
-              <span className="font-semibold">Incidencia delictiva no disponible.</span>{" "}
-              {incidenceError}
-            </div>
-          )}
-
-          {(() => {
-            const filteredInc = incidents.filter(inc => activeDelitos.includes(getCategoryForFilename(inc.fuente || "")));
-            if (filteredInc.length > 0) {
-              return (
-                <div className="space-y-4">
-                  <div className="bg-slate-800/40 p-4 rounded-lg border border-slate-700">
-                    <h5 className="text-xs font-semibold text-slate-300 mb-3">Gráficas de Severidad Criminal</h5>
-                    <CrimeCharts crimes={filteredInc.map(inc => ({
-                      ...inc,
-                      tipoDelito: getNormalizedCrimeCategory(inc.INCIDENTE || "Delito No Especificado"),
-                      lat: inc.lat,
-                      lng: inc.lng
-                    }))} />
-                  </div>
-
-                  <div className="bg-slate-800/40 rounded-lg border border-slate-700 overflow-hidden">
-                    <div className="overflow-x-auto max-h-60">
-                      <table className="w-full text-left border-collapse text-[10px]">
-                        <thead>
-                          <tr className="bg-slate-900 text-slate-300 border-b border-slate-700">
-                            <th className="p-2">Delito</th>
-                            <th className="p-2">Fecha</th>
-                            <th className="p-2">Colonia / Asentamiento</th>
-                            <th className="p-2 text-right">Distancia</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800 text-slate-200">
-                          {filteredInc.slice(0, 50).map((inc, index) => (
-                            <tr key={index} className="hover:bg-slate-800/30">
-                              <td className="p-2 font-semibold text-sky-400">{getNormalizedCrimeCategory(inc.INCIDENTE || "No especificado")}</td>
-                              <td className="p-2">{inc.FECHA || "N/A"}</td>
-                              <td className="p-2">{inc.NOM_ASEN || "N/A"}</td>
-                              <td className="p-2 text-right text-slate-400">{inc.distancia_m ? `${Math.round(inc.distancia_m)}m` : "N/A"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    {filteredInc.length > 50 && (
-                      <div className="p-2 bg-slate-900/50 text-[10px] text-center text-slate-400 border-t border-slate-800">
-                        Mostrando los 50 delitos más cercanos de {filteredInc.length} detectados.
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            } else if (project && (project as any).incidents !== undefined && !error) {
-              return (
-                <div className="mt-4">
-                  <CEIPOLEmptyState
-                    icon="🚔"
-                    title="Sin incidencia registrada"
-                    description="No se localizaron eventos delictivos bajo los filtros seleccionados."
-                  />
-                </div>
-              );
-            }
-            return null;
-          })()}
-        </div>
-      </div>
-
-      {/* PASO 9: BARRIDO DE PANDILLAS */}
-      <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-        <header className="space-y-1">
-          <h4 className="text-base font-semibold text-slate-200">👥 Barrido Territorial de Pandillas (Paso 9)</h4>
-          <p className="text-xs text-slate-400">
-            Analice la presencia, zonas de influencia y domicilios de integrantes registrados en la base institucional.
-          </p>
-        </header>
-        <div className="w-full">
-          {projectId && project && (
-            <GangGeoSweepPanel
-              projectId={projectId}
-              project={project}
-              onUpdateProject={async () => {
-                if (projectId) await loadProject(projectId);
-              }}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* PASO 10: RESTO DEL ANÁLISIS GEOINT */}
-      <div className="flex flex-col space-y-6 pt-6 mt-6 border-t border-slate-800 w-full">
-        <header className="space-y-1 border-b border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-slate-300 tracking-wider uppercase">Resto del Análisis GEOINT (Paso 10)</h3>
-        </header>
-
-        {/* 10.1: Consulta Vehicular */}
-        <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-          <header className="space-y-1">
-            <h4 className="text-base font-semibold text-slate-200">Consulta Vehicular (OSINT Automático)</h4>
-            <p className="text-xs text-slate-400">
-              Realice un barrido automatizado simulando la consulta pública de placas vehiculares detectadas en las fotos. El resultado se inyectará en la hipótesis. <strong className="text-amber-400">Obligatorio contextualizar.</strong>
-            </p>
-          </header>
-          <div className="flex flex-col gap-4 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700">
-            <div className="flex flex-col md:flex-row gap-3 items-start md:items-center w-full">
-              <input
-                type="text"
-                placeholder="Ingrese placa o NIV..."
-                value={plateQuery}
-                onChange={(e) => setPlateQuery(e.target.value.toUpperCase().replace(/[-\s]/g, ""))}
-                disabled={isCheckingPlate || isReadOnly}
-                className="w-full md:w-64 bg-slate-900 text-slate-200 border border-slate-600 rounded-md p-2 text-xs outline-none focus:border-sky-500 disabled:opacity-50 uppercase font-mono"
-              />
-            </div>
-            <div className="w-full relative">
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={() => toggleDictation('plateContext', (text) => setPlateContext(prev => (prev ? `${prev.trim()} ${text}` : text)))}
-                  className={`absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded px-2 py-1 text-[9px] font-semibold border ${listeningField === 'plateContext' ? "border-red-500 text-red-300 bg-red-900/60 animate-pulse" : "border-slate-600 text-slate-300 bg-slate-800/80 hover:bg-slate-700"}`}
-                >
-                  <span>🎙️</span> {listeningField === 'plateContext' ? "Grabando..." : "Dictar"}
-                </button>
-              )}
-              <textarea
-                spellCheck={true}
-                value={plateContext}
-                disabled={isReadOnly}
-                onChange={(e) => setPlateContext(e.target.value)}
-                placeholder="Contexto, justificación o instrucción específica para la IA sobre este vehículo (Obligatorio)..."
-                className={`w-full bg-slate-900 text-slate-200 border rounded-md p-3 pr-14 text-xs outline-none focus:border-sky-500 min-h-[80px] disabled:opacity-50 ${!plateContext.trim() ? 'border-amber-500/70 bg-amber-900/10' : 'border-slate-600'}`}
-              />
-            </div>
-            <div className="mt-1 mb-2">
-              <div className="flex justify-between items-center text-[10px] mb-1">
-                <span className="text-slate-400">Aptitud de contenido (Longitud mínima):</span>
-                <span className={`font-bold ${plateContext.length < 40 ? "text-red-400" : plateContext.length < 120 ? "text-amber-400" : "text-emerald-400"}`}>
-                  {plateContext.length === 0 ? "Sin contexto" : plateContext.length < 40 ? "Básico" : plateContext.length < 120 ? "Aceptable" : "Óptimo"}
-                </span>
-              </div>
-              <div className="w-full bg-slate-800 rounded-full h-1.5">
-                <div 
-                  className={`h-1.5 rounded-full transition-all duration-300 ${plateContext.length < 40 ? "bg-red-500" : plateContext.length < 120 ? "bg-amber-500" : "bg-emerald-500"}`}
-                  style={{ width: `${Math.min((plateContext.length / 200) * 100, 100)}%` }}
-                ></div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={!plateQuery.trim() || !plateContext.trim() || isCheckingPlate || isReadOnly}
-              onClick={async () => {
-                setIsCheckingPlate(true);
-                setError(null);
-                try {
-                  const data = await getRepuveData(plateQuery.trim());
-                  if (data.exito) {
-                    const newContext = `[INTELIGENCIA VEHICULAR OSINT - Placa: ${data.placa}]\nInstrucción/Contexto del Analista: ${plateContext}\nEstatus general: ${data.estatus}\n\n${data.resumenTexto || ""}\n\nObservaciones tácticas: Este vehículo se detectó físicamente en el perímetro del análisis, lo cual podría representar una ventana de oportunidad criminal o un atractor de riesgo.`;
-                    await registerSweep({
-                      engine: "Consulta Vehicular (REPUVE)",
-                      source: "REPUVE",
-                      type: "Contextualizada",
-                      relevance: "Alto",
-                      data: newContext,
-                      initialContext: plateContext,
-                      createVisualEvidence: false
-                    } as any);
-                    setPlateQuery("");
-                    setPlateContext("");
-                  } else {
-                    setError(data.error || "Error al consultar la placa.");
-                  }
-                } catch (err) {
-                  console.error("[Frontend] Error crítico al consultar placa:", err);
-                  setError(err instanceof Error ? err.message : "Error de red al comunicarse con el cuartel general.");
-                } finally {
-                  setIsCheckingPlate(false);
-                }
-              }}
-              className="w-full md:w-auto bg-sky-700 hover:bg-sky-600 text-white py-2 px-4 rounded text-xs font-semibold disabled:opacity-50 transition shadow-lg"
-            >
-              {isCheckingPlate ? <span className="flex items-center justify-center">Consultando Base de Datos... <ElapsedTime running={isCheckingPlate} /></span> : "🔍 Consultar y Añadir a Hipótesis"}
-            </button>
-          </div>
-        </div>
-
-        {/* 10.2: CIFA-CEIPOL v3.0 */}
-        <CifaCeipolPanel
-          project={project}
-          onConfirmObservedRecords={async (sources) => {
-            if (isReadOnly || !project) throw new Error("EXPEDIENT_READ_ONLY");
-            const findings = prepareCifaFindingsForProject(sources);
-            if (!findings.length) throw new Error("CIFA_NO_STRUCTURED_OBSERVED_RECORDS");
-            await updateProjectDetails({
-              osintFindings: mergeStructuredRecords(
-                (project as any).osintFindings,
-                findings,
-                (item) => item.id,
-                mergeCifaFindingObservations
-              ),
-            } as any);
-          }}
-          onAppendToAnalysis={(text) => {
-            setAnalysisContext((prev) => (prev ? `${prev}\n\n${text}` : text));
-            setIsAnalysisContextAudited(false);
-          }}
-        />
-
-        {/* 10.3: Disappeared Persons (SEGOB) */}
-        <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-          <header className="space-y-1">
-            <h4 className="text-base font-semibold text-slate-200">Registro de Desaparecidos (RNPDNO - SEGOB)</h4>
-            <p className="text-xs text-slate-400">
-              Extrae cifras del Registro Nacional de Personas Desaparecidas. Identifica patrones de violencia extrema y trata en el Estado/Municipio. <strong className="text-amber-400">Obligatorio contextualizar.</strong>
-            </p>
-          </header>
-          <div className="flex flex-col gap-4 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700">
-            <div className="flex flex-col md:flex-row gap-3 items-start md:items-center w-full">
-              <input
-                type="text"
-                placeholder="Estado (Ej. Aguascalientes)"
-                value={rnpdnoEstado}
-                onChange={(e) => setRnpdnoEstado(e.target.value)}
-                disabled={isCheckingRnpdno || isReadOnly}
-                className="w-full md:w-1/2 bg-slate-900 text-slate-200 border border-slate-600 rounded-md p-2 text-xs outline-none focus:border-sky-500 disabled:opacity-50"
-              />
-              <input
-                type="text"
-                placeholder="Municipio (Ej. Todos)"
-                value={rnpdnoMunicipio}
-                onChange={(e) => setRnpdnoMunicipio(e.target.value)}
-                disabled={isCheckingRnpdno || isReadOnly}
-                className="w-full md:w-1/2 bg-slate-900 text-slate-200 border border-slate-600 rounded-md p-2 text-xs outline-none focus:border-sky-500 disabled:opacity-50"
-              />
-            </div>
-            <div className="w-full relative">
-              {!isReadOnly && (
-                <button type="button" onClick={() => toggleDictation('rnpdnoContext', (text) => setRnpdnoContext(prev => (prev ? `${prev.trim()} ${text}` : text)))} className={`absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded px-2 py-1 text-[9px] font-semibold border ${listeningField === 'rnpdnoContext' ? "border-red-500 text-red-300 bg-red-900/60 animate-pulse" : "border-slate-600 text-slate-300 bg-slate-800/80 hover:bg-slate-700"}`}><span>🎙️</span> {listeningField === 'rnpdnoContext' ? "Grabando..." : "Dictar"}</button>
-              )}
-              <textarea spellCheck={true} value={rnpdnoContext} disabled={isReadOnly} onChange={(e) => setRnpdnoContext(e.target.value)} placeholder="Contexto, justificación o instrucción específica para la IA sobre estas cifras..." className={`w-full bg-slate-900 text-slate-200 border rounded-md p-3 pr-14 text-xs outline-none focus:border-sky-500 min-h-[80px] disabled:opacity-50 ${!rnpdnoContext.trim() ? 'border-amber-500/70 bg-amber-900/10' : 'border-slate-600'}`} />
-            </div>
-            <button
-              type="button"
-              disabled={isCheckingRnpdno || isReadOnly}
-              onClick={async () => {
-                if (!rnpdnoContext.trim()) {
-                  alert("⚠️ Acción requerida: Por favor, escriba o dicte el contexto/justificación antes de ejecutar la consulta a SEGOB.");
-                  return;
-                }
-                setIsCheckingRnpdno(true);
-                setError(null);
-                try {
-                  const data = await getRnpdnoData(rnpdnoEstado, rnpdnoMunicipio);
-                  if (data.exito) {
-                    const newContext = `[INTELIGENCIA DE PERSONAS DESAPARECIDAS - RNPDNO]\nInstrucción/Contexto del Analista: ${rnpdnoContext}\nResultados Oficiales: ${data.resumenTexto}\nObservaciones tácticas: Estas métricas deben cruzarse con los indicadores de violencia y marginación del polígono para evaluar la presencia delictiva de alto impacto.`;
-                    await registerSweep({
-                      engine: "Registro de Desaparecidos (RNPDNO)",
-                      source: "SEGOB",
-                      type: "Contextualizada",
-                      relevance: "Medio",
-                      data: newContext,
-                      initialContext: rnpdnoContext,
-                      createVisualEvidence: false
-                    } as any);
-                    setRnpdnoContext("");
-                  } else {
-                    setError(data.error || "Error al extraer datos de SEGOB.");
-                  }
-                } catch (err: any) { setError(err.message || "Error de red conectando al Cuartel General."); }
-                finally { setIsCheckingRnpdno(false); }
-              }}
-              className="w-full md:w-auto bg-fuchsia-700 hover:bg-fuchsia-600 text-white py-2 px-4 rounded text-xs font-semibold disabled:opacity-50 transition shadow-lg"
-            >
-              {isCheckingRnpdno ? <span className="flex items-center justify-center">Extrayendo Datos... <ElapsedTime running={isCheckingRnpdno} /></span> : "⚠️ Consultar SEGOB y Añadir a Hipótesis"}
-            </button>
-          </div>
-        </div>
-
-        {/* 10.4: Multimodal Search */}
-        <div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
-          <header className="space-y-1">
-            <h4 className="text-base font-semibold text-slate-200">Búsqueda Multimodal Geo-Espacial</h4>
-            <p className="text-xs text-slate-400">
-              Realice un barrido inteligente (IA + Grounding) a 1km de radio usando conceptos visuales y de contexto. Puede agregar múltiples imágenes y búsquedas. La información es obligatoria para cada imagen.
-            </p>
-          </header>
-          <div className="flex flex-col gap-4 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700">
-            <div className="bg-sky-900/30 border border-sky-800 p-3 rounded-lg text-[10px] text-sky-200 space-y-2">
-              <p className="font-bold text-sky-300">💡 Guía de Contextualización para el Usuario:</p>
-              <p>Para obtener los mejores resultados en el barrido de 1km, estructura tu descripción. Ejemplos que activan el barrido:</p>
-              <ul className="list-disc pl-4 space-y-1 opacity-90">
-                <li>&quot;Busca patrones visuales similares a este grafiti en un radio de 1km para identificar firmas de la misma banda.&quot;</li>
-                <li>&quot;Analiza el entorno y ubica puntos de acecho como callejones oscuros o entradas sin visibilidad.&quot;</li>
-                <li>&quot;Realiza un barrido de infraestructura dañada; busca postes de luz apagados o muros derribados.&quot;</li>
-              </ul>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <label className="flex-1 min-w-[140px] text-center cursor-pointer rounded-lg border border-emerald-600 bg-emerald-900/30 text-emerald-100 py-2 px-2 text-xs font-semibold hover:bg-emerald-800/50 transition-colors">
-                📷 Usar Cámara
-                <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => {
-                  if (e.target.files) {
-                    const newQueries = Array.from(e.target.files).map(file => ({
-                      id: Math.random().toString(36).substring(2, 9), file, previewUrl: URL.createObjectURL(file), subject: "", action: "", environment: ""
-                    }));
-                    setGeoQueries(prev => [...prev, ...newQueries]);
-                  }
-                  e.target.value = "";
-                }} disabled={isCheckingGeo || isReadOnly} />
-              </label>
-              <label className="flex-1 min-w-[140px] text-center cursor-pointer rounded-lg border border-sky-600 bg-sky-900/30 text-sky-100 py-2 px-2 text-xs font-semibold hover:bg-sky-800/50 transition-colors">
-                📸 Subir Archivo(s)
-                <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => {
-                  if (e.target.files) {
-                    const newQueries = Array.from(e.target.files).map(file => ({
-                      id: Math.random().toString(36).substring(2, 9), file, previewUrl: URL.createObjectURL(file), subject: "", action: "", environment: ""
-                    }));
-                    setGeoQueries(prev => [...prev, ...newQueries]);
-                  }
-                  e.target.value = "";
-                }} disabled={isCheckingGeo || isReadOnly} />
-              </label>
-              <button type="button" onClick={() => setGeoQueries(prev => [...prev, { id: Math.random().toString(36).substring(2, 9), file: null, previewUrl: null, subject: "", action: "", environment: "" }])} disabled={isCheckingGeo || isReadOnly} className="flex-1 min-w-[140px] rounded-lg border border-indigo-600 bg-indigo-900/30 text-indigo-100 py-2 px-2 text-xs font-semibold hover:bg-indigo-800/50 transition-colors">
-                📝 Búsqueda solo texto
-              </button>
-            </div>
-            {geoQueries.length > 0 && (
-              <div className="space-y-4">
-                {geoQueries.map((query, index) => (
-                  <div key={query.id} className="flex flex-col md:flex-row gap-4 p-4 bg-slate-900/80 rounded-lg border border-slate-600 relative shadow-md">
-                    <button type="button" onClick={() => {
-                      setGeoQueries(prev => {
-                        const item = prev.find(q => q.id === query.id);
-                        if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
-                        return prev.filter(q => q.id !== query.id);
-                      });
-                    }} disabled={isCheckingGeo || isReadOnly} className="absolute top-2 right-2 text-red-400 hover:text-red-300 font-bold text-lg bg-slate-800 w-8 h-8 rounded-full flex items-center justify-center border border-red-900/50 z-10 shadow-sm" title="Borrar y volver a capturar">
-                      ✕
-                    </button>
-                    {query.previewUrl && (
-                      <div className="w-full md:w-1/4 flex flex-col gap-2 relative">
-                        <img src={query.previewUrl} alt="Preview" className="w-full h-32 md:h-full object-cover rounded border border-slate-600 bg-black" />
-                        <div className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded text-[8px] text-emerald-400 max-w-[90%] truncate">
-                          {query.file?.name}
-                        </div>
-                      </div>
-                    )}
-                    <div className="flex-1 space-y-3">
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">🔍 ¿Qué objeto visual buscas? (Ej: Grafiti 18, cámara domo, callejón cerrado) *</label>
-                        <input type="text" value={query.subject} onChange={(e) => setGeoQueries(prev => prev.map(q => q.id === query.id ? { ...q, subject: e.target.value } : q))} className="w-full bg-slate-800 text-slate-200 border border-slate-600 rounded p-1.5 text-xs outline-none focus:border-sky-500" placeholder="Escriba el objeto o firma visual..." disabled={isCheckingGeo || isReadOnly} />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">👣 ¿Qué comportamiento o acción táctica investigarás? *</label>
-                        <input type="text" value={query.action} onChange={(e) => setGeoQueries(prev => prev.map(q => q.id === query.id ? { ...q, action: e.target.value } : q))} className="w-full bg-slate-800 text-slate-200 border border-slate-600 rounded p-1.5 text-xs outline-none focus:border-sky-500" placeholder="Escriba la acción (Ej: marcar territorio, escape rápido, punto ciego)" disabled={isCheckingGeo || isReadOnly} />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">🏘️ ¿Cómo es la infraestructura o entorno donde se encuentra? *</label>
-                        <input type="text" value={query.environment} onChange={(e) => setGeoQueries(prev => prev.map(q => q.id === query.id ? { ...q, environment: e.target.value } : q))} className="w-full bg-slate-800 text-slate-200 border border-slate-600 rounded p-1.5 text-xs outline-none focus:border-sky-500" placeholder="Escriba el entorno (Ej: barda de ladrillo, poste de concreto, baldío)" disabled={isCheckingGeo || isReadOnly} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              disabled={geoQueries.length === 0 || !geoQueries.every(q => q.subject.trim() && q.action.trim() && q.environment.trim()) || isCheckingGeo || isReadOnly}
-              onClick={async () => {
-                setIsCheckingGeo(true);
-                setError(null);
-                try {
-                  const itemsPayload = await Promise.all(geoQueries.map(async q => {
-                    let base64: string | null = null;
-                    if (q.file) {
-                      try { base64 = await resizeImageToBase64(q.file, 640, 0.5); } catch { base64 = await readFileAsBase64(q.file); }
-                    }
-                    return { subject: q.subject, action: q.action, environment: q.environment, imageBase64: base64 || undefined };
-                  }));
-
-                  const selectedPhotos = album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && selectedIds.includes(p.id));
-                  const photosToUse = selectedPhotos.length > 0 ? selectedPhotos : album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
-                  const centerLat = averagePhotoCoordinate(photosToUse, "lat");
-                  const centerLng = averagePhotoCoordinate(photosToUse, "lng");
-
-                  const res = await fetch("/api/refine-context", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      mode: "multimodal-sweep",
-                      queries: itemsPayload,
-                      lat: centerLat,
-                      lng: centerLng,
-                      radius: 1000
-                    })
-                  });
-                  const text = await res.text();
-                  const data = JSON.parse(text);
-                  if (res.ok && data.success) {
-                    const newContext = `[BÚSQUEDA MULTIMODAL GEO-ESPACIAL (1km)]\nSe procesaron ${geoQueries.length} consultas tácticas.\n\nANÁLISIS DE PATRONES ENCONTRADOS:\n${data.data?.analysis || "Cruce multimodal ejecutado."}`;
-                    await registerSweep({
-                      engine: "Búsqueda Multimodal Geo-Espacial",
-                      source: "GEOINT",
-                      type: "Directa",
-                      relevance: "Alto",
-                      data: newContext,
-                      createVisualEvidence: false
-                    } as any);
-                    setGeoQueries([]);
-                  }
-                } catch (err: any) { setError(err.message || "Error de red al conectar con el motor Geo-Espacial."); } finally { setIsCheckingGeo(false); }
-              }}
-              className="w-full bg-indigo-700 hover:bg-indigo-600 text-white py-3 px-4 rounded-lg text-xs font-bold disabled:opacity-50 transition shadow-lg mt-2 uppercase tracking-wide"
-            >
-              {isCheckingGeo ? <span className="flex items-center justify-center">Realizando Barrido(s) Multimodal(es)... <ElapsedTime running={isCheckingGeo} /></span> : `🌐 Ejecutar Barrido Geo-Espacial y Añadir a Hipótesis ${geoQueries.length > 0 && geoQueries.every(q => q.subject.trim() && q.action.trim() && q.environment.trim()) ? `(${geoQueries.length})` : ''}`}
-            </button>
-          </div>
-        </div>
-
-        {/* 10.5: Additional Evidence */}
-        <div className="pt-6 mt-4 border-t border-slate-800 space-y-4">
+      <CollapsibleWorkspaceModule title="Evidencia adicional"><div className="scroll-mt-52"><div className="pt-6 mt-4 border-t border-slate-800 space-y-4">
+          {docFiles.length>0&&<details open className="rounded border border-slate-600 p-3"><summary>Cargas anteriores pendientes de completar</summary>
           <header className="space-y-1">
             <h4 className="text-base font-semibold text-slate-200 font-bold">Evidencias Adicionales</h4>
             <p className="text-xs text-slate-400">
@@ -4343,34 +3008,10 @@ const hasMinimumPhotos =
           </header>
           <div className="flex flex-col gap-4 items-start w-full">
             <div className="w-full space-y-3 p-5 bg-slate-800/40 rounded-lg border border-slate-700">
-              <div className="flex gap-2">
-                <label className="flex-1 text-center cursor-pointer rounded border border-slate-600 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50 transition-colors">
-                  📄 Seleccionar Archivo(s)
-                  <input
-                    type="file"
-                    multiple
-                    disabled={isReadOnly || isUploadingDoc}
-                    onChange={(e) => setDocFiles(e.target.files ? Array.from(e.target.files) : [])}
-                    className="hidden"
-                    accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,.ppt,.pptx,.txt,.mp4,.avi,.mkv,.mov,.jpg,.jpeg,.png,.wav,.mp3,.m4a"
-                  />
-                </label>
-                <label className="flex-1 text-center cursor-pointer rounded border border-slate-600 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50 transition-colors">
-                  📁 Subir Carpeta
-                  <input
-                    type="file"
-                    {...{ webkitdirectory: "true", directory: "true" } as any}
-                    multiple
-                    disabled={isReadOnly || isUploadingDoc}
-                    onChange={(e) => setDocFiles(e.target.files ? Array.from(e.target.files) : [])}
-                    className="hidden"
-                  />
-                </label>
-              </div>
               {docFiles.length > 0 && (
                 <div className="flex justify-between items-center bg-sky-900/20 border border-sky-800 p-2 rounded">
                   <span className="text-xs text-sky-400 font-semibold">✓ {docFiles.length} archivo(s) preparado(s)</span>
-                  <button type="button" disabled={isUploadingDoc} onClick={() => setDocFiles([])} className="text-red-400 hover:text-red-300 text-[10px] font-bold disabled:opacity-50">Cancelar</button>
+                  <button type="button" disabled={isUploadingDoc} onClick={() => void attachmentDraft.clear()} className="text-red-400 hover:text-red-300 text-[10px] font-bold disabled:opacity-50">Cancelar</button>
                 </div>
               )}
               <div className="w-full relative">
@@ -4400,15 +3041,14 @@ const hasMinimumPhotos =
               </div>
               {!isReadOnly && (
                 <div className="mt-1.5">
-                  <PowerUpsModule
-                    onApplyPowerUp={(text) => {
-                      setIsDocContextAudited(false);
-                    }}
+{docFiles.map((file,index)=>(
+                  <PowerUpsModule key={file.name+index}
+                    file={file} insumoName={file.name}
+                    onApplyPowerUp={(text) => {setDocContext(previous=>[previous,text].filter(Boolean).join("\n"));setIsDocContextAudited(false);}}
                     isReadOnly={isReadOnly}
                     insumoText={docContext || ""}
                     insumoType="document_upload"
-                    insumoId="new_document"
-                    insumoName="Documento Cargado"
+                    insumoId={"new_document_"+index}
                     isContextualized={isDocContextAudited}
                     onApplyDetailedAnalysis={async (results) => {
                       for (const res of results) {
@@ -4421,6 +3061,7 @@ const hasMinimumPhotos =
                       }
                     }}
                   />
+))}
                 </div>
               )}
 
@@ -4686,15 +3327,18 @@ const hasMinimumPhotos =
                 disabled={isReadOnly || isUploadingDoc || docFiles.length === 0 || !docContext.trim()}
                 className="w-full rounded-md bg-sky-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {isUploadingDoc ? "Guardando evidencia..." : "Guardar Evidencia Adicional"}
+                {isUploadingDoc ? "Guardando y procesando evidencia..." : "Guardar y procesar evidencia adicional"}
               </button>
             </div>
 
-            {documents?.some((doc: any) => doc.type !== "powerup_execution" && Boolean(doc.url)) && (
+          </div></details>}
+          <PerfiladorFlowSection step="album">
+            <div id="report-readiness-attachments" className="scroll-mt-52">
+            {documents?.some((doc: any) => doc.type !== "powerup_execution" && Boolean(doc.url) && !album.some((photo:any)=>photo.sourceDocumentId===doc.id)) && (
               <div className="w-full space-y-3">
                 <h5 className="text-xs font-semibold text-slate-300">Archivos incorporados al expediente</h5>
                 {documents
-                  .filter((doc: any) => doc.type !== "powerup_execution" && Boolean(doc.url))
+                  .filter((doc: any) => doc.type !== "powerup_execution" && Boolean(doc.url) && !album.some((photo:any)=>photo.sourceDocumentId===doc.id))
                   .map((doc: any) => (
                     <PendingEvidenceEditor
                       key={doc.id}
@@ -4709,42 +3353,414 @@ const hasMinimumPhotos =
               </div>
             )}
           </div>
+          </PerfiladorFlowSection>
+        </div></div></CollapsibleWorkspaceModule>
+
+      {/* Formulario de Hipótesis y Precisiones de Barridos en la página principal */}
+      <CollapsibleWorkspaceModule title="Objetivo del Análisis"><AnalysisObjectivePanel /></CollapsibleWorkspaceModule>
+
+      {/* 4. AUDITORÍA SOFT IA */}
+      <PerfiladorFlowSection step="report"><CEIPOLCard
+        variant="glass"
+        className="max-w-4xl mx-auto w-full mt-6 space-y-4 font-sans"
+      >
+        <header className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">🛡️</span>
+            <h4 className="text-xs font-black text-slate-100 uppercase tracking-wider">
+              Auditoría Soft IA
+            </h4>
+          </div>
+          <span className={`px-2.5 py-1 text-[9px] font-bold rounded-full tracking-wider uppercase ${isHypothesisValidatedInWorkspace ? "bg-emerald-950 text-emerald-400 border border-emerald-800" : "bg-amber-950 text-amber-400 border border-amber-800"}`}>
+            {isHypothesisValidatedInWorkspace ? project?.analysisObjective ? "OBJETIVO REGISTRADO" : "PROPÓSITO HISTÓRICO REGISTRADO" : "OBJETIVO PENDIENTE"}
+          </span>
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <CEIPOLCard
+            variant="default"
+            className="p-4 flex flex-col gap-1.5"
+          >
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Imágenes disponibles</span>
+            <div className="flex items-center gap-2 mt-1">
+              <span className={album.length > 0 ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
+                {album.length > 0 ? "✓ Disponibles" : "⚠ Pendiente"}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-normal">La disponibilidad de archivos no sustituye su contextualización ni confirmación en el álbum.</p>
+          </CEIPOLCard>
+
+          <CEIPOLCard
+            variant="default"
+            className="p-4 flex flex-col gap-1.5"
+          >
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Correspondencia Territorial</span>
+            <div className="flex items-center gap-2 mt-1">
+              <span className={project?.latitude || album.some(p => p.lat != null) ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
+                {project?.latitude || album.some(p => p.lat != null) ? "✓ Compatible" : "⚠ Sin georreferencia"}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-normal">Cruce geoespacial de polígonos, corredores e hitos urbanos.</p>
+          </CEIPOLCard>
+
+          <CEIPOLCard
+            variant="default"
+            className="p-4 flex flex-col gap-1.5"
+          >
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Propósito del análisis</span>
+            <div className="flex items-center gap-2 mt-1">
+              <span className={isHypothesisValidatedInWorkspace ? "text-emerald-400 text-xs font-black" : "text-amber-400 text-xs font-black"}>
+                {isHypothesisValidatedInWorkspace ? "✓ Registro humano disponible" : "⚠ Pendiente de registro"}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-normal">El registro del propósito no sustituye la revisión de evidencias y hallazgos.</p>
+          </CEIPOLCard>
         </div>
-      </div>
+      </CEIPOLCard></PerfiladorFlowSection>
+
+      {beforeSweepWorkspace}
+
+      <div className="flex flex-col gap-6 pt-6 mt-6 border-t border-slate-800 w-full print:hidden">
+
+      {/* PASO 2: MAPA INTERACTIVO */}
+      <PerfiladorFlowSection step="map"><div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+          <div className="space-y-1">
+            <h4 className="text-base font-semibold text-slate-200 flex items-center gap-2">
+              <span>📍</span> Mapa Interactivo de Evidencias
+            </h4>
+            <p className="text-xs text-slate-400">
+              Visualización en tiempo real del polígono de interés y la geolocalización de las evidencias de campo.
+            </p>
+          </div>
+        </header>
+        <div className="w-full overflow-hidden rounded-lg border border-slate-700 bg-slate-950/20">
+          {!perfiladorAnalysisArea(project) && album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))).length === 0 ? (
+            <CEIPOLEmptyState
+              icon="📍"
+              title="Sin ubicación disponible"
+              description="Seleccione fotografías con coordenadas GPS o agregue vértices al mapa."
+            />
+          ) : (
+            project && (
+              <CollapsibleWorkspaceModule title="Mapa del expediente"><ProjectMap
+                readOnly={isReadOnly}
+                project={project}
+                album={album}
+                geometryType={project.geometryType || "individual"}
+                canonicalGeography={project.canonicalGeography}
+                interestRadiusMeters={analysisRadius}
+                coordinates={album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && geographicEvidenceRole(p) !== "NONE" && !p.isIndependentPoi && p.tipo !== "POI").map((photo) => ({
+                  lat: Number(photo.lat),
+                  lng: Number(photo.lng),
+                }))}
+                onPoiSelect={handleStartStreetViewFlow}
+                onAddPoint={handleAddMapPoint}
+                onMoveMarker={updatePhotoCoordinates}
+                onCandidateCapture={handleCandidateCapture}
+                onUpdateCoordinates={(newCoords) => {
+                  newCoords.forEach((coord, idx) => {
+                    const photo = album.filter(p => p.lat != null && p.lng != null && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)) && geographicEvidenceRole(p) !== "NONE" && !p.isIndependentPoi && p.tipo !== "POI")[idx];
+                    if (photo && (photo.lat !== coord.lat || photo.lng !== coord.lng)) {
+                      void updatePhotoCoordinates(photo.id, coord.lat, coord.lng);
+                    }
+                  });
+                }}
+              /></CollapsibleWorkspaceModule>
+            )
+          )}
+        </div>
+
+        {/* CINTILLA TEMPORAL DE MAPA (MAP EVIDENCE CAPTURE LAYER) */}
+        {mapTemporaryCintilla.length > 0 && (
+          <div className="mt-4 bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🎞️</span>
+                <h4 className="text-xs font-black text-slate-200 uppercase tracking-wider">
+                  Cintilla Temporal de Evidencias de Mapa ({mapTemporaryCintilla.length})
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm("¿Desea limpiar todas las capturas de mapa temporales?")) {
+                    setMapTemporaryCintilla([]);
+                  }
+                }}
+                className="text-[10px] text-red-400 hover:text-red-300 font-bold uppercase tracking-wider"
+              >
+                Limpiar todo
+              </button>
+            </div>
+
+            <div className="flex gap-4 overflow-x-auto pb-3 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
+              {mapTemporaryCintilla.map((item, idx) => (
+                <div 
+                  key={item.id} 
+                  className="flex-shrink-0 w-72 bg-slate-900 border border-slate-800 rounded-lg p-3 space-y-3 relative group animate-fade-in"
+                >
+                  <div className="w-full h-36 relative rounded overflow-hidden bg-black border border-slate-800">
+                    <img 
+                      src={item.url} 
+                      alt={`Captura de Mapa ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapTemporaryCintilla(prev => prev.filter(c => c.id !== item.id));
+                      }}
+                      className="absolute top-1.5 right-1.5 p-1 bg-red-600/90 text-white hover:bg-red-500 rounded-full shadow-lg border border-red-500/20"
+                      title="Eliminar de la cintilla"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 text-[10px]">
+                    <div className="grid grid-cols-2 gap-1 text-[9px] text-slate-400 border-b border-slate-800 pb-1.5">
+                      <div><span className="text-slate-500 font-bold">Origen:</span> MAP_CAPTURE</div>
+                      <div><span className="text-slate-500 font-bold">Tipo:</span> STATIC_MAP_CONTEXT</div>
+                      <div><span className="text-slate-500 font-bold">Geometría:</span> {item.geometryType}</div>
+                      <div><span className="text-slate-500 font-bold">Contexto:</span> {item.captureContext}</div>
+                      <div className="col-span-2"><span className="text-slate-500 font-bold">Coords:</span> {item.lat.toFixed(5)}, {item.lng.toFixed(5)}</div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                        Categoría Táctica *
+                      </label>
+                      <select
+                        value={item.streetViewCategory}
+                        onChange={(e) => {
+                          const val = e.target.value as any;
+                          setMapTemporaryCintilla(prev => prev.map(c => c.id === item.id ? { ...c, streetViewCategory: val } : c));
+                        }}
+                        className="w-full bg-slate-950/60 border border-slate-800 rounded-lg p-1.5 text-[10px] text-slate-200 focus:outline-none focus:border-sky-500/50"
+                      >
+                        <option value="hideout">Lugar de acecho o escondite</option>
+                        <option value="graffiti">Grafiti de pandilla</option>
+                        <option value="denue_interest">Punto de interés DENUE</option>
+                        <option value="other">Otros / Sin clasificar</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                        Comentario / Observación *
+                      </label>
+                      <textarea
+                        value={item.comentario}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMapTemporaryCintilla(prev => prev.map(c => c.id === item.id ? { ...c, comentario: val } : c));
+                        }}
+                        placeholder="Describa el contexto o la actualización de trazado observada..."
+                        rows={2}
+                        className="w-full bg-slate-950/60 border border-slate-800 rounded-lg p-1.5 text-[10px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/50 resize-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-800/60">
+              <CEIPOLButton
+                variant="primary"
+                size="sm"
+                disabled={isCapturingMap || mapTemporaryCintilla.some(c => !c.comentario.trim())}
+                onClick={() => setMapConfirmModal({ isOpen: true })}
+              >
+                {isCapturingMap ? "Incorporando..." : "📥 Incorporar Capturas de Mapa al Expediente (ADR-011)"}
+              </CEIPOLButton>
+            </div>
+            {mapTemporaryCintilla.some(c => !c.comentario.trim()) && (
+              <p className="text-[9px] text-amber-400 text-right leading-none mt-1">
+                ⚠️ Complete el comentario / observación de todas las capturas de mapa para poder incorporarlas.
+              </p>
+            )}
+          </div>
+        )}
+      </div></PerfiladorFlowSection>
+
+
+
+
+
+      {/* MÓDULO DE DEMOGRAFÍA TERRITORIAL OFICIAL INEGI (Paso 5) */}
+      <div id="perfilador-scince" className="scroll-mt-52"><CollapsibleWorkspaceModule title="Contexto territorial INEGI"><ScinceHumanContextPanel
+        key={project?.id || "scince-no-project"}
+        coverageRadiusMeters={analysisRadius}
+        onCoverageSaved={async()=>{if(project?.id)await loadProject(project.id);}}
+        projectId={project?.id || ""}
+        canonicalGeography={project?.canonicalGeography}
+        analysis={analysisResult as any}
+        isReadOnly={isReadOnly}
+        updateProjectDetails={updateProjectDetails as any}
+        setAnalysisResult={setAnalysisResult as any}
+      /></CollapsibleWorkspaceModule></div>
+
+      {/* MÓDULO DE GIROS COMERCIALES Y NEGOCIOS (INEGI DENUE) (Paso 6) */}
+      <CollapsibleWorkspaceModule title="Establecimientos INEGI DENUE"><div className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
+        <CEIPOLSectionHeader
+          icon="🏬"
+          title="Revisión de establecimientos — INEGI DENUE"
+          subtitle={`Consulte establecimientos en el área de interés de la geografía seleccionada. Radio: ${analysisRadius} m.`}
+          className="mb-2"
+          actions={
+            <>
+              {isCheckingDenue ? <CEIPOLBadge status="processing">Consultando INEGI…</CEIPOLBadge> : <>
+                {statusDenue === "unverified" && <CEIPOLBadge status="pending">Sin comprobar</CEIPOLBadge>}
+                {statusDenue === "online" && <CEIPOLBadge status="validated">Datos recibidos</CEIPOLBadge>}
+                {statusDenue === "empty" && <CEIPOLBadge status="pending">Consulta sin resultados</CEIPOLBadge>}
+                {statusDenue === "offline" && <CEIPOLBadge status="error">Consulta no disponible</CEIPOLBadge>}
+              </>}
+            </>
+          }
+        />
+        {isCheckingDenue ? (
+          <CEIPOLLoader message="Consultando información comercial INEGI DENUE" />
+        ) : (
+          <div className="flex flex-col md:flex-row gap-3 w-full p-4 bg-slate-800/40 rounded-lg border border-slate-700 items-start md:items-center">
+            <p className="text-xs text-slate-300 flex-1">
+              {perfiladorAnalysisArea(project) ? `Establecimientos por coordenadas dentro de ${analysisRadius} m del centro de análisis. IA los contrasta con el objetivo y el contexto previo para proponer hasta diez comercios de interés. La cobertura censal por unidades completas se consulta en SCINCE.` : "Confirme primero la geografía del expediente."}
+            </p>
+            <CEIPOLButton
+              variant="primary"
+              loading={isCheckingDenue}
+              disabled={!perfiladorAnalysisArea(project) || isReadOnly}
+              onClick={async (e: React.MouseEvent<HTMLButtonElement>) => {
+                const requestSequence=++denueRequestSequence.current,requestedProjectId=project?.id;
+                setClickCoords({ x: e.clientX, y: e.clientY });
+                setIsCheckingDenue(true);
+                setDenueQueryError(null);
+                setError(null);
+                try {
+                  const area = perfiladorAnalysisArea(project);
+                  if (!area) throw new Error("Confirme la geografía del expediente antes de consultar DENUE.");
+                  const centerLat = area.center.lat, centerLng = area.center.lng;
+
+                  const response=await fetch('/api/perfilador/denue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:project?.id,lat:centerLat,lng:centerLng,radiusMeters:analysisRadius}),signal:AbortSignal.timeout(55000)});
+                  const data=await response.json();
+                  if(requestSequence!==denueRequestSequence.current||requestedProjectId!==denueProjectScope.current)return;
+                  if(!response.ok)throw new Error((data.error||'No fue posible consultar DENUE.')+(data.reference?' Referencia: '+data.reference:''));
+                  if(data.projectId!==requestedProjectId)throw new Error('El expediente cambió durante la consulta. Consulta DENUE nuevamente.');
+                  const denueStatus = data.denueStatus || (data.exito ? "SUCCESS" : "PROVIDER_ERROR");
+                  setStatusDenue(denueStatus === "SUCCESS" ? "online" : denueStatus === "EMPTY" ? "empty" : "offline");
+                  if (denueStatus === "SUCCESS") {
+                    const newContext = `[CONTEXTO COMERCIAL - INEGI DENUE] La consulta en el área de interés con radio de ${analysisRadius} metros devolvió ${data.total} establecimientos registrados. ${data.resumen}. El catálogo describe giros económicos; no acredita incidentes, delitos ni riesgos por sí solo.`;
+                    const sourceItem = adaptDenueScinceSource({
+                      expedienteId: project?.id,
+                      integrity: data.previewObservation?.epistemicIntegrity,
+                      observationReference: data.previewObservation?.sourceEvidenceId,
+                    });
+                    if (!canAdmitSourceToInstitutionalContext(sourceItem)) {
+                      setError("DENUE no cuenta con elegibilidad institucional para incorporarse al expediente.");
+                      return;
+                    }
+                    setDenueDataConfirm({ content: newContext, integrity: data.epistemicIntegrity, sourceItem, payload: data });
+                  } else if (denueStatus === "EMPTY") {
+                    setError("SIN ESTABLECIMIENTOS DENUE EN LA GEOMETRÍA CONSULTADA");
+                  } else if (denueStatus === "NOT_CONFIGURED") {
+                    setError("DENUE no está configurado en este entorno.");
+                  } else if (denueStatus === "AUTH_ERROR") {
+                    setError("Credencial DENUE inválida o no autorizada.");
+                  } else {
+                    setError(data.error || "Error al consultar INEGI DENUE.");
+                  }
+                } catch (err: any) { if(requestSequence!==denueRequestSequence.current||requestedProjectId!==denueProjectScope.current)return;const message=err?.name==='TimeoutError'?'DENUE tardó más de lo previsto. Vuelve a consultar; no se incorporaron datos parciales.':err.message||'Error de red al conectar con DENUE.';setStatusDenue("offline");setError(message);setDenueQueryError(message); }
+                finally { if(requestSequence===denueRequestSequence.current)setIsCheckingDenue(false); }
+              }}
+            >
+              🏪 Barrer establecimientos DENUE
+            </CEIPOLButton>
+            {denueQueryError&&<p role="alert" className="text-sm text-red-300">{denueQueryError}</p>}
+          </div>
+        )}
+      {project&&<OrderedFlowAnalysisPanel projectId={project.id} stage="denue" actorId={String(user?.id||"")} readOnly={isReadOnly} revision={JSON.stringify(project)}/>}</div></CollapsibleWorkspaceModule>
+
+
+
+
+      <PerfiladorFlowSection step="incidence"><PerfiladorInstitutionalIncidencePanel key={project?.id} projectId={project?.id||""} radiusMeters={analysisRadius} readOnly={isReadOnly} autoQuery={false}/></PerfiladorFlowSection>
+      {/* PASO 10: RESTO DEL ANÁLISIS GEOINT */}
+      <PerfiladorFlowSection step="multimodal"><div className="flex flex-col space-y-6 pt-6 mt-6 border-t border-slate-800 w-full">
+        <header className="space-y-1 border-b border-slate-800 pb-2">
+          <h3 className="text-sm font-bold text-slate-300 tracking-wider uppercase">Consultas y barridos de información</h3>
+        </header>
+
+        <div className="space-y-2 rounded-xl border border-slate-700 p-4">
+          <button type="button" disabled className="text-sm text-slate-400">Consulta vehicular REPUVE</button>
+          <p className="text-xs text-slate-400">Consulta pendiente de rehabilitación.</p>
+        </div>
+
+        {/* 10.2: CIFA-CEIPOL v3.0 */}
+        <CollapsibleWorkspaceModule title="Fuentes abiertas CIFA"><CifaCeipolPanel
+          project={project}
+          onConfirmObservedRecords={async (sources) => {
+            if (isReadOnly || !project) throw new Error("EXPEDIENT_READ_ONLY");
+            const findings = prepareCifaFindingsForProject(sources);
+            if (!findings.length) throw new Error("CIFA_NO_STRUCTURED_OBSERVED_RECORDS");
+            const rssMetadata=sources.find(source=>source.sourceKey==='rss_regional')?.providerMetadata as {locationName?:unknown}|undefined;
+            const rssLocation=typeof rssMetadata?.locationName==='string'?rssMetadata.locationName.trim():'';
+            await updateProjectDetails({
+              ...(rssLocation?{osintRssLocationName:rssLocation}:{}),
+              osintFindings: mergeStructuredRecords(
+                (project as any).osintFindings,
+                findings,
+                (item) => item.id,
+                mergeCifaFindingObservations
+              ),
+            } as any);
+          }}
+        /></CollapsibleWorkspaceModule>
+
+        <div className="space-y-2 rounded-xl border border-slate-700 p-4">
+          <button type="button" disabled className="text-sm text-slate-400">Registro de personas desaparecidas RNPDNO</button>
+          <p className="text-xs text-slate-400">Consulta pendiente de rehabilitación.</p>
+        </div>
+
+        <CollapsibleWorkspaceModule title="Barrido StreetView"><PerfiladorStreetViewSweep onBusy={setIsCheckingStreetViewSweep} /></CollapsibleWorkspaceModule>
+
+        {/* 10.4: Multimodal Search */}
+        {project&&<PerfiladorMultimodalPanel projectId={project.id} actorId={String(user?.id||"")} photos={normalizedAlbum} readOnly={isReadOnly} onBusyChange={setIsCheckingGeo} revision={JSON.stringify(project)}/>}
+
+        {/* 10.5: Additional Evidence */}
+        
+      </div></PerfiladorFlowSection>
     
       {/* PASO 11: GRAFO DE CONEXIONES Y REDES DELICTIVAS (BigQuery) */}
-      <div id="network-graph-container" className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
+      <div aria-hidden="true" style={{position:"absolute",left:-99999,top:0,width:1200,pointerEvents:"none"}} {...({inert:""} as any)}><CollapsibleWorkspaceModule title="Relaciones del expediente"><div aria-hidden="true" style={{position:"absolute",left:-99999,top:0,width:1200,pointerEvents:"none"}} {...({inert:""} as any)}><div id="network-graph-container" className="flex flex-col space-y-4 bg-slate-900/40 p-5 rounded-xl border border-slate-700/50">
         <header className="space-y-1">
-          <h4 className="text-base font-semibold text-slate-200 font-bold">👥 Grafo de Relaciones y Redes Delictivas (Paso 11 / BigQuery)</h4>
-          <p className="text-xs text-slate-400">
-            Visualización interactiva de vínculos cruzados, reincidencias de objetivos y relaciones en base a escaneos previos almacenados en BigQuery.
-          </p>
+          <h4 className="text-base font-semibold text-slate-200 font-bold">👥 Grafo de Relaciones y Redes Delictivas</h4>
+          <p className="text-xs text-slate-400">Vínculos de apoyo y contraste registrados en la hipótesis del expediente.</p>
         </header>
         <div className="w-full">
           <DynamicErrorBoundary moduleName="Hypothesis Intelligence Graph (HIG 2.0)">
-            <NetworkDashboard />
+            <CollapsibleWorkspaceModule title="Red de vínculos"><NetworkDashboard project={project} album={album} /></CollapsibleWorkspaceModule>
           </DynamicErrorBoundary>
         </div>
-      </div>
+      </div></div></CollapsibleWorkspaceModule></div>
     
 
 
             {/* 3. RESUMEN Y AJUSTES DE BARRIDOS DE INTELIGENCIA (REPLAZADO POR TODO EL CONTENIDO DE RESUMEN Y CIERRE) */}
-            <div className="space-y-6">
+            <PerfiladorFlowSection step="report"><div className="space-y-6">
               {/* Overview Dashboard Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {/* Progress Gauge */}
                 <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 flex flex-col items-center text-center justify-between min-h-[190px] relative overflow-hidden shadow-xl">
                   <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-[40px] pointer-events-none"></div>
-                  <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Completitud del Análisis</h4>
+                  <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Estado de los barridos registrados</h4>
                   
                   {(() => {
                     const sweeps = project?.sweeps || [];
-                    const totalSweeps = sweeps.length;
-                    const completedSweeps = sweeps.filter((s: any) => s.status === "Integrado" || s.status === "Rechazado").length;
-                    const completenessPercentage = totalSweeps > 0 
-                      ? Math.round((completedSweeps / totalSweeps) * 100) 
-                      : 100;
+                    const {registered:totalSweeps,resolved:completedSweeps,percent:completenessPercentage}=registeredSweepProgress(sweeps);
                     return (
                       <>
                         <div className="relative flex items-center justify-center h-24 w-24">
@@ -4763,7 +3779,7 @@ const hasMinimumPhotos =
                           </svg>
                           <div className="absolute flex flex-col items-center">
                             <span className="text-xl font-black text-white">{completenessPercentage}%</span>
-                            <span className="text-[8px] text-slate-500 font-bold uppercase">Resuelto</span>
+                            <span className="text-[8px] text-slate-500 font-bold uppercase">{totalSweeps?'Resuelto':'Sin barridos'}</span>
                           </div>
                         </div>
 
@@ -4782,7 +3798,7 @@ const hasMinimumPhotos =
                   <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/5 rounded-full blur-[40px] pointer-events-none"></div>
                   {(() => {
                     const sweeps = project?.sweeps || [];
-                    const pendingSweeps = sweeps.filter((s: any) => s.status === "Pendiente").length;
+                    const pendingSweeps = sweeps.filter((s: any) => s.status === "Pendiente"&&!isPerfiladorVialSweep(s)).length;
                     return (
                       <>
                         <div>
@@ -4878,7 +3894,7 @@ const hasMinimumPhotos =
 
                   return (
                     <>
-                      <div id="report-readiness-sweeps">
+                      <div id="report-readiness-sweeps" className="scroll-mt-52">
                         {reportReadinessGuidanceActive && reportReadyAssessment.blockingReasons.some((reason: any) => reason.domain === "SWEEP_LIFECYCLE") && (
                           <div className="mb-4 rounded-xl border border-red-500/60 bg-red-950/40 px-4 py-3 text-left shadow-lg">
                             <p className="text-[10px] font-black uppercase tracking-wider text-red-300">
@@ -4978,10 +3994,10 @@ const hasMinimumPhotos =
                   );
                 })()}
               </div>
-            </div>
+            </div></PerfiladorFlowSection>
 
-            <div id="report-readiness-institutional" className="flex flex-col items-stretch gap-3 pt-4 border-t border-slate-800">
-              {reportReadinessGuidanceActive && !institutionalProducts.readyForInstitutionalReport && (
+            <PerfiladorFlowSection step="report"><div id="report-readiness-institutional" className="scroll-mt-52 flex flex-col items-stretch gap-3 pt-4 border-t border-slate-800">
+              {!institutionalProducts.readyForInstitutionalReport && (
                 <div className="rounded-xl border border-red-500/60 bg-red-950/40 px-4 py-3 text-left shadow-lg">
                   <p className="text-[10px] font-black uppercase tracking-wider text-red-300">
                     INFORMACIÓN OBLIGATORIA PENDIENTE
@@ -4994,28 +4010,33 @@ const hasMinimumPhotos =
                       <li key={message}>• {message}</li>
                     ))}
                   </ul>
+                  <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                    {!reportReadyAssessment.findingsReady&&<a className="underline" href="#perfilador-step-album">Revisar y confirmar contextos en el álbum</a>}
+                    {!reportReadyAssessment.evidenceReady&&<a className="underline" href="#report-readiness-evidence">Revisar imágenes y archivos</a>}
+                    {!reportReadyAssessment.geographyReady&&<a className="underline" href="#report-readiness-geography">Confirmar la geografía</a>}
+                    {!reportReadyAssessment.hypothesisReady&&<a className="underline" href="#report-readiness-hypothesis">Completar el objetivo del análisis</a>}
+                  </div>
                 </div>
               )}
-              <button
-                type="button"
-                onClick={() => handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)}
-                disabled={isSavingAnalysis}
-                title="Generar Informe Ejecutivo GEOINT y Anexo Técnico"
-                className="w-full bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black px-8 py-4 rounded-xl uppercase tracking-wider text-xs shadow-lg transition active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <span>📄</span> GENERAR INFORME
-              </button>
-              {!institutionalProducts.readyForInstitutionalReport && (
-                ((reportAnalysisCandidates.length > 0 && acceptedReportAnalysisCount === 0 && !isReadOnly) || showInstitutionalAnalysisCreationTrigger) && (
+              {reportExportError&&<div role="alert" aria-label="Error al generar el informe" className="rounded-lg border border-red-500 bg-red-950/60 p-4 text-sm text-red-100"><p className="font-bold">No se pudo completar el informe.</p><p className="break-words">{reportExportError}</p><p>El expediente conserva sus datos. Este aviso permanecerá visible hasta que lo cierres o vuelvas a generar.</p><button type="button" className="mt-2 underline" onClick={()=>setReportExportError(null)}>Cerrar aviso del informe</button></div>}
+              {activeReportProcesses.length>0&&<p role="status" className="rounded border border-amber-500 p-3 text-sm">Procesos en curso antes de emitir el informe: {activeReportProcesses.join(', ')}.</p>}
+              {ingestionPending&&<div role="status" className="rounded-lg border border-amber-600/50 p-3 text-sm text-amber-200">
+                {pendingEvidenceState.status==='ERROR'?"No se pudo comprobar la cola local de archivos. Permite el almacenamiento del navegador y pulsa Reintentar.":pendingEvidenceCount===undefined?"Comprobando las imágenes del expediente…":`${pendingEvidenceCount} archivos o capturas pendientes de integrar${docFiles.length?`; ${docFiles.length} anexos seleccionados sin guardar`:''}. Completa la carga o retira los pendientes en Capturar y agregar fotografías o Anexos.`}
+                {pendingEvidenceState.status==='ERROR'&&<button type="button" onClick={pendingEvidenceState.retry} className="ml-2 underline">Reintentar comprobación</button>}
+              </div>}
+
+      <InstitutionalReportDownloads busy={reportGenerationBusy} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} />
+              <PerfiladorFlowSection step="album"><div id="report-readiness-analysis">{!institutionalProducts.readyForInstitutionalReport && (
+                ((reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly) || showInstitutionalAnalysisCreationTrigger) && (
                   <div className="space-y-3">
-                    {reportAnalysisCandidates.length > 0 && acceptedReportAnalysisCount === 0 && !isReadOnly && (
+                    {reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly && (
                       <button
                         type="button"
                         onClick={() => void handleApproveReportAnalysis()}
                         disabled={isApprovingReportAnalysis}
                         className="w-full bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-100 border border-emerald-500/40 font-black px-4 py-2.5 rounded-lg uppercase tracking-wider text-[10px] transition disabled:opacity-50"
                       >
-                        {isApprovingReportAnalysis ? "Confirmando revisión..." : "Confirmar revisión humana del análisis"}
+                        {isApprovingReportAnalysis ? "Confirmando revisión..." : "Validar el análisis para el informe"}
                       </button>
                     )}
                     {showInstitutionalAnalysisCreationTrigger && (
@@ -5025,13 +4046,14 @@ const hasMinimumPhotos =
                         disabled={isApprovingReportAnalysis}
                         className="w-full bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-100 border border-emerald-500/40 font-black px-4 py-2.5 rounded-lg uppercase tracking-wider text-[10px] transition disabled:opacity-50"
                       >
-                        {isApprovingReportAnalysis ? "Creando análisis..." : "Crear análisis institucional revisado"}
+                        {isApprovingReportAnalysis ? "Guardando vínculos..." : "Confirmar las evidencias y observaciones del análisis"}
                       </button>
                     )}
                   </div>
                 )
               )}
-              {(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") && (
+              </div></PerfiladorFlowSection>
+              {user && (
               <div className="pt-3 border-t border-slate-800 space-y-3">
                 <button
                   type="button"
@@ -5059,14 +4081,7 @@ const hasMinimumPhotos =
                           <span className={isCompleteInstitutionalReportPackage(item) ? "text-emerald-300" : "text-amber-300"}>{item.formatContract !== "DOCX_PDF" ? "LEGACY · 2 DOCX" : item.state === "GENERATED" && !isCompleteInstitutionalReportPackage(item) ? "INCOMPLETO" : item.state}</span>
                         </div>
                         {isCompleteInstitutionalReportPackage(item) && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadInstitutionalPackage(item)}
-                            disabled={isLoadingInstitutionalReportHistory}
-                            className="text-cyan-200 hover:text-cyan-100 font-bold disabled:opacity-50"
-                          >
-                            Descargar paquete · 4 artefactos
-                          </button>
+                          <div className="flex gap-3">{(['PDF','WORD'] as const).map(format=><a key={format} href={storedInstitutionalReportDownloadUrl(item.projectId,item.packageId,format)} className="font-bold text-cyan-200">{format==='PDF'?'Descargar PDF':'Descargar Word'}</a>)}{item.deliveryContract==='DUAL_DOCUMENT_V1'&&(['PDF','WORD'] as const).map(format=><a key={'technical-'+format} href={storedInstitutionalReportDownloadUrl(item.projectId,item.packageId,format,'TECHNICAL')} className="font-bold text-cyan-200">{format==='PDF'?'Respaldo técnico PDF':'Respaldo técnico Word'}</a>)}</div>
                         )}
                       </div>
                     ))}
@@ -5074,7 +4089,7 @@ const hasMinimumPhotos =
                 )}
               </div>
               )}
-            </div>
+            </div></PerfiladorFlowSection>
           </div>
     </section>
       
@@ -5139,10 +4154,11 @@ const hasMinimumPhotos =
                 No es posible generar el Informe y el Anexo Técnico porque existe información obligatoria pendiente o incompleta.
               </p>
               <p className="text-xs text-slate-400">
-                Al pulsar Aceptar se señalarán los apartados que requieren atención.
+                Completa estos pendientes y vuelve a generar el informe.
               </p>
             </div>
 
+            <ul className="space-y-2 text-sm text-amber-100">{institutionalProducts.pendingMessages.map(message=><li key={message}>• {message}</li>)}</ul>
             <div className="flex justify-end pt-1">
               <button
                 type="button"
@@ -5417,7 +4433,7 @@ const hasMinimumPhotos =
                           onChange={(e) => setSelectedAnnexes(prev => ({ ...prev, sweepIncidencia: e.target.checked }))}
                           className="rounded border-slate-800 text-cyan-500 bg-slate-950 focus:ring-cyan-500/30 w-3.5 h-3.5"
                         />
-                        <span>Barrido de Incidencia Delictiva</span>
+                        <span>Minería y Análisis de la Información</span>
                       </label>
                       <label className="flex items-center gap-2 hover:text-slate-200 cursor-pointer select-none text-[11px] text-slate-400 font-medium transition duration-150">
                         <input
@@ -5917,7 +4933,7 @@ const hasMinimumPhotos =
                           return;
                         }
                         await exportToWord(
-                          h.editorialPayload,
+                          {...h.editorialPayload,projectId:project?.id},
                           h.poligono || 'Expediente',
                           resolveVisibleNumeroExpediente(h.editorialPayload || h),
                           user,
@@ -5939,7 +4955,7 @@ const hasMinimumPhotos =
                           alert("Este expediente histórico no contiene el dictamen de PDF para regenerar.");
                           return;
                         }
-                        await generatePdfProgrammatic(h.briefing, { exportMode: "DRAFT" });
+                        await generatePdfProgrammatic(h.briefing, { exportMode: "DRAFT",documentScopeId:project?.id });
                       } catch (err: any) {
                         alert("Error al generar PDF: " + err.message);
                       }
@@ -6053,12 +5069,12 @@ const hasMinimumPhotos =
           {imageDeleteFlow.step === 1 ? (
             <div className="space-y-4">
               <h3 className="text-sm font-black text-red-500 flex items-center gap-2 uppercase tracking-wider">
-                🗑️ Advertencia de eliminación
+                🗑️ Enviar imagen a papelera
               </h3>
               
               <blockquote className="border-l-4 border-red-500 bg-red-950/20 p-3 rounded-r-xl">
                 <p className="text-[11px] text-slate-300 font-medium leading-relaxed">
-                  "Está a punto de eliminar esta imagen del expediente. Esta acción eliminará la evidencia visual y toda la contextualización asociada dentro del sistema."
+                  La imagen y su contexto se enviarán a la papelera. {imageDeleteFlow.photo.territorialRef && !imageDeleteFlow.photo.replacedByInitialPhotoId && <strong className="block mt-2 text-amber-300">También se retirará su vértice o nodo del mapa y cambiará la geometría del expediente. Para cambiar solo la fotografía, cancela y utiliza la sustitución de captura.</strong>}
                 </p>
               </blockquote>
 
@@ -6116,12 +5132,12 @@ const hasMinimumPhotos =
           ) : (
             <div className="space-y-4">
               <h3 className="text-sm font-black text-amber-500 flex items-center gap-2 uppercase tracking-wider">
-                ⚠️ Confirmación irreversible
+                ⚠️ Confirmar envío a papelera
               </h3>
 
               <blockquote className="border-l-4 border-amber-500 bg-amber-950/20 p-3 rounded-r-xl">
                 <p className="text-[11px] text-slate-300 font-medium leading-relaxed">
-                  "Esta acción no puede deshacerse. Al confirmar se perderá permanentemente la imagen, su contextualización territorial, clasificación analítica y vínculos dentro del expediente."
+                  La imagen se conservará temporalmente en la papelera. {imageDeleteFlow.photo.territorialRef && !imageDeleteFlow.photo.replacedByInitialPhotoId && <strong>Se eliminará también su nodo del mapa; recuperar ese nodo requiere reconciliar la geografía.</strong>}
                 </p>
               </blockquote>
 
@@ -6140,7 +5156,7 @@ const hasMinimumPhotos =
                     try {
                       await removePhotoFromAlbum(imageDeleteFlow.photo.id);
                       setImageDeleteFlow(null);
-                      alert("Evidencia visual eliminada definitivamente de forma exitosa.");
+                      alert("Imagen enviada a la papelera. La geografía se actualizó cuando correspondía a un nodo territorial.");
                     } catch (err: any) {
                       alert("Error al eliminar la evidencia visual: " + err.message);
                     }
@@ -6162,10 +5178,10 @@ const hasMinimumPhotos =
         className="max-w-md w-full"
       >
         <h3 className="text-sm font-black text-cyan-400 flex items-center gap-2 mb-2 uppercase tracking-wider">
-          🏪 Confirmación de Hipótesis: INEGI DENUE
+          🏪 Contexto comercial INEGI DENUE
         </h3>
         <p className="text-[11px] text-slate-400 font-medium leading-relaxed mb-3">
-          Se han obtenido los siguientes datos de la actividad comercial (Giros, Concentración y Establecimientos Comerciales). Confirme su incorporación al análisis de hipótesis:
+          Revisa los datos recibidos. Al guardarlos, los establecimientos compatibles con la geografía quedarán disponibles para cruzarlos con las demás evidencias y usarlos como contexto del informe.
         </p>
         <div className="bg-slate-950 border border-slate-850 p-3 rounded-xl text-xs text-slate-300 leading-relaxed font-mono max-h-[160px] overflow-y-auto mb-4 select-all shadow-inner">
           {denueDataConfirm?.content}
@@ -6175,6 +5191,7 @@ const hasMinimumPhotos =
             La fuente DENUE no tiene elegibilidad institucional y no puede incorporarse como dato factual.
           </p>
         )}
+        {denueQueryError&&<p role="alert" className="mb-3 text-sm text-red-300">{denueQueryError}</p>}
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
           <CEIPOLButton
             variant="secondary"
@@ -6186,44 +5203,42 @@ const hasMinimumPhotos =
           <CEIPOLButton
             variant="confirm"
             size="sm"
-            disabled={!canAdmitSourceToInstitutionalContext(denueDataConfirm?.sourceItem)}
+            disabled={isIncorporatingDenue||!canAdmitSourceToInstitutionalContext(denueDataConfirm?.sourceItem)}
+            loading={isIncorporatingDenue}
             onClick={async () => {
-              if (!denueDataConfirm) return;
+              if (!denueDataConfirm||isIncorporatingDenue) return;
+              const scope=project?.id;let committed=false;
               if (!canAdmitSourceToInstitutionalContext(denueDataConfirm.sourceItem)) {
                 alert("DENUE no cuenta con elegibilidad institucional para incorporarse al expediente.");
                 return;
               }
               try {
                 if (isReadOnly || !project?.id) throw new Error("EXPEDIENT_READ_ONLY");
-                const pois = prepareDenuePoisForProject(denueDataConfirm.payload, {
-                  expedienteId: project.id,
-                  canonicalGeography: project.canonicalGeography,
-                  radiusMeters: 500,
-                });
-                if (!pois.length) throw new Error("DENUE_NO_INSTITUTIONAL_STRUCTURED_POIS");
-                await updateProjectDetails({
-                  denuePois: mergeStructuredRecords(
-                    (project as any).denuePois,
-                    pois,
-                    (item) => item.traceabilityId
-                  ),
-                } as any);
+                setIsIncorporatingDenue(true);setDenueQueryError(null);
+                const response=await fetch('/api/perfilador/denue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'incorporate',projectId:project.id,reference:denueDataConfirm.payload.reference}),signal:AbortSignal.timeout(55000)});
+                const saved=await response.json();if(!response.ok)throw Error(saved.error||'No se pudo guardar el contexto DENUE.');
+                committed=true;if(scope!==denueProjectScope.current)return;
+                await reloadDenueAnalyticalWorkflow();
+                window.dispatchEvent(new CustomEvent("perfilador:ordered-source-ready",{detail:{projectId:scope,stage:"denue"}}));
                 await registerSweep({
                   engine: "Giros Comerciales (DENUE)",
                   source: "INEGI DENUE",
                   type: "Directa",
                   relevance: "Medio",
-                  data: denueDataConfirm.content,
+                  data: saved.summary,
                   createVisualEvidence: false
                 } as any);
                 setDenueDataConfirm(null);
-                setToast({ type: "success", message: "✓ Datos comerciales agregados a la hipótesis correctamente" });
+                setToast({ type: "success", message: "Contexto DENUE guardado: "+saved.count+" establecimientos disponibles para el análisis y el informe." });
               } catch (err: any) {
-                alert("Error al registrar barrido: " + err.message);
+                if(scope!==denueProjectScope.current)return;
+                if(committed)setDenueDataConfirm(null);
+                setDenueQueryError(committed?'El contexto DENUE se guardó. Reabre el expediente para recuperar todos sus datos.':err.message||'No se pudo completar la incorporación de DENUE. Revisa el contexto guardado antes de reintentar.');
               }
+              finally{if(scope===denueProjectScope.current)setIsIncorporatingDenue(false);}
             }}
           >
-            Aceptar y Añadir
+            {isIncorporatingDenue?'Guardando contexto…':'Guardar contexto DENUE'}
           </CEIPOLButton>
         </div>
       </DynamicPopup>
@@ -6305,15 +5320,18 @@ const hasMinimumPhotos =
           pointerEvents: "none" 
         }}
       >
-        <TacticalMaps
+        <CollapsibleWorkspaceModule title="Mapas de análisis"><TacticalMaps
           album={album}
           analysisResult={analysisResult}
           analysisRadius={analysisRadius}
           analysisPolygon={analysisPolygon}
           manualPois={manualPois}
           geometryType={project?.geometryType || "individual"}
-        />
-        <TacticalCharts analysisResult={analysisResult} />
+        /></CollapsibleWorkspaceModule>
+        <section className="rounded-lg border border-slate-700 p-4" aria-label="Estadísticas territoriales">
+          <h3 className="font-semibold text-slate-200">Estadísticas territoriales</h3>
+          <p className="text-sm text-slate-400">Consulte las cifras y gráficas disponibles en el panel de incidencia del expediente, con su fuente y periodo. La ausencia de datos no acredita cero incidentes ni una tendencia futura.</p>
+        </section>
       </div>
 
       {/* TOAST DE GOBERNANZA CEIPOL */}

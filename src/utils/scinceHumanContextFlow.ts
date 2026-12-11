@@ -61,10 +61,12 @@ export function createScinceHumanContextFlow(deps: Dependencies) {
           emit({status:"GEOMETRIA_NO_COMPATIBLE",result:null,message:"La geometría canónica es inválida; no se consultó la fuente."});
         } else if (result.code === "SCINCE_RADIUS_CONFIGURATION_REQUIRED") {
           emit({status:"NO_DISPONIBLE",result:null,message:"Falta configuración institucional aprobada del radio SCINCE."});
+        } else if(result.code==='SCINCE_RESULT_TRANSPORT_LIMIT'){
+          emit({status:'ERROR',result:null,message:'La fuente respondió, pero su resultado supera el límite de transporte seguro. No se recortaron las unidades censales ni se incorporó un resultado parcial.'});
         } else if (result.code === "MULTIUNIT_QUERY_LIMIT_EXCEEDED" || result.code === "SCINCE_QUERY_TIMEOUT") {
-          emit({status:"ERROR",result:null,message:result.code});
+          emit({status:"ERROR",result:null,message:result.code==='SCINCE_QUERY_TIMEOUT'?'La consulta territorial tardó más de lo permitido. Inténtala de nuevo; no se incorporaron resultados parciales.':'El área incluye más unidades censales que la capacidad de esta consulta. Revisa la geografía y su cobertura; no se recortaron ni incorporaron resultados parciales.'});
         } else {
-          emit({ status: "NO_DISPONIBLE", result: null, message: "No hay contexto SCINCE canónico disponible para la geografía vigente." });
+          emit({ status: "NO_DISPONIBLE", result: null, message: "La fuente censal no está disponible o no pudo verificarse para la geografía vigente. Los datos ya guardados se conservan." });
         }
       } catch {
         if (!disposed && request === sequence) emit({ status: "ERROR", result: null, message: "No fue posible consultar SCINCE. Intente nuevamente." });
@@ -101,6 +103,7 @@ export function createScinceHumanContextFlow(deps: Dependencies) {
         if (!sameContext(context)) return;
         deps.setAnalysisResult(analysis);
         emit({ status: "INCORPORADO", result: null, message: "Contexto sociodemográfico observado incorporado." });
+        if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent("perfilador:ordered-source-ready",{detail:{projectId:context.projectId,stage:"scince"}}));
       } catch {
         if (!disposed) emit({ status: "ERROR", result: null, message: "No fue posible confirmar la incorporación de SCINCE. Revise el expediente antes de reintentar." });
       }

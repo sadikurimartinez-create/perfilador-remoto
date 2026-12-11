@@ -1,3 +1,7 @@
+import type {ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjective';
+import {projectOperationalExecutive,operationalBackingReferences} from '@/utils/operationalExecutiveProjection';
+import {embedInstitutionalTechnicalBacking} from '@/utils/institutionalTechnicalBacking';
+import {canonicalJsonChunks} from "@/utils/canonicalJsonChunks";
 import {
   collection,
   doc,
@@ -6,6 +10,9 @@ import {
   runTransaction,
   type Firestore,
 } from "firebase/firestore";
+import {rebuildSelectedInstitutionalModels} from '@/utils/pandillasSelectedInstitutionalModels';
+import {governDocx,type DocumentEmblems} from '@/utils/unifiedReportPresentation';
+import {assertDocumentGovernance,type DocumentGovernance} from '@/utils/documentGovernance';
 import {
   getBlob,
   getMetadata,
@@ -20,15 +27,15 @@ import { getAuthorizedInstitutionalReportSource } from "@/lib/institutionalRepor
 import type { AuthorizedInstitutionalReportSource } from "@/services/institutionalReportSourceService";
 import { buildInstitutionalGenerationModels } from "@/utils/institutionalGenerationModels";
 import { enrichInstitutionalPayloadWithCrimeIncidenceVisuals } from "@/utils/crimeIncidenceInstitutionalPayloadBridge";
-import { assertReconciledDocumentSemanticAudit, reconcileDocumentSemanticAudit, reconcileMaterializedDocument, canonicalSemanticValue } from "@/utils/institutionalDocumentSemanticIntegrity";
-import { buildExecutiveGeointTechnicalAnnexModel } from "@/utils/executiveGeointTechnicalAnnexModel";
+import { assertReconciledDocumentSemanticAudit, reconcileDocumentSemanticAudit, reconcileMaterializedDocument, canonicalSemanticValue, equalCanonicalSemanticValues } from "@/utils/institutionalDocumentSemanticIntegrity";
+import { buildExecutiveGeointTechnicalAnnexModel,type ExecutiveGeointTechnicalAnnexModel } from "@/utils/executiveGeointTechnicalAnnexModel";
 import { renderExecutiveGeointWordDocument } from "@/utils/executiveGeointWordRenderer";
 import { renderExecutiveGeointTechnicalAnnexWordDocument } from "@/utils/executiveGeointTechnicalAnnexWordRenderer";
 import { assertInstitutionalDocxPhysicalParity, renderInstitutionalPdfFromDocx, institutionalAnnexRequiredVisualIds } from "@/utils/institutionalPdfRenderer";
 import { Packer } from "docx";
 import { invokeInstitutionalReportBoundary } from "@/utils/institutionalReportBoundaryTransport";
 import { getScinceDocumentContext } from '@/lib/scinceDocumentActions';
-type ScinceAdmission=Parameters<typeof buildInstitutionalGenerationModels>[5];
+type ScinceAdmission=NonNullable<Parameters<typeof buildInstitutionalGenerationModels>[5]>;
 type PackageDiagnosticStage='PACKAGE_REAUTHORIZATION'|'PACKAGE_SOURCE_AUTHORITY'|'PACKAGE_LINEAGE_VALIDATION'|'PACKAGE_LINEAGE_INPUT_COMPARISON'|'PACKAGE_HASHING'|'PACKAGE_RESERVATION'|'PACKAGE_DOCX_STORAGE'|'PACKAGE_PDF_STORAGE'|'PACKAGE_MANIFEST_UPDATE'|'PACKAGE_FINALIZATION'|'PACKAGE_IDEMPOTENCY';
 type PackageDiagnostic=(stage:PackageDiagnosticStage)=>void;
 
@@ -168,6 +175,12 @@ export interface InstitutionalReportPackageArtifact {
 }
 
 export interface InstitutionalReportPackageManifest {
+  objectiveNarrativeEdition?:typeof ANALYSIS_OBJECTIVE_NARRATIVE_EDITION;
+  documentGovernance?:DocumentGovernance;
+  deliveryContract?:'SINGLE_DOCUMENT_V1'|'DUAL_DOCUMENT_V1';
+  editorialContract?:'INSTITUTIONAL_CHAPTERS_V2'|'INSTITUTIONAL_CHAPTERS_V3'|'INSTITUTIONAL_CHAPTERS_V4'|'INSTITUTIONAL_CHAPTERS_V5';
+  renderingContract?:'COMPACT_LOSSLESS_TRACE_V1'|'DECISION_SUMMARY_V2'|'OPERATIONAL_EXECUTIVE_V1';
+  generationScope?:AuthorizedInstitutionalReportSource['reportScope'];
   packageId: string;
   projectId: string;
   numeroExpediente: string;
@@ -386,13 +399,18 @@ export async function sha256Blob(blob: Blob): Promise<string> {
 }
 
 export async function buildInstitutionalContractFingerprint(value: unknown): Promise<string> {
+  if(typeof window==='undefined'){
+    const {createHash}=await import(/* webpackIgnore: true */ 'node:crypto');
+    const digest=createHash('sha256');for(const chunk of canonicalJsonChunks(value,'contract'))digest.update(chunk);return 'sha256:'+digest.digest('hex');
+  }
   const bytes = new TextEncoder().encode(JSON.stringify(canonicalize(value)));
-  return `sha256:${await sha256Bytes(bytes.buffer as ArrayBuffer)}`;
+  return 'sha256:'+await sha256Bytes(bytes.buffer as ArrayBuffer);
 }
 
 export async function buildInstitutionalPackageLineage(authorized: AuthorizedInstitutionalReportSource, context: any) {
   return {
     projectId: authorized.projectId, expedienteId: authorized.projectId,
+    ...(authorized.reportScope?{selectionScope:structuredClone(authorized.reportScope)}:{}),
     authorizedSourceFingerprint: authorized.sourceFingerprint,
     sourceProjectionFingerprint: await buildInstitutionalContractFingerprint(authorized.project),
     semanticIntegrityFingerprint: await buildInstitutionalContractFingerprint(context.documentModel.semanticIntegrity),
@@ -400,8 +418,12 @@ export async function buildInstitutionalPackageLineage(authorized: AuthorizedIns
   };
 }
 
+/** Private process-local proof: a serialized/client-supplied package cannot carry this identity. */
+const constructedServerPackages=new WeakMap<object,{snapshotHash:string;lineage:unknown;sourceFingerprint:string;actorUid:string;artifactHashes:string[]}>();
 /** Recompute from the server-authorized projection, rather than trusting client seals. */
-async function validateInstitutionalPackageLineage(authorized: AuthorizedInstitutionalReportSource, input: any,admit:ScinceAdmission,diagnosticStage?:PackageDiagnostic) {
+async function validateInstitutionalPackageLineage(authorized: AuthorizedInstitutionalReportSource, input: any,admit:ScinceAdmission,diagnosticStage?:PackageDiagnostic,releaseMemory?:()=>Promise<void>) {
+  await releaseMemory?.();
+  if(authorized.reportScope&&(authorized.reportScope.kind!=='SELECTED_EXISTING_FINAL_INPUTS_ONLY'||!Number.isSafeInteger(authorized.reportScope.draftVersion)||authorized.reportScope.draftVersion<1||!/^[a-f0-9]{64}$/.test(authorized.reportScope.contentFingerprint)||!/^sha256:[a-f0-9]{64}$/.test(authorized.reportScope.originalSourceFingerprint)))throw new Error('REPORT_PACKAGE_SELECTION_SCOPE_INVALID');
   const context = input.generationContext;
   if (context?.projectId !== authorized.projectId || context?.numeroExpediente !== input.numeroExpediente ||
     context?.generatedAt !== input.generatedAt || context?.institutionalReportInput?.projectId !== authorized.projectId ||
@@ -410,83 +432,149 @@ async function validateInstitutionalPackageLineage(authorized: AuthorizedInstitu
   assertReconciledDocumentSemanticAudit(context?.annexModel?.technicalMetadata?.semanticIntegrity);
   if (!input.pdfArtifacts?.executive || !input.pdfArtifacts?.annex || input.pdfArtifacts.parity.status !== "PASS") throw new Error("REPORT_PACKAGE_COMPLETE_PRODUCT_REQUIRED");
   const supplied = context.lineage;
-  if (!supplied || canonicalSemanticValue(supplied) !== canonicalSemanticValue(await buildInstitutionalPackageLineage(authorized, context))) throw new Error("REPORT_PACKAGE_LINEAGE_MISMATCH");
+  if (!supplied || !equalCanonicalSemanticValues(supplied, await buildInstitutionalPackageLineage(authorized, context))) throw new Error("REPORT_PACKAGE_LINEAGE_MISMATCH");
+  const receipt=constructedServerPackages.get(input);
+  if(receipt){
+    if(receipt.sourceFingerprint!==authorized.sourceFingerprint||receipt.actorUid!==authorized.actor.uid||!equalCanonicalSemanticValues(receipt.lineage,supplied))throw Error('REPORT_PACKAGE_LINEAGE_MISMATCH:SERVER_RECEIPT');
+    const currentScince = await admit(authorized.projectId, context.institutionalReportInput.geography);
+    if(!equalCanonicalSemanticValues(currentScince,context.institutionalReportInput.scinceContext))throw Error('REPORT_PACKAGE_LINEAGE_MISMATCH:SCINCE_ADMISSION_CHANGED');
+    const currentSnapshotHash=await buildInstitutionalSnapshotHash(context);
+    const actualHashes=await Promise.all([input.reportBlob,input.annexBlob,input.pdfArtifacts.executive,input.pdfArtifacts.annex].map(blob=>sha256Blob(blob)));
+    if(currentSnapshotHash!==receipt.snapshotHash||actualHashes.some((hash,index)=>hash!==receipt.artifactHashes[index]))throw Error('REPORT_PACKAGE_LINEAGE_MISMATCH:SERVER_PACKAGE_CHANGED');
+    return currentSnapshotHash;
+  }
+  if(context.deliveryContract==='SINGLE_DOCUMENT_V1'||context.deliveryContract==='DUAL_DOCUMENT_V1')throw Error('REPORT_SERVER_AUTHORITY_REQUIRED');
+  await releaseMemory?.();
   const payload = await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({ ...authorized.project,
-    projectId: authorized.projectId, expedienteId: authorized.projectId, personaPerfiladora: authorized.actor.displayName });
-  const expected = await buildInstitutionalGenerationModels(payload, authorized.project.nombre || "Expediente", authorized.project.numeroExpediente, authorized.actor, input.generatedAt,
-    admit);
-  const same = (a: unknown, b: unknown, code: string) => { if (canonicalSemanticValue(a) !== canonicalSemanticValue(b)) throw new Error(`REPORT_PACKAGE_LINEAGE_MISMATCH:${code}`); };
+    projectId: authorized.projectId, expedienteId: authorized.projectId, personaPerfiladora: authorized.project.createdBy || authorized.actor.displayName });
+  const expected = authorized.reportScope
+    ?rebuildSelectedInstitutionalModels(payload,authorized.project.nombre||'Expediente',input.generatedAt,authorized.project.numeroExpediente)
+    :await buildInstitutionalGenerationModels(payload, authorized.project.nombre || authorized.project.name || "Expediente", authorized.project.numeroExpediente, authorized.actor, input.generatedAt,admit);
+  await releaseMemory?.();
+  const same = (a: unknown, b: unknown, code: string) => { if (!equalCanonicalSemanticValues(a, b)) throw new Error(`REPORT_PACKAGE_LINEAGE_MISMATCH:${code}`); };
   diagnosticStage?.('PACKAGE_LINEAGE_INPUT_COMPARISON');
   same(expected.institutionalReportInput, context.institutionalReportInput, "P2_INPUT");
+  await releaseMemory?.();
   diagnosticStage?.('PACKAGE_LINEAGE_VALIDATION');
   same(expected.executiveModel, context.executiveModel, "P4_MODEL");
+  await releaseMemory?.();
   same(expected.principalTerritorialMapSpec, context.principalTerritorialMapSpec, "P3_MAP");
+  await releaseMemory?.();
   expected.documentModel.visualPlacements = expected.documentModel.visualPlacements.map(placement => ({ ...placement,
     ...(context.documentModel.visualPlacements.find((item: any) => item.visualId === placement.visualId)?.assetState !== undefined
       ? { assetState: context.visualAssetsById[placement.visualId]?.data?.byteLength ? "ASSET_RENDERED" : "ASSET_MISSING" } : {}) }));
   expected.documentModel.semanticIntegrity = reconcileMaterializedDocument(expected.documentModel, context.visualAssetsById);
-  const report = renderExecutiveGeointWordDocument(expected.documentModel, { visualAssetsById: context.visualAssetsById, institutionalLogos: context.institutionalLogos });
-  expected.documentModel.semanticIntegrity = reconcileDocumentSemanticAudit(expected.documentModel.semanticIntegrity!, report.renderAudit, expected.documentModel.sections, expected.documentModel.visualPlacements);
+  const report = await packRenderedDocument(() => {
+    const rendered = renderExecutiveGeointWordDocument(expected.documentModel, { visualAssetsById: context.visualAssetsById, institutionalLogos: context.institutionalLogos });
+    expected.documentModel.semanticIntegrity = reconcileDocumentSemanticAudit(expected.documentModel.semanticIntegrity!, rendered.renderAudit, expected.documentModel.sections, expected.documentModel.visualPlacements);
+    return rendered;
+  },authorized.project.documentGovernance,'Informe institucional',context.documentEmblems);
+  await releaseMemory?.();
   same(expected.documentModel, context.documentModel, "P5_DOCUMENT");
+  await releaseMemory?.();
   const audit = expected.principalTerritorialMapSpec?.denueRenderAudit;
   const annex = buildExecutiveGeointTechnicalAnnexModel(expected.institutionalReportInput, expected.executiveModel, expected.visualComposition, expected.documentModel, {
     denueContextualSummary: audit ? { contextualUniverseCount: audit.denueAvailableCount, contextualDisplayedCount: audit.denueRenderedCount,
       selectionPolicy: audit.displayPolicy, methodology: "B.4/B.5 governed contextual cartography", limitations: audit.disclosures,
       sourceReferences: audit.sourceReferences, traceabilityIds: audit.traceabilityIds } : null });
   same(annex, context.annexModel, "P5_ANNEX");
-  const annexRender = renderExecutiveGeointTechnicalAnnexWordDocument(annex, { visualAssetsById: context.visualAssetsById, institutionalLogos: context.institutionalLogos });
+  await releaseMemory?.();
+  const annexRender = await packRenderedDocument(() => renderExecutiveGeointTechnicalAnnexWordDocument(annex, { visualAssetsById: context.visualAssetsById, institutionalLogos: context.institutionalLogos }),authorized.project.documentGovernance,'Anexo técnico',context.documentEmblems);
+  await releaseMemory?.();
   for (const [blob, rendered, model, kind] of [[input.reportBlob, report, expected.documentModel, "EXECUTIVE_REPORT"], [input.annexBlob, annexRender, annex, "TECHNICAL_ANNEX"]] as const) {
     const actualBytes = new Uint8Array(await blob.arrayBuffer());
-    const expectedBytes = await Packer.toBuffer(rendered.document);
+    const expectedBytes = rendered.bytes;
     await assertInstitutionalDocxPhysicalParity(actualBytes, expectedBytes);
-    const pdf = await renderInstitutionalPdfFromDocx(actualBytes, { kind, projectId: authorized.projectId, numeroExpediente: input.numeroExpediente,
+    await releaseMemory?.();
+    const pdf = await renderInstitutionalPdfFromDocx(actualBytes, { kind, projectId: authorized.projectId, numeroExpediente: input.numeroExpediente,...(authorized.project.documentGovernance?{documentGovernance:authorized.project.documentGovernance}:{}),
       documentModel: model, semanticIntegrity: expected.documentModel.semanticIntegrity,
       requiredVisualIds: kind === "EXECUTIVE_REPORT" ? expected.documentModel.semanticIntegrity!.requiredVisualIds : institutionalAnnexRequiredVisualIds(annex, expected.documentModel.semanticIntegrity!.requiredVisualIds),
-      renderedVisualIds: rendered.renderAudit.renderedVisualIds, missingVisualAssetIds: rendered.renderAudit.missingVisualAssetIds,
+      renderedVisualIds: rendered.audit.renderedVisualIds, missingVisualAssetIds: rendered.audit.missingVisualAssetIds,
       state: "GENERATED", certified: false, published: false });
     if (await sha256Blob(kind === "EXECUTIVE_REPORT" ? input.pdfArtifacts.executive : input.pdfArtifacts.annex) !== pdf.parity.pdfSha256) throw new Error("REPORT_PACKAGE_LINEAGE_MISMATCH:P6_PDF_BYTES");
+    await releaseMemory?.();
   }
 }
 
+/** Only packed bytes and the small render audit escape this scope, so Word trees can be collected before PDF work. */
+async function packRenderedDocument<T>(render:()=>{document:Parameters<typeof Packer.toBuffer>[0];renderAudit:T},governance?:DocumentGovernance,title='Informe institucional',emblems?:DocumentEmblems,stampOnly=false,technicalBacking?:unknown) {
+  const rendered=render();
+  let bytes=await Packer.toBuffer(rendered.document);
+  if(governance){assertDocumentGovernance(governance);if(!emblems)throw Error('DOCUMENT_EMBLEM_UNAVAILABLE');bytes=Buffer.from(await governDocx(new Uint8Array(bytes),governance,title,emblems,false,stampOnly));}
+  if(technicalBacking)bytes=Buffer.from(await embedInstitutionalTechnicalBacking(new Uint8Array(bytes),technicalBacking));
+  return {bytes,audit:rendered.renderAudit};
+}
+
+export type ReportPackageBuildStage = 'VISUALS_HYDRATED' | 'AUDIT_RECONCILED' | 'REPORT_RENDERED' | 'ANNEX_MODELED' | 'ANNEX_RENDERED' | 'REPORT_DOCX_READY' | 'ANNEX_DOCX_READY' | 'EXECUTIVE_PDF_READY' | 'ANNEX_PDF_READY' | 'LINEAGE_READY';
+
 /** Same generation/models/renderers as historical packages; caller supplies only an authorized source. */
 export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedInstitutionalReportSource,
-  overrides:{models?:(payload:any,generatedAt:string)=>Promise<any>;visuals?:(models:any,generatedAt:string)=>Promise<any>;now?:()=>string;admit?:ScinceAdmission}={}) {
+  overrides:{charts?:(annex:ExecutiveGeointTechnicalAnnexModel,assets:Record<string,any>)=>Promise<void>;models?:(payload:any,generatedAt:string)=>Promise<any>;visuals?:(models:any,generatedAt:string)=>Promise<any>;now?:()=>string;admit?:ScinceAdmission;diagnosticStage?:(stage:ReportPackageBuildStage)=>void;releaseMemory?:()=>Promise<void>;documentEmblems?:DocumentEmblems}={}) {
   if(typeof window!=='undefined' || source.action!=='GENERATE_REPORT')throw new Error('REPORT_SERVER_AUTHORITY_REQUIRED');
   if(!overrides.visuals || (!overrides.models && !overrides.admit))throw new Error('REPORT_SERVER_DEPENDENCIES_REQUIRED');
+  const trace=(stage:ReportPackageBuildStage)=>{try{overrides.diagnosticStage?.(stage);}catch{/* Diagnostics do not affect generation. */}};
   const generatedAt=(overrides.now ?? (()=>new Date().toISOString()))();
   const payload=await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({...source.project,projectId:source.projectId,expedienteId:source.projectId,
-    personaPerfiladora:source.actor.displayName,sourceAuthority:{projectId:source.projectId,sourceFingerprint:source.sourceFingerprint,action:source.action}});
+    personaPerfiladora:source.project.createdBy || source.actor.displayName,sourceAuthority:{projectId:source.projectId,sourceFingerprint:source.sourceFingerprint,action:source.action}});
   const models=overrides.models ? await overrides.models(payload,generatedAt) : await buildInstitutionalGenerationModels(payload,
-    source.project.nombre || 'Expediente',source.project.numeroExpediente,source.actor,generatedAt,overrides.admit);
+    source.project.nombre || source.project.name || 'Expediente',source.project.numeroExpediente,source.actor,generatedAt,overrides.admit);
   if(models.projectId!==source.projectId)throw new Error('REPORT_PACKAGE_IDENTITY_CONFLICT');
   const compact=source.project.iaAnalysis?.scinceCanonicalSnapshot?.schemaVersion==='SCINCE_COMPACT_SNAPSHOT_V2';
   if(compact && (models.institutionalReportInput.scinceContext?.publicationStatus!=='PUBLISHABLE' || !models.institutionalReportInput.scinceContext.compactVerification))
     throw new Error('SCINCE_COMPACT_REPORT_REJECTED');
-  const visual=await overrides.visuals(models,generatedAt);
-  const context:any={...models,...visual,sourceAuthority:payload.sourceAuthority};
+  const visual=await overrides.visuals(models,generatedAt);trace('VISUALS_HYDRATED');
+  const context:any={...models,...visual,sourceAuthority:payload.sourceAuthority,...(source.project.documentGovernance?{documentGovernance:source.project.documentGovernance,documentEmblems:overrides.documentEmblems}:{})};
   context.documentModel.visualPlacements=context.documentModel.visualPlacements.map((p:any)=>({...p,assetState:context.visualAssetsById[p.visualId]?.data?'ASSET_RENDERED':'ASSET_MISSING'}));
-  context.documentModel.semanticIntegrity=reconcileMaterializedDocument(context.documentModel,context.visualAssetsById);
-  const report=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos});
-  context.documentModel.semanticIntegrity=reconcileDocumentSemanticAudit(context.documentModel.semanticIntegrity,report.renderAudit,context.documentModel.sections,context.documentModel.visualPlacements);
-  assertReconciledDocumentSemanticAudit(context.documentModel.semanticIntegrity);
+  context.documentModel.semanticIntegrity=reconcileMaterializedDocument(context.documentModel,context.visualAssetsById);trace('AUDIT_RECONCILED');
+  const dual=source.project.documentGovernance?.module==='Per'&&!source.reportScope;
+  const unified=!!source.project.documentGovernance&&source.project.documentGovernance.module!=='Pan'&&!source.reportScope&&!dual;
+  if(unified||dual)context.documentModel.technicalMetadata.editorialContract='INSTITUTIONAL_CHAPTERS_V5';
   const audit=context.principalTerritorialMapSpec?.denueRenderAudit;
   const annex=buildExecutiveGeointTechnicalAnnexModel(context.institutionalReportInput,context.executiveModel,context.visualComposition,context.documentModel,{
     denueContextualSummary:audit?{contextualUniverseCount:audit.denueAvailableCount,contextualDisplayedCount:audit.denueRenderedCount,
       selectionPolicy:audit.displayPolicy,methodology:'B.4/B.5 governed contextual cartography',limitations:audit.disclosures,sourceReferences:audit.sourceReferences,traceabilityIds:audit.traceabilityIds}:null});
-  context.annexModel=annex;
-  const annexRender=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos});
-  assertReconciledDocumentSemanticAudit(annex.technicalMetadata.semanticIntegrity);
-  const reportBlob=new Blob([new Uint8Array(await Packer.toBuffer(report.document))],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-  const annexBlob=new Blob([new Uint8Array(await Packer.toBuffer(annexRender.document))],{type:reportBlob.type});
-  const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,
+  if(dual){
+    const completeModel=context.documentModel,projection=projectOperationalExecutive(completeModel,context.visualAssetsById);
+    annex.technicalMetadata.completeSourceDocumentModel=completeModel;
+    annex.technicalMetadata.operationalSelection=projection.selection;
+    annex.technicalMetadata.operationalSynthesis=projection.model.technicalMetadata.operationalSynthesis;
+    annex.technicalMetadata.reviewedAssistantSources=context.institutionalReportInput.reviewedAssistantSources??[];
+    const traceSection=annex.sections.find(s=>s.sectionId==='technical-traceability');
+    if(traceSection){traceSection.content.push('El archivo Word contiene institutional-backing.zip con institutional-trace.json; el PDF integra los datos de trazabilidad. Ambos pertenecen a esta versión del paquete. Las comprobaciones propuestas son derivaciones pendientes de valoración de la PPC; la contextualización de origen conserva su alcance.');traceSection.tables.push({headers:['Referencias ejecutivas','Apartado de origen','Párrafo íntegro en respaldo'],rows:operationalBackingReferences(completeModel,projection.selection)});}
+    annex.technicalMetadata.reservedSections=canonicalSemanticValue(annex.sections);
+    context.documentModel=projection.model;context.deliveryContract='DUAL_DOCUMENT_V1';
+  }
+  context.annexModel=annex;if(annex.sections.some(section=>section.charts?.length)){if(!overrides.charts)throw Error('REPORT_SERVER_CHART_DEPENDENCY_REQUIRED');await overrides.charts(annex,context.visualAssetsById);}trace('ANNEX_MODELED');
+  if(unified)context.deliveryContract='SINGLE_DOCUMENT_V1';
+  const supplement=unified?renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,integrated:true,editorialRevision:'V5',alreadyRenderedVisualIds:unified?['principal-territorial-map','scince-cover-territorial-map'].filter(id=>context.visualAssetsById[id]?.data?.byteLength):context.documentModel.semanticIntegrity.renderedVisualIds,alreadyCoveredContent:context.documentModel.sections.flatMap((s:any)=>s.content)}):null;
+  const reportPacked=await packRenderedDocument(()=>{
+    const rendered=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...((unified||dual)?{chapterLayout:dual?'OPERATIONAL_V1' as const:'V3' as const,documentGovernance:context.documentGovernance,documentEmblems:context.documentEmblems}:{}),...(supplement?{supplementary:{children:supplement.children,sections:supplement.sectionChildren,...supplement.renderAudit}}:{})});trace('REPORT_RENDERED');
+    context.documentModel.semanticIntegrity=reconcileDocumentSemanticAudit(context.documentModel.semanticIntegrity,rendered.renderAudit,context.documentModel.sections,context.documentModel.visualPlacements);
+    assertReconciledDocumentSemanticAudit(context.documentModel.semanticIntegrity);return rendered;
+  },source.project.documentGovernance,'Informe institucional',overrides.documentEmblems,unified||dual);
+  const reportBlob=new Blob([new Uint8Array(reportPacked.bytes)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  trace('REPORT_DOCX_READY');await overrides.releaseMemory?.();
+  const annexPacked=unified?reportPacked:await packRenderedDocument(()=>{
+    const rendered=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos});
+    assertReconciledDocumentSemanticAudit(annex.technicalMetadata.semanticIntegrity);return rendered;
+  },source.project.documentGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined);
+  const annexBlob=unified?reportBlob:new Blob([new Uint8Array(annexPacked.bytes)],{type:reportBlob.type});trace('ANNEX_DOCX_READY');await overrides.releaseMemory?.();
+  const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,...(source.project.documentGovernance?{documentGovernance:source.project.documentGovernance}:{}),
     state:'GENERATED' as const,certified:false as const,published:false as const};
-  const executive=await renderInstitutionalPdfFromDocx(new Uint8Array(await reportBlob.arrayBuffer()),{...common,kind:'EXECUTIVE_REPORT',documentModel:context.documentModel,
-    requiredVisualIds:context.documentModel.semanticIntegrity.requiredVisualIds,renderedVisualIds:report.renderAudit.renderedVisualIds,missingVisualAssetIds:report.renderAudit.missingVisualAssetIds});
-  const technical=await renderInstitutionalPdfFromDocx(new Uint8Array(await annexBlob.arrayBuffer()),{...common,kind:'TECHNICAL_ANNEX',documentModel:annex,
-    requiredVisualIds:institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds),renderedVisualIds:annexRender.renderAudit.renderedVisualIds,missingVisualAssetIds:annexRender.renderAudit.missingVisualAssetIds});
-  context.lineage=await buildInstitutionalPackageLineage(source,context);
-  return {projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,generatedAt,generatedBy:source.actor,generationContext:context,reportBlob,annexBlob,
+  const executive=await renderInstitutionalPdfFromDocx(new Uint8Array(await reportBlob.arrayBuffer()),{...common,kind:'EXECUTIVE_REPORT',documentModel:context.documentModel,...(unified?{integratedDocument:true,dataAppendixModel:annex}:{}),
+    requiredVisualIds:unified?[...new Set([...context.documentModel.semanticIntegrity.requiredVisualIds,...institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds)])]:context.documentModel.semanticIntegrity.requiredVisualIds,renderedVisualIds:reportPacked.audit.renderedVisualIds,missingVisualAssetIds:reportPacked.audit.missingVisualAssetIds});
+  await overrides.releaseMemory?.();
+  trace('EXECUTIVE_PDF_READY');
+  if(dual&&executive.parity.pageCount>4)throw Error('REPORT_EXECUTIVE_CAPACITY_REQUIRES_REVIEW');
+  const technical=unified?executive:await renderInstitutionalPdfFromDocx(new Uint8Array(await annexBlob.arrayBuffer()),{...common,kind:'TECHNICAL_ANNEX',documentModel:annex,semanticIntegrity:annex.technicalMetadata.semanticIntegrity,
+    requiredVisualIds:institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds),renderedVisualIds:annexPacked.audit.renderedVisualIds,missingVisualAssetIds:annexPacked.audit.missingVisualAssetIds});
+  await overrides.releaseMemory?.();
+  trace('ANNEX_PDF_READY');
+  context.lineage=await buildInstitutionalPackageLineage(source,context);trace('LINEAGE_READY');
+  const built={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,generatedAt,generatedBy:source.actor,generationContext:context,reportBlob,annexBlob,
     pdfArtifacts:{executive:executive.blob,annex:technical.blob,parity:{status:'PASS' as const,sourceDocxHashes:[executive.parity.sourceDocxSha256,technical.parity.sourceDocxSha256]}}};
+  if(!overrides.models){constructedServerPackages.set(built,{snapshotHash:await buildInstitutionalSnapshotHash(context),lineage:structuredClone(context.lineage),sourceFingerprint:source.sourceFingerprint,actorUid:source.actor.uid,artifactHashes:[executive.parity.sourceDocxSha256,technical.parity.sourceDocxSha256,executive.parity.pdfSha256,technical.parity.pdfSha256]});}
+  return built;
 }
 
 export async function buildInstitutionalSnapshotHash(context: any): Promise<string> {
@@ -500,7 +588,9 @@ export async function buildInstitutionalSnapshotHash(context: any): Promise<stri
       sha256: binary ? `sha256:${await sha256Bytes(binary)}` : null,
     };
   }));
-  const canonical = canonicalize({
+  const canonical = {
+    ...(context.documentGovernance?{documentGovernance:context.documentGovernance}:{}),
+    ...(context.deliveryContract?{deliveryContract:context.deliveryContract,annexModel:context.annexModel}:{}),
     sourceAuthority: context.sourceAuthority,
     institutionalReportInput: context.institutionalReportInput,
     generatedAt: context.generatedAt,
@@ -509,15 +599,13 @@ export async function buildInstitutionalSnapshotHash(context: any): Promise<stri
     documentModel: context.documentModel,
     ...(context.principalTerritorialMapSpec ? { principalTerritorialMapSpec: context.principalTerritorialMapSpec } : {}),
     visualAssets: visualAssets.sort((a, b) => a.id.localeCompare(b.id)),
-  });
-  const canonicalBytes = new TextEncoder().encode(JSON.stringify(canonical));
-  return `sha256:${await sha256Bytes(canonicalBytes.buffer as ArrayBuffer)}`;
+  };
+  return buildInstitutionalContractFingerprint(canonical);
 }
 
 export async function buildInstitutionalMapSpecHash(mapSpec: unknown): Promise<string | null> {
   if (!mapSpec) return null;
-  const canonicalBytes = new TextEncoder().encode(JSON.stringify(canonicalize(mapSpec)));
-  return `sha256:${await sha256Bytes(canonicalBytes.buffer as ArrayBuffer)}`;
+  return buildInstitutionalContractFingerprint(mapSpec);
 }
 
 export function createInstitutionalReportPackageId(): string {
@@ -526,6 +614,7 @@ export function createInstitutionalReportPackageId(): string {
 
 export function buildVersionedReportPackageFilenames(numeroExpediente: string, version: number) {
   const safeNumber = sanitizeExpedienteFilePart(numeroExpediente, "NO_ASIGNADO");
+  if(/^[A-Z]{2,8}-\d{6}-\d{2,}-(?:Min|Per|Pan|Inu|Geo)$/.test(numeroExpediente))return {executiveReport:`${safeNumber}-v.${version}-informe.docx`,technicalAnnex:`${safeNumber}-v.${version}-anexo.docx`,executivePdf:`${safeNumber}-v.${version}-informe.pdf`,technicalAnnexPdf:`${safeNumber}-v.${version}-anexo.pdf`};
   return {
     executiveReport: `${safeNumber}_INFORME_v${version}.docx`,
     technicalAnnex: `${safeNumber}_ANEXO_TECNICO_v${version}.docx`,
@@ -551,7 +640,8 @@ export class InstitutionalReportPackageService {
     private readonly now: () => string = () => new Date().toISOString(),
     private readonly authorizeGeneration: (projectId: string) => Promise<AuthorizedInstitutionalReportSource> = getAuthorizedInstitutionalReportSource,
     private readonly scinceAdmission:ScinceAdmission=getScinceDocumentContext,
-    private readonly diagnosticStage?:PackageDiagnostic
+    private readonly diagnosticStage?:PackageDiagnostic,
+    private readonly releaseMemory?:()=>Promise<void>
   ) {}
 
   async persistGeneratedPackage(input: {
@@ -565,12 +655,18 @@ export class InstitutionalReportPackageService {
     annexBlob: Blob;
     pdfArtifacts?: { executive: Blob | null; annex: Blob | null; parity: { status: "PASS" | "FAILED"; sourceDocxHashes: string[]; reason?: string } };
   }): Promise<InstitutionalReportPackageManifest> {
+    // Legacy packages may continue to use SINGLE_DOCUMENT_V1. A V1 analysis reference
+    // cannot be attached to those bytes without a separately accepted doctrinal edition.
+    if (input.generationContext?.analysisV1Ref !== undefined || input.generationContext?.wa5V1AnalysisRef !== undefined) {
+      throw Error('REPORT_WA5_V1_RENDERER_NOT_CONNECTED');
+    }
     if (typeof window !== "undefined" && this.repository instanceof FirestoreInstitutionalReportPackageRepository && this.storage instanceof FirebaseInstitutionalReportPackageStorage) {
       return invokeInstitutionalReportBoundary("GENERATE", input);
     }
     const stage:PackageDiagnostic=value=>{try{this.diagnosticStage?.(value);}catch{/* Diagnostics cannot affect package generation. */}};
     stage('PACKAGE_RESERVATION');
     const packageId = input.packageId || createInstitutionalReportPackageId();
+    let validatedSnapshotHash:string|undefined;
     const actor = await runReportPackageStage("RESOLVE_ACTOR", async () => {
       stage('PACKAGE_REAUTHORIZATION');
       const authorized = await this.authorizeGeneration(input.projectId);
@@ -581,7 +677,7 @@ export class InstitutionalReportPackageService {
         authority?.sourceFingerprint !== authorized.sourceFingerprint) throw new Error("REPORT_PACKAGE_SOURCE_AUTHORIZATION_REQUIRED");
       if (input.numeroExpediente !== authorized.project.numeroExpediente) throw new Error("REPORT_PACKAGE_IDENTITY_CONFLICT");
       stage('PACKAGE_LINEAGE_VALIDATION');
-      await validateInstitutionalPackageLineage(authorized, input,this.scinceAdmission,stage);
+      validatedSnapshotHash=await validateInstitutionalPackageLineage(authorized, input,this.scinceAdmission,stage,this.releaseMemory);
       stage('PACKAGE_SOURCE_AUTHORITY');
       return resolveActor(authorized.actor);
     });
@@ -589,7 +685,7 @@ export class InstitutionalReportPackageService {
     const [snapshotHash, reportHash, annexHash, mapSpecHash] = await runReportPackageStage(
       "BUILD_SNAPSHOT_HASHES",
       () => Promise.all([
-        buildInstitutionalSnapshotHash(input.generationContext),
+        validatedSnapshotHash?Promise.resolve(validatedSnapshotHash):buildInstitutionalSnapshotHash(input.generationContext),
         sha256Blob(input.reportBlob),
         sha256Blob(input.annexBlob),
         buildInstitutionalMapSpecHash(input.generationContext.principalTerritorialMapSpec),
@@ -600,23 +696,31 @@ export class InstitutionalReportPackageService {
       input.pdfArtifacts.executive ? sha256Blob(input.pdfArtifacts.executive) : Promise.resolve(""),
       input.pdfArtifacts.annex ? sha256Blob(input.pdfArtifacts.annex) : Promise.resolve(""),
     ]) : null;
+    if(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'&&(reportHash===annexHash||pdfHashes&&pdfHashes[0]===pdfHashes[1]))throw Error('REPORT_DUAL_ARTIFACTS_MUST_DIFFER');
     if (input.pdfArtifacts?.parity.status === "PASS" && (input.pdfArtifacts.parity.sourceDocxHashes[0] !== reportHash || input.pdfArtifacts.parity.sourceDocxHashes[1] !== annexHash)) {
       throw new Error("REPORT_PACKAGE_PDF_SOURCE_HASH_MISMATCH");
     }
     stage('PACKAGE_RESERVATION');
     let manifest = await runReportPackageStage("RESERVE_PACKAGE", () =>
       this.repository.reserve(input.projectId, packageId, (version) => {
-        const filenames = buildVersionedReportPackageFilenames(input.numeroExpediente, version);
+        const filenames = buildVersionedReportPackageFilenames(input.numeroExpediente, input.generationContext.documentGovernance?.version??version);
+        if(input.generationContext.deliveryContract==='SINGLE_DOCUMENT_V1'){filenames.technicalAnnex=filenames.executiveReport;filenames.technicalAnnexPdf=filenames.executivePdf;}
         const root = `projects/${input.projectId}/reports/${packageId}/v${version}`;
         return {
           packageId,
           projectId: input.projectId,
           numeroExpediente: input.numeroExpediente,
+          ...(input.generationContext.documentGovernance?{documentGovernance:structuredClone(input.generationContext.documentGovernance)}:{}),
           version,
           generatedAt: input.generatedAt,
           generatedBy: actor,
           state: "GENERATING",
+          ...(input.generationContext.documentModel?.technicalMetadata?.editorialContract?{editorialContract:input.generationContext.documentModel.technicalMetadata.editorialContract}:{}),
+          ...(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'?{renderingContract:'OPERATIONAL_EXECUTIVE_V1' as const}:input.generationContext.documentModel?.technicalMetadata?.editorialContract==='INSTITUTIONAL_CHAPTERS_V5'?{renderingContract:'DECISION_SUMMARY_V2' as const}:{}),
+          ...(input.generationContext.deliveryContract?{deliveryContract:input.generationContext.deliveryContract}:{}),
+          ...(input.generationContext.documentModel?.technicalMetadata?.objectiveNarrativeEdition?{objectiveNarrativeEdition:input.generationContext.documentModel.technicalMetadata.objectiveNarrativeEdition}:{}),
           snapshotHash,
+          ...(input.generationContext.lineage?.selectionScope?{generationScope:structuredClone(input.generationContext.lineage.selectionScope)}:{}),
           createdAt,
           updatedAt: createdAt,
           artifacts: {
@@ -677,7 +781,7 @@ export class InstitutionalReportPackageService {
         this.repository.saveArtifact(input.projectId, packageId, "executiveReport", { ...manifest.artifacts.executiveReport, state: "STORED" }, this.now())
       );
       stage('PACKAGE_DOCX_STORAGE');
-      await runReportPackageStage("STORE_TECHNICAL_ANNEX", () =>
+      if(manifest.deliveryContract!=='SINGLE_DOCUMENT_V1')await runReportPackageStage("STORE_TECHNICAL_ANNEX", () =>
         this.storage.storeImmutable(manifest.artifacts.technicalAnnex.storagePath, input.annexBlob, {
           sha256: annexHash, packageId, version: manifest.version, kind: "TECHNICAL_ANNEX",
         })
@@ -694,7 +798,7 @@ export class InstitutionalReportPackageService {
         for (const [key, blob] of [["executivePdf", input.pdfArtifacts.executive], ["technicalAnnexPdf", input.pdfArtifacts.annex]] as const) {
           stage('PACKAGE_PDF_STORAGE');
           const artifact = manifest.artifacts[key]!;
-          await this.storage.storeImmutable(artifact.storagePath, blob, { sha256: artifact.sha256, packageId, version: manifest.version, kind: artifact.kind });
+          if(key!=='technicalAnnexPdf'||manifest.deliveryContract!=='SINGLE_DOCUMENT_V1')await this.storage.storeImmutable(artifact.storagePath, blob, { sha256: artifact.sha256, packageId, version: manifest.version, kind: artifact.kind });
           stage('PACKAGE_MANIFEST_UPDATE');
           manifest = await this.repository.saveArtifact(input.projectId, packageId, key, { ...artifact, state: "STORED" }, this.now());
         }
@@ -727,6 +831,16 @@ export class InstitutionalReportPackageService {
 
   listPackages(projectId: string) {
     return this.repository.list(projectId);
+  }
+
+  async downloadArtifact(projectId:string,packageId:string,format:'PDF'|'WORD') {
+    if(format!=='PDF'&&format!=='WORD')throw Error('REPORT_DOWNLOAD_FORMAT_INVALID');
+    const manifest=await this.repository.get(projectId,packageId);
+    if(!manifest||!isCompleteInstitutionalReportPackage(manifest))throw Error('REPORT_PACKAGE_COMPLETE_PRODUCT_REQUIRED');
+    const artifact=format==='PDF'?manifest.artifacts.executivePdf!:manifest.artifacts.executiveReport;
+    const blob=await this.storage.get(artifact.storagePath);
+    if(blob.size!==artifact.sizeBytes||await sha256Blob(blob)!==artifact.sha256)throw Error('REPORT_PACKAGE_INTEGRITY_VIOLATION');
+    return {manifest,artifact,blob};
   }
 
   async downloadPackage(projectId: string, packageId: string) {
@@ -762,6 +876,16 @@ export class InstitutionalReportPackageService {
 }
 
 export function isCompleteInstitutionalReportPackage(manifest: InstitutionalReportPackageManifest): boolean {
+  if(manifest.deliveryContract!==undefined&&!['SINGLE_DOCUMENT_V1','DUAL_DOCUMENT_V1'].includes(manifest.deliveryContract))return false;
+  if(manifest.deliveryContract==='SINGLE_DOCUMENT_V1'){
+    const a=manifest.artifacts,b=a.executiveReport,c=a.technicalAnnex,p=a.executivePdf,q=a.technicalAnnexPdf;
+    if(!c||!p||!q||b.storagePath!==c.storagePath||b.filename!==c.filename||b.sha256!==c.sha256||b.sizeBytes!==c.sizeBytes||p.storagePath!==q.storagePath||p.filename!==q.filename||p.sha256!==q.sha256||p.sizeBytes!==q.sizeBytes)return false;
+  }
+  if(manifest.deliveryContract==='DUAL_DOCUMENT_V1'){
+    const a=manifest.artifacts,rows=[a.executiveReport,a.technicalAnnex,a.executivePdf,a.technicalAnnexPdf];
+    if(rows.some(r=>!r)||new Set(rows.map(r=>r!.storagePath)).size!==4||new Set(rows.map(r=>r!.filename)).size!==4
+      ||a.executiveReport.sha256===a.technicalAnnex.sha256||a.executivePdf!.sha256===a.technicalAnnexPdf!.sha256)return false;
+  }
   return manifest.formatContract === "DOCX_PDF" && ["GENERATED", "CERTIFIED", "PUBLISHED"].includes(manifest.state)
     && manifest.pdfParity?.status === "PASS"
     && ["executiveReport", "technicalAnnex", "executivePdf", "technicalAnnexPdf"].every(key => {

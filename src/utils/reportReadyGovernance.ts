@@ -1,8 +1,10 @@
 import type { CanonicalProjectGeography } from "@/utils/canonicalProjectGeography";
 import { validateLineage, type CanonicalLineageNode, type LineageStatus } from "@/utils/evidenceLineage";
 import type { ForensicFileIntegrity } from "@/utils/forensicFileIntegrity";
+import { isOfficeZipContainerIntegrity } from "@/utils/forensicFileIntegrity";
 import { getReportReadyHypothesisInput } from "@/utils/hypothesisGovernance";
 import { evaluateHumanValidation } from "@/utils/humanValidationPolicy";
+import {isPerfiladorVialSweep} from './perfiladorStreetViewPolicy';
 import type { AiAnalyticalOutput } from "@/utils/aiAnalysisGovernance";
 
 export type ReportReadyStatus = "NOT_READY" | "READY_WITH_WARNINGS" | "REPORT_READY";
@@ -114,7 +116,7 @@ function integrityOf(evidence: any): ForensicFileIntegrity | null {
 
 function hasCriticalIntegrityFailure(integrity: ForensicFileIntegrity | null): boolean {
   if (!integrity) return false;
-  return CRITICAL_HASH_FAILURES.has(integrity.hashStatus) || CRITICAL_MIME_FAILURES.has(integrity.mimeStatus);
+  return CRITICAL_HASH_FAILURES.has(integrity.hashStatus) || (CRITICAL_MIME_FAILURES.has(integrity.mimeStatus) && !isOfficeZipContainerIntegrity(integrity));
 }
 
 function lineageOf(item: any): CanonicalLineageNode[] {
@@ -124,7 +126,12 @@ function lineageOf(item: any): CanonicalLineageNode[] {
 function lineageStatusOf(item: any): LineageStatus | null {
   const lineage = lineageOf(item);
   if (lineage.length > 0) return validateLineage(lineage).status;
-  return item?.lineageStatus || item?.multimodalEvidence?.lineageStatus || null;
+  const status = item?.lineageStatus || item?.multimodalEvidence?.lineageStatus || null;
+  // Street View compact references use COMPLETE for the same bound traceability contract.
+  // A real lineage graph above remains authoritative, including broken references.
+  if (status === "COMPLETE" && (item?.findingId || item?.id) && item?.sourceEvidenceId &&
+      item?.traceabilityId && item?.geographyId) return "SUPPORTED";
+  return status;
 }
 
 function isLineageSupported(item: any): boolean {
@@ -154,7 +161,8 @@ function isUntrustedSource(item: any): boolean {
 }
 
 function sweepSupportsReport(sweep: any, reportEvidenceIds: Set<string>, reportFindingIds: Set<string>): boolean {
-  if (sweep?.usedInReport === true || sweep?.requiredForReport === true) return true;
+  // Ignore legacy mandatory flags; validate any outputs actually used as support.
+  if (sweep?.usedInReport === true || sweep?.requiredForReport === true&&!isPerfiladorVialSweep(sweep)) return true;
   return asArray<string>(sweep?.outputEvidenceIds).some((id) => reportEvidenceIds.has(id))
     || asArray<string>(sweep?.outputFindingIds).some((id) => reportFindingIds.has(id));
 }
@@ -175,7 +183,7 @@ export function assessReportReadiness(project: any, options: { assessedAt?: stri
   const hypothesisInput = getReportReadyHypothesisInput(project);
   const hypothesisReady = hypothesisInput.hypothesisRequirementSatisfied && hypothesisInput.hypothesisStatus !== "REJECTED";
   if (!hypothesisReady) {
-    add(blockingReasons, "HYPOTHESIS", "HYPOTHESIS_NOT_FORMULATED", "A human hypothesis FORMULATED or stronger is required.");
+    add(blockingReasons, "HYPOTHESIS", "HYPOTHESIS_NOT_FORMULATED", "A recorded human analysis purpose is required.");
   }
   if (hypothesisInput.validationStatus === "LEGACY_UNCLASSIFIED") {
     add(warnings, "LEGACY", "LEGACY_HYPOTHESIS_METADATA_INCOMPLETE", "Legacy hypothesis text is readable but lacks full ADR-020.31 metadata.", hypothesisInput.hypothesisId);
@@ -195,6 +203,8 @@ export function assessReportReadiness(project: any, options: { assessedAt?: stri
     if (hasCriticalIntegrityFailure(integrity)) {
       forensicIntegrityReady = false;
       add(blockingReasons, "FORENSIC_INTEGRITY", "CRITICAL_EVIDENCE_INTEGRITY_FAILURE", "Critical evidence has hash or MIME integrity failure.", id);
+    } else if (isOfficeZipContainerIntegrity(integrity)) {
+      add(warnings, "FORENSIC_INTEGRITY", "OFFICE_CONTAINER_REQUIRES_FORMAT_VERIFICATION", "Office ZIP container requires structural processing; its signature alone is not a MIME mismatch.", id);
     } else if (integrity?.hashStatus === "HASH_UNAVAILABLE" || integrity?.hashStatus === "LEGACY_UNVERIFIED") {
       add(warnings, "FORENSIC_INTEGRITY", "EVIDENCE_HASH_NOT_FULLY_VERIFIED", "Evidence hash is unavailable or legacy-unverified.", id);
     }

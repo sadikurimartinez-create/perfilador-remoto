@@ -1,6 +1,8 @@
 "use server";
 
 import axios from 'axios';
+import {normalizeTelegramUpdates,emptyTelegramObservations} from '@/lib/telegramObservations';
+import {acquireXRecent} from '@/lib/xRecentSearch';
 import { GoogleAuth } from 'google-auth-library';
 import {
   ExternalProviderError,
@@ -187,7 +189,7 @@ async function callTelegramBotApi(operation: TelegramBotOperation): Promise<unkn
   try {
     const response = await axios.get(
       `https://api.telegram.org/bot${TELEGRAM_TOKEN}/${operation}`,
-      { timeout: 10_000, validateStatus: () => true }
+      { timeout: 10_000, maxRedirects:0, validateStatus: () => true, ...(operation === 'getUpdates' ? {params:{timeout:0,limit:100}} : {}) }
     );
     const httpStatus = Number(response.status ?? 200);
     if (httpStatus < 200 || httpStatus >= 300 || response.data?.ok === false) {
@@ -353,7 +355,7 @@ function formatDiscoveryResults(results: any[], query: string, timestamp: string
   });
 }
 
-export const buscarEnWebOSINT = async (query: string) => {
+export const buscarEnWebOSINT = async (query: string,options?:{skipAnalysis?:boolean}) => {
   if (!DISCOVERY_PROJECT_ID || !DISCOVERY_LOCATION || !DISCOVERY_ENGINE_ID) {
     console.warn("Configuración de Vertex AI Search (Discovery Engine) incompleta. Omitiendo búsqueda OSINT web. El semáforo debe estar en rojo o amarillo.");
     return { resultadosWeb: [], analisisInteligencia: null };
@@ -451,7 +453,7 @@ export const buscarEnWebOSINT = async (query: string) => {
 
     let analisisInteligencia = null;
 
-    if (formattedResults.length > 0 && GCP_PROJECT_ID) {
+    if (formattedResults.length > 0 && GCP_PROJECT_ID && !options?.skipAnalysis) {
       console.log(`[WEB OSINT] 🧠 Enviando ${formattedResults.length} fragmentos a Vertex AI (${GEMINI_MODEL}) para análisis de inteligencia...`);
       try {
         const snippetsText = formattedResults.map((r: any) => `- ${r.snippet}`).join('\n');
@@ -605,6 +607,7 @@ export const searchReddit = async (
             'User-Agent': REDDIT_USER_AGENT,
             Authorization: `Bearer ${REDDIT_BEARER}`,
           },
+          timeout: 8000,
         }
       );
 
@@ -620,106 +623,27 @@ export const searchReddit = async (
 
 };
 
-export const searchTelegram = async (
-  query: string
-) => {
-
-  if (!TELEGRAM_TOKEN) {
-    console.warn("Token de Telegram no configurado. Omitiendo búsqueda en Telegram.");
-    return [];
-  }
-
+export const searchTelegram = async (query: string) => {
+  if(typeof query!=='string'||!query.trim()||query.length>512)throw new ExternalProviderError({reason:'INVALID_REQUEST',technicalCode:'TELEGRAM_QUERY_REQUIRED'});
+  if(process.env.ENABLE_TELEGRAM==='false')return emptyTelegramObservations(query,'DISABLED');
+  if(!TELEGRAM_TOKEN)return emptyTelegramObservations(query,'NOT_CONFIGURED');
   try {
-    const runtimeStatus = await inspectTelegramBotRuntime();
-    if (runtimeStatus.longPollingStatus === "LONG_POLLING_BLOCKED") {
-      throw new ExternalProviderError({
-        reason: "WEBHOOK_CONFLICT",
-        technicalCode: "TELEGRAM_WEBHOOK_ACTIVE",
-        providerDescription: "Telegram reporta un webhook activo; getUpdates no está disponible.",
-      });
-    }
-
-    // Bot API only exposes updates delivered to this bot; it is not a global Telegram search.
-    const updates = await callTelegramBotApi("getUpdates");
-    if (!Array.isArray(updates)) throw invalidProviderResponse();
-    const queryTerms = query
-      .split(/\s+OR\s+/i)
-      .map((term) => term.trim().toLowerCase())
-      .filter(Boolean);
-
-    // Filtramos localmente por la palabra clave (query) proporcionada
-    const filtered = updates.filter((update: any) => {
-      const text = update.message?.text || update.channel_post?.text || "";
-      const normalizedText = text.toLowerCase();
-      return queryTerms.some((term) => normalizedText.includes(term));
-    });
-
-    return filtered.map((update: any) => {
-      const msg = update.message || update.channel_post || {};
-      return {
-        texto: msg.text || "",
-        chat: msg.chat?.title || msg.chat?.username || "Chat Monitorizado",
-        fecha: Number.isFinite(Number(msg.date)) ? new Date(Number(msg.date) * 1000).toISOString() : null,
-      };
-    });
-
-  } catch (error) {
-    const classified = classifyExternalFailure(error);
-    console.error("[Telegram] Provider request failed.", {
-      reason: classified.failure.reason,
-      status: classified.failure.httpStatus ?? null,
-      telegramErrorCode: classified.failure.nativeErrorCode ?? null,
-      technicalCode: classified.failure.technicalCode ?? null,
-      description: classified.failure.providerDescription ?? null,
-    });
+    const runtimeStatus=await inspectTelegramBotRuntime();
+    if(runtimeStatus.longPollingStatus==='LONG_POLLING_BLOCKED')throw new ExternalProviderError({reason:'WEBHOOK_CONFLICT',technicalCode:'TELEGRAM_WEBHOOK_ACTIVE',providerDescription:'Telegram reporta un webhook activo; getUpdates no está disponible.'});
+    const updates=await callTelegramBotApi('getUpdates');
+    if(!Array.isArray(updates))throw invalidProviderResponse();
+    return normalizeTelegramUpdates(updates,query);
+  }catch(error){
+    const classified=classifyExternalFailure(error);
+    console.error('[Telegram] Provider request failed.',{reason:classified.failure.reason,status:classified.failure.httpStatus??null,technicalCode:classified.failure.technicalCode??null});
     throw classified;
   }
-
 };
-
-export const searchX = async (
-  query: string
-) => {
-
-  if (!X_BEARER) {
-    console.warn("Tokens de X no configurados. Omitiendo búsqueda en X.");
-    return [];
-  }
-
-  try {
-
-    const response =
-      await axios.get(
-        'https://api.twitter.com/2/tweets/search/recent',
-        {
-          headers: {
-            Authorization:
-              `Bearer ${X_BEARER}`,
-          },
-
-          params: {
-            query,
-            max_results: 10,
-          },
-        }
-      );
-
-    if (!response.data || typeof response.data !== "object" || Array.isArray(response.data)) throw invalidProviderResponse();
-    const tweets = response.data.data;
-    if (tweets != null && !Array.isArray(tweets)) throw invalidProviderResponse();
-    return tweets ?? [];
-
-  } catch (error) {
-    const classified = xApiFailure(error);
-    console.error("[X API] Provider request failed.", {
-      reason: classified.failure.reason,
-      status: classified.failure.httpStatus ?? null,
-      technicalCode: classified.failure.technicalCode ?? null,
-      nativeErrorCode: classified.failure.nativeErrorCode ?? null,
-      providerDescription: classified.failure.providerDescription ?? null,
-    });
+export const searchX = async (query: string) => {
+  try { return await acquireXRecent(query); }
+  catch (error) {
+    const classified=xApiFailure(error);
+    console.error('[X API] Provider request failed.',{reason:classified.failure.reason,status:classified.failure.httpStatus??null,technicalCode:classified.failure.technicalCode??null});
     throw classified;
-
   }
-
 };

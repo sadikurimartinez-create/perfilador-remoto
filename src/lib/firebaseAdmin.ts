@@ -3,6 +3,14 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import { resolveFirebaseLaboratoryConfiguration } from './firebaseLaboratoryConfiguration';
+
+let laboratoryDb: ReturnType<typeof getFirestore> | undefined;
+let laboratoryBinding: string | undefined;
+function laboratoryConfiguration() { return resolveFirebaseLaboratoryConfiguration(process.env, true); }
+function forbidLaboratoryService() {
+  if (laboratoryConfiguration() || laboratoryBinding) throw new Error('FIREBASE_LAB_FIRESTORE_ONLY');
+}
 
 const APP_NAME = "institutional-admin";
 const EXPECTED_PROJECT_ID = "perfilador-remoto";
@@ -48,9 +56,32 @@ function adminApp() {
   }
 }
 
-export function getInstitutionalAdminAuth() { return getAuth(adminApp()); }
-export function getInstitutionalAdminDb() { return getFirestore(adminApp()); }
+export function getInstitutionalAdminAuth() { forbidLaboratoryService(); return getAuth(adminApp()); }
+export function getInstitutionalAdminDb() {
+  const lab = laboratoryConfiguration();
+  if (!lab) {
+    if (laboratoryDb) throw new Error('FIREBASE_LAB_MODE_CHANGED');
+    return getFirestore(adminApp());
+  }
+  if (typeof window !== 'undefined') throw new Error('FIREBASE_ADMIN_SERVER_ONLY');
+  const binding = `${lab.projectId}/${lab.host}:${lab.port}`;
+  if (laboratoryBinding && laboratoryBinding !== binding) throw new Error('FIREBASE_LAB_MODE_CHANGED');
+  if (!laboratoryDb) {
+    // Never reuse a pre-existing app or infer ADC. Auth/Storage are unavailable in this mode.
+    const name = 'isolated-firestore-laboratory';
+    if (getApps().some(app => app.name === name || app.name === APP_NAME)) throw new Error('FIREBASE_LAB_APP_CONFLICT');
+    const app = initializeApp({projectId: lab.projectId, credential: {
+      getAccessToken: async () => ({access_token: 'owner', expires_in: 3600}),
+    }}, name);
+    const db = getFirestore(app);
+    db.settings({host: `${lab.host}:${lab.port}`, ssl: false});
+    laboratoryBinding = binding;
+    laboratoryDb = db;
+  }
+  return laboratoryDb;
+}
 export function getInstitutionalAdminBucket() {
+  forbidLaboratoryService();
   const bucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "perfilador-remoto.firebasestorage.app";
   if (!["perfilador-remoto.firebasestorage.app", "perfilador-remoto.appspot.com"].includes(bucket)) throw new Error("FIREBASE_ADMIN_BUCKET_MISMATCH");
   return getStorage(adminApp()).bucket(bucket);

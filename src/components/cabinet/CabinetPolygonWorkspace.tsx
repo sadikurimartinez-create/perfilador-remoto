@@ -207,7 +207,7 @@ export function CabinetPolygonWorkspace({
   };
 
   const handleMapClick = (event: google.maps.MapMouseEvent) => {
-    if (!event.latLng || hasPendingCandidate) return;
+    if (!event.latLng || isStreetViewOpen || pendingOperation || (hasPendingCandidate && workflowStep !== "BUILDING")) return;
     const point = { lat: event.latLng.lat(), lng: event.latLng.lng() };
 
     if (mapActionMode === "ADD_POI") {
@@ -252,11 +252,18 @@ export function CabinetPolygonWorkspace({
     }
 
     if (workflowStep !== "BUILDING" || !isSelectingVertex || isEditing) return;
-    const vertexId = `cabinet-polygon-vertex-${nextVertexId.current++}`;
+    const vertexId = activeVertexId ?? `cabinet-polygon-vertex-${nextVertexId.current++}`;
     setPendingPoint(point);
     setActiveVertexId(vertexId);
     setGeometryConfirmed(false);
-    setIsStreetViewOpen(true);
+  };
+
+  const cancelPendingVertex = () => {
+    if (pendingOperation || isEditing) return;
+    setPendingPoint(null);
+    setActiveVertexId(null);
+    setIsStreetViewOpen(false);
+    setIsSelectingVertex(true);
   };
 
   const savePoi = () => {
@@ -390,7 +397,13 @@ export function CabinetPolygonWorkspace({
       cancelVertexDeletion();
       return;
     }
-    setVertices((current) => current.filter((vertex) => vertex.id !== deleteCandidateId));
+    const remaining = vertices.filter((vertex) => vertex.id !== deleteCandidateId);
+    if (!assessPolygonIntegrity(remaining.map(vertex => vertex.point)).isValid) {
+      setEditMessage("No se puede borrar ese vértice: el polígono resultante no es válido.");
+      cancelVertexDeletion();
+      return;
+    }
+    setVertices(remaining);
     removeCapture(deleteCandidateId);
     setGeometryConfirmed(false);
     setSelectedVertexId(null);
@@ -428,7 +441,15 @@ export function CabinetPolygonWorkspace({
 
       <div className="space-y-5">
         <section className="w-full space-y-3">
-          <div className="h-[420px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[460px] lg:h-[480px]">
+          {workflowStep === "BUILDING" && !isEditing && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-cyan-700 bg-slate-950 p-3">
+            <CEIPOLButton type="button" variant="primary" disabled={poiInteractionActive || Boolean(pendingPoint)} onClick={prepareNextVertex}>Seleccionar {nextVertexLabel} en el mapa</CEIPOLButton>
+            <p className="text-sm text-slate-300">Haz clic para ubicar el vértice. Puedes ajustar su posición con otro clic antes de capturar la imagen.</p>
+            {pendingPoint && <>
+              <CEIPOLButton type="button" variant="confirm" onClick={() => setIsStreetViewOpen(true)}>Capturar {nextVertexLabel} en Street View</CEIPOLButton>
+              <CEIPOLButton type="button" variant="ghost" onClick={cancelPendingVertex}>Cancelar punto seleccionado</CEIPOLButton>
+            </>}
+          </div>}
+          <div className="h-[560px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[680px] lg:h-[780px]">
             {!apiKey || loadError ? (
               <div className="flex h-full items-center justify-center p-6 text-center text-sm text-amber-300">Google Maps no está disponible. Verifique la clave pública configurada.</div>
             ) : !isLoaded ? (
@@ -439,7 +460,7 @@ export function CabinetPolygonWorkspace({
                 center={mapCenter}
                 zoom={15}
                 onClick={handleMapClick}
-                options={{ mapTypeControl: false, streetViewControl: false, fullscreenControl: false, gestureHandling: "greedy" }}
+                options={{ mapTypeControl: false, streetViewControl: false, fullscreenControl: true, gestureHandling: "greedy", clickableIcons: false, draggableCursor: workflowStep === "BUILDING" && isSelectingVertex && mapActionMode === "GEOMETRY" ? "crosshair" : undefined }}
               >
                 {vertices.map((vertex, index) => (
                   <Marker

@@ -1,3 +1,6 @@
+import {memberForPrimaryMap} from '@/modules/pandillas/memberDomiciles';
+import {createPandillasIncidenceCrossService} from '@/services/pandillasIncidenceCrossService';
+import {parseIncidenceCrossRequest,incidenceCrossContext,type IncidenceCrossResult} from '@/modules/pandillas/incidenceCross';
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createHash, randomUUID } from "crypto";
@@ -10,7 +13,7 @@ import { CriminalIntelligenceCorrelationEngine } from "@/lib/criminal/correlatio
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const layers = ['domiciles', 'influence_zones', 'corridors', 'graffiti', 'history'];
+const layers = ['domiciles', 'influence_zones', 'corridors', 'graffiti', 'history', 'incidence'];
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,1500}$/.test(v);
 const exact = (v: Record<string, any>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k));
@@ -38,8 +41,8 @@ export async function POST(req: Request) {
     if (Buffer.byteLength(text, 'utf8') > 65536) return reject(413, 'PANDILLAS_GIS_INVALID_REQUEST');
     let body: any;
     try { body = JSON.parse(text); } catch { return reject(400, 'PANDILLAS_GIS_INVALID_REQUEST'); }
-    if (!object(body) || !exact(body, ['projectId', 'selectedGangIds', 'activeLayers', 'geometryRefs']) || !id(body.projectId)) return reject(400, 'PANDILLAS_GIS_INVALID_REQUEST');
-    const sessionToken = cookies().get('ceipol_session')?.value;
+    if (!object(body) || !exact(body, Object.hasOwn(body,'incidenceFilters')?['projectId','selectedGangIds','activeLayers','geometryRefs','incidenceFilters']:['projectId', 'selectedGangIds', 'activeLayers', 'geometryRefs']) || !id(body.projectId)) return reject(400, 'PANDILLAS_GIS_INVALID_REQUEST');
+    const sessionToken = (await cookies()).get('ceipol_session')?.value;
     const access = await authorizeInstitutionalProjectAccess({ sessionToken, projectId: body.projectId, action: 'WRITE' });
     if (!access.allowed) return reject(access.code === 'PROJECT_ACCESS_UNAUTHENTICATED' ? 401 : 403, 'PANDILLAS_ACCESS_DENIED');
     audit = { ...audit, actor: access.actor.institutionalUserId, projectId: access.projectId, authorization: 'WRITE_CONTEXT_AND_READ_CUSTODY' };
@@ -47,6 +50,11 @@ export async function POST(req: Request) {
     if (!Array.isArray(selectedGangIds) || !selectedGangIds.length || selectedGangIds.length > 100 || !selectedGangIds.every(id) || new Set(selectedGangIds).size !== selectedGangIds.length ||
         !Array.isArray(activeLayers) || activeLayers.length > layers.length || !activeLayers.every(v => layers.includes(v)) || new Set(activeLayers).size !== activeLayers.length ||
         !Array.isArray(geometryRefs) || geometryRefs.length > 500 || !geometryRefs.every(r => object(r) && exact(r, ['gangId', 'geometryId']) && id(r.gangId) && id(r.geometryId) && selectedGangIds.includes(r.gangId)) || new Set(geometryRefs.map(r => r.gangId + '/' + r.geometryId)).size !== geometryRefs.length) return reject(400, 'PANDILLAS_GIS_INVALID_REQUEST');
+    let incidenceRequest;
+    if(activeLayers.includes('incidence')!==Object.hasOwn(body,'incidenceFilters'))return reject(400,'PANDILLAS_GIS_INVALID_REQUEST');
+    if(activeLayers.includes('incidence')){
+      try{incidenceRequest=parseIncidenceCrossRequest({...body.incidenceFilters,gangIds:selectedGangIds});}catch{return reject(400,'PANDILLAS_GIS_INVALID_REQUEST');}
+    }
     const match = req.headers.get('if-match');
     if (!match || !/^"[a-f0-9]{64}"$/.test(match)) return reject(428, 'PANDILLAS_GIS_SNAPSHOT_REQUIRED');
     const repository = new InstitutionalPandillasRepository();
@@ -76,6 +84,8 @@ export async function POST(req: Request) {
       if (!['polygon', 'corridor', 'buffer', 'corredor'].includes(type) || !Array.isArray(shape.puntos) || !shape.puntos.length || !shape.puntos.every(coordinate)) return reject(409, 'PANDILLAS_GIS_CONTEXT_CHANGED');
       drawings.push({ geometry_type: type, coordinates: shape.puntos, radio: shape.radio, risk_level: (shape as any).riskLevel || 'medium', label: shape.nombre, timestamp: shape.fechaActualizacion || '' });
     }
+    let incidence:IncidenceCrossResult|undefined;
+    if(incidenceRequest)incidence=await createPandillasIncidenceCrossService().query(sessionToken,{...incidenceRequest,domicileScope:'PRIMARY'});
     const gis = GangGISAnalysisLayer.processGISData(gangs);
     if (!gis.nodes.every(n => coordinate(n.location)) || !gis.zones.every(z => z.points.length && z.points.every(coordinate))) return reject(409, 'PANDILLAS_GIS_CONTEXT_CHANGED');
     // Fresh authorization and snapshot immediately before the model; no transaction spans an external model.
@@ -87,10 +97,10 @@ export async function POST(req: Request) {
     audit = { ...audit, selectedGangIds, sources: gangs.map(g => ({ gangId: g.id, custodyProjectId: g.projectId, updatedAt: g.updatedAt ?? null })), geometryRefs, snapshot: match };
     console.info('[PANDILLAS_GIS_AUDIT]', { ...audit, outcome: 'ALLOW' });
     const selectedGangs = gangs.map(g => g.nombre);
-    const result = await GeoIntAnalyticsEngine.analyze({ selectedGangs, activeLayers, domiciles: gis.nodes, influenceZones: gis.zones, manualDrawings: drawings, allGangs: gangs });
-    const cice = CriminalIntelligenceCorrelationEngine.correlate({ selectedGangs, incidentsCount: 0, domicilesCount: gis.nodes.length, zonesCount: gis.zones.length, rssCount: 0, hasGoogleMaps: false, hasScince: false, hasDenue: false });
+    const result = await GeoIntAnalyticsEngine.analyze({ selectedGangs, activeLayers, domiciles: gis.nodes, influenceZones: gis.zones, manualDrawings: drawings, allGangs: gangs.map(gang=>({...gang,integrantes:gang.integrantes.map(memberForPrimaryMap)})),...(incidence?{incidenceContext:incidenceCrossContext(incidence)}:{}) });
+    const cice = CriminalIntelligenceCorrelationEngine.correlate({ selectedGangs, incidentsCount: incidence?.statistics?.total, incidenceSpatialOnly:true, domicilesCount: gis.nodes.length, zonesCount: gis.zones.length, rssCount: 0, hasGoogleMaps: false, hasScince: false, hasDenue: false });
     console.info('[PANDILLAS_GIS_AUDIT]', { ...audit, outcome: 'SUCCESS', completedAt: new Date().toISOString(), isAiGenerated: result.isAiGenerated });
-    return reply({ report: result.report, structuredOutput: { ...result.structuredOutput, cice_report: cice }, isAiGenerated: result.isAiGenerated }, 200);
+    return reply({ report: result.report, structuredOutput: { ...result.structuredOutput, cice_report: cice,...(incidence?{incidence_crosses:JSON.parse(incidenceCrossContext(incidence))}:{}) }, isAiGenerated: result.isAiGenerated }, 200);
   } catch {
     return reject(503, 'PANDILLAS_GIS_UNAVAILABLE');
   }

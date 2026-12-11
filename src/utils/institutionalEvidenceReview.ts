@@ -8,6 +8,24 @@ export interface EvidenceReviewTarget { source: EvidenceReviewSource; id: string
 export interface EvidenceReviewRequest extends EvidenceReviewTarget {
   projectId: string; action: HumanValidationAction; comment: string;
   expectedReview: string;
+  contextualization?: {text:string;expectedSavedContext:string};
+  includeContextInReport?:boolean;
+}
+export function photoReviewContext(item:any):string {
+ const value=typeof item?.comentario==='string'?item.comentario:item?.contextoUsuario??item?.context??'';
+ return typeof value==='string'?value.trim():'';
+}
+/** Refresh persisted metadata without discarding another image's unsaved text. */
+export function preservePhotoContextDrafts(current:any[],incoming:any[],baseline:Map<string,string>){
+ const drafts=new Map(current.filter(p=>baseline.has(p.id)&&photoReviewContext(p)!==baseline.get(p.id)).map(p=>[p.id,p]));
+ return incoming.map(p=>{const draft=drafts.get(p.id);return draft&&photoReviewContext(draft)!==photoReviewContext(p)?{...p,comentario:photoReviewContext(draft),isContextualized:false}:p;});
+}
+/** Apply a server-confirmed decision without losing a newer local text draft. */
+export function mergeConfirmedPhotoReview(photo:any,record:any):any {
+ const source=photo.sourceDocumentId?'DOCUMENT_PHOTO':'PHOTO';
+ if(record?.reviewTarget?.source!==source||record.reviewTarget.id!==(photo.sourceDocumentId||photo.id))return photo;
+ const newerDraft=typeof photo.comentario==='string'&&photo.comentario.trim()!==photoReviewContext(record);
+ return {...photo,...record,id:photo.id,sourceDocumentId:photo.sourceDocumentId,previewUrl:photo.previewUrl,geometryRole:photo.geometryRole,territorialRef:photo.territorialRef,...(newerDraft?{comentario:photo.comentario,isContextualized:false}:{})};
 }
 export const reviewStateLabels: Record<string, string> = {
   UNREVIEWED: "Sin revisar", PENDING_REVIEW: "Sin revisar", LEGACY_UNCLASSIFIED: "Sin revisar",

@@ -1,3 +1,4 @@
+import {scinceReferenceTotals,formatScinceReferenceTotal,scinceSpatialReferenceEnvelope,type ScinceSpatialReferenceEnvelope} from './scinceReferenceTotals';
 import type { InstitutionalReportInput } from './institutionalReportPublicationContract';
 import type { OfficialBaseProfile2020 } from '../types/scinceCatalog';
 import type { ScinceAnalysisArea } from '../types/scinceAnalysisArea';
@@ -16,7 +17,7 @@ export interface ScinceCoverMapPlan {
 }
 export interface ScinceCoverIndicator {
   variableCode: string; label: string; displayValue: string; dimension: string;
-  evidenceClass: 'OFFICIAL_2020' | 'REPRODUCIBLE_DERIVATION';
+  evidenceClass: 'OFFICIAL_2020' | 'REPRODUCIBLE_DERIVATION' | 'CONTEXTUAL_REFERENCE_TOTAL';
   provenance: { datasetId: string; referenceYear: 2020; releaseId: string; catalogVersion: string;
     normalizationVersion: string; observationSetFingerprint: string; universe: string;
     aggregationMethod: string; sourceObservations: OfficialBaseProfile2020['rawIndicators'];
@@ -26,6 +27,8 @@ export interface ScinceReportCover {
   version: 'SCINCE_REPORT_COVER_V1'; status: 'READY' | 'INCOMPLETE'; reason: string | null;
   map: ScinceCoverMapPlan | null; indicators: ScinceCoverIndicator[]; limitations: string[];
   methodology: string[]; estimatedCurrentProfile: null;
+  spatialReferenceEnvelope?:ScinceSpatialReferenceEnvelope;
+  presentationMode?:'AGGREGATE'|'CONTEXTUAL_TOTALS';
 }
 // Census counts with interpretable universes; means/rates are never averaged here.
 const selection = [
@@ -76,7 +79,7 @@ export function buildScinceReportCover(input: InstitutionalReportInput): ScinceR
     const aggregate = p.admissibleAggregates.find(g => g.name === code && g.method === 'SUM_FULL_DISJOINT_UNITS');
     const value = derived?.value ?? aggregate?.value;
     const refs = derived?.sourceReferences ?? aggregate?.sourceReferences ?? [];
-    if (value == null || !Number.isFinite(value) || !refs.length) { limitations.push(`${label}: sin resumen admisible; detalle de supresiones y unidades parciales en anexo.`); continue; }
+    if (value == null || !Number.isFinite(value) || !refs.length) { limitations.push(`${label}: sin resumen admisible; detalle de supresiones y unidades parciales en la sección de fuentes y metodología.`); continue; }
     const codes = derived ? [derived.inputs[0].code, derived.denominator.code] : [code];
     const observations = p.rawIndicators.filter(o => refs.includes(o.sourceReference) && codes.includes(o.variableCode));
     if (!observations.length || observations.some(o => !['VALUE', 'ZERO'].includes(o.valueStatus))) continue;
@@ -96,7 +99,12 @@ export function buildScinceReportCover(input: InstitutionalReportInput): ScinceR
         sourceObservations: structuredClone(observations), ...(derived ? { derivation: structuredClone(derived) } : {}) } });
     if (indicators.length === 10) break;
   }
+  const unitMode=!indicators.length;
+  if(unitMode){const stats=new Map(scinceReferenceTotals(c).map(row=>[row.code,row]));for(const code of ['POBTOT','POB0_14','PEA','PDER_SS','VIVPAR_HAB','VPH_INTER','P15YM_SE','PCON_DISC']){const row=stats.get(code);if(!row)continue;indicators.push({variableCode:code,label:row.label,displayValue:formatScinceReferenceTotal(row),dimension:row.dimension,evidenceClass:'CONTEXTUAL_REFERENCE_TOTAL',provenance:{datasetId:p.datasetId,referenceYear:2020,releaseId:p.releaseId,catalogVersion:p.catalogVersion,normalizationVersion:p.normalizationVersion,observationSetFingerprint:p.observationSetFingerprint,universe:`${row.universe} · ${row.availableUnits}/${row.unitCount} unidades con dato. Total del conjunto de claves censales; no es un total exacto del círculo.`,aggregationMethod:'OFFICIAL_CONTEXTUAL_TOTALS',sourceObservations:row.observations}});}}
   if (!indicators.length) return incomplete('NO_ADMISSIBLE_EXECUTIVE_INDICATORS');
+  const spatialReferenceEnvelope=unitMode?scinceSpatialReferenceEnvelope(c):null;
+  if(spatialReferenceEnvelope){const population=indicators.find(i=>i.variableCode==='POBTOT');if(population){population.label='Población del área contextual · horquilla 2020';population.displayValue=spatialReferenceEnvelope.lower.toLocaleString('es-MX')+' a '+spatialReferenceEnvelope.upper.toLocaleString('es-MX');population.provenance.aggregationMethod=spatialReferenceEnvelope.method;population.provenance.universe+=' Horquilla descriptiva; sin prorrateo, proyección temporal ni confianza estadística.';}}
+
   const cartography = buildGovernedCartographicDecision({ center: a.center,
     points: [...getCanonicalGeographyCoordinates(geography), ...getCanonicalGeographyCoordinates(area)], fitMode: 'BOUNDS', reservedBottomLogicalPx: 30 });
   const metric = (n: number) => n.toLocaleString('es-MX', { maximumSignificantDigits: 6 });
@@ -104,13 +112,13 @@ export function buildScinceReportCover(input: InstitutionalReportInput): ScinceR
   return { version: 'SCINCE_REPORT_COVER_V1', status: 'READY', reason: null,
     map: { geography: structuredClone(geography), analysisArea: structuredClone(a), cartography,
       layers: ['CANONICAL_GEOGRAPHY', 'SCINCE_ANALYSIS_AREA', 'ANALYTICAL_CENTER', 'GRATICULE'] },
-    indicators, limitations, estimatedCurrentProfile: null,
+    indicators, limitations, estimatedCurrentProfile: null,...(spatialReferenceEnvelope?{spatialReferenceEnvelope}:{}), ...(unitMode?{presentationMode:'CONTEXTUAL_TOTALS' as const}:{}),
     methodology: [
       `Fuente: INEGI · Censo 2020 / AGEB y manzana urbana (3.ª edición) · ${geography.geometry.type}`,
       `Radio total: ${metric(a.analysisRadiusMeters)} m · cobertura: ${metric(a.coverageRadiusMeters)} m · expansión: ${metric(a.contextExpansionMeters)} m · área aproximada: ${areaLabel} · ${m.partitionEvidence.sourceReferences.length} unidades utilizadas.`,
       `Catálogo: ${p.catalogVersion} · release${p.releaseId.length > 32 ? ' abreviado' : ''}: ${p.releaseId.length > 32 ? p.releaseId.slice(0, 20) + '…' : p.releaseId}`,
-      'Oficial INEGI 2020 / derivación reproducible. Sumas de unidades completas disjuntas; no estiman población de intersecciones parciales ni al año actual. Contexto territorial, sin atribución causal de criminalidad.',
-      ...(limitations.length ? ['Hay indicadores sin resumen admisible; consultar limitaciones y provenance en anexo.'] : []),
+      unitMode?'Totales de referencia del conjunto de claves censales (2020), no cifras exactas del radio. Las unidades parciales incluyen su parte exterior. Al menos: subtotal con faltantes. Sin actualización temporal.':'Oficial INEGI 2020 / derivación reproducible. Sumas de unidades completas disjuntas; no estiman población de intersecciones parciales ni al año actual. Contexto territorial, sin atribución causal de criminalidad.',
+      ...(limitations.length ? ['Hay indicadores sin resumen admisible; consultar limitaciones y provenance en la sección de fuentes y metodología.'] : []),
     ] };
   } catch { return incomplete('SCINCE_COVER_PROJECTION_INVALID'); }
 }

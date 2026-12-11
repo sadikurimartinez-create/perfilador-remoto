@@ -179,7 +179,7 @@ export function createAiAnalyticalOutput(input: {
     inferenceIds,
   });
 
-  return {
+  return omitUndefined({
     ...governedContent(input),
     outputId,
     outputType: input.outputType,
@@ -205,7 +205,7 @@ export function createAiAnalyticalOutput(input: {
     generatedAt,
     generatedBy,
     limitations: input.limitations || [],
-  };
+  } satisfies AiAnalyticalOutput);
 }
 
 export function createGenerateProfileAiAnalyticalOutput(input: {

@@ -61,6 +61,11 @@ export class ConaguaProvider implements IProvider {
       }
 
       let data: any = null;
+      if(process.env.NODE_ENV==='production')return {
+        provider:this.getId(),status:'error',timestamp:new Date().toISOString(),confidence:0,payload:null,latency:Date.now()-start,
+        metadata:{acquisitionStatus:'NOT_CONFIGURED',operationalMode:'NOT_CONFIGURED',recordsCount:0},
+        errors:['CONAGUA_OBSERVED_MEASUREMENTS_SOURCE_NOT_CONFIGURED'],
+      };
       let confidence = 100;
       const seed = Math.abs(Math.sin(lat * lng)) * 10000;
 
@@ -185,14 +190,16 @@ export class ConaguaProvider implements IProvider {
       const res = await fetch(url, { signal: controller.signal, headers: { "User-Agent": "Mozilla/5.0" } });
       clearTimeout(id);
 
+      if(!res.ok)throw new Error(`CONAGUA_HTTP_${res.status}`);
+
       return {
         isHealthy: true,
         latencyMs: Date.now() - start,
-        details: "CONAGUA SMN service endpoint returned response.",
+        details: "CONAGUA portal reachable; measured observations are not configured.",
         timestamp: new Date().toISOString(),
         authenticationStatus: "bypassed", // open webservices
         availability: 100,
-        recordsCount: 1
+        recordsCount: 0
       };
     } catch (err: any) {
       return {

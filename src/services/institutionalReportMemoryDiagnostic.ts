@@ -1,0 +1,12 @@
+import 'server-only';
+const stages=['MODELS_READY','VISUAL_START','SNAPSHOT_READY','SOURCE_BYTES_READY','RASTER_HEADER_READY',
+  'RASTER_DECODED','RASTER_NORMALIZED','VISUAL_ASSETS_READY','COVER_READY','ANNEX_READY','VISUALS_STORED',
+  'VISUALS_HYDRATED','AUDIT_RECONCILED','REPORT_RENDERED','ANNEX_MODELED','ANNEX_RENDERED','REPORT_DOCX_READY','ANNEX_DOCX_READY','EXECUTIVE_PDF_READY','ANNEX_PDF_READY','LINEAGE_READY','PACKAGE_REBUILD_START','PACKAGE_REBUILT','PACKAGE_PERSIST_START','PACKAGE_PERSISTED',
+  'PACKAGE_REAUTHORIZATION','PACKAGE_SOURCE_AUTHORITY','PACKAGE_LINEAGE_VALIDATION','PACKAGE_LINEAGE_INPUT_COMPARISON','PACKAGE_HASHING','PACKAGE_RESERVATION','PACKAGE_DOCX_STORAGE','PACKAGE_PDF_STORAGE','PACKAGE_MANIFEST_UPDATE','PACKAGE_FINALIZATION','PACKAGE_IDEMPOTENCY'] as const;
+export function reportMemoryDiagnostic(stage:typeof stages[number]):void {
+  try{
+    if(!stages.includes(stage))return;
+    const memory=process.memoryUsage(),mib=(n:number)=>Math.round(n/1048576);
+    console.info(`[REPORT MEMORY] stage=${stage} rssMiB=${mib(memory.rss)} heapMiB=${mib(memory.heapUsed)} externalMiB=${mib(memory.external)}`);
+  }catch{/* Diagnostics never affect generation or admission. */}
+}

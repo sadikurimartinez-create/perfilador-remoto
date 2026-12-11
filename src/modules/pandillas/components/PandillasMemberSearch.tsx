@@ -1,0 +1,9 @@
+ 'use client';
+import React,{useState} from 'react';
+import type {GangEntity,GangMember} from '../pandillas.mapper';
+export const memberSearchText=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
+export function PandillasMemberSearch({gangs,onOpen}:{gangs:GangEntity[];onOpen:(gang:GangEntity,member:GangMember)=>Promise<void>}){
+ const [query,setQuery]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const terms=memberSearchText(query).split(/\s+/).filter(Boolean),matches=terms.length?gangs.flatMap(gang=>(gang.integrantes??[]).filter(member=>terms.every(term=>memberSearchText(`${member.nombre} ${member.alias??''}`).includes(term))).map(member=>({gang,member}))):[];
+ return <section aria-label="Buscador de integrantes" className="rounded border border-slate-700 p-4 space-y-3"><h3 className="font-bold">Buscar integrante</h3><label className="block">Nombre o alias<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setError('');}} className="block w-full rounded border border-slate-600 bg-slate-950 p-2"/></label>{!!terms.length&&<p role="status">{matches.length} coincidencias</p>}{error&&<p role="alert">{error}</p>}<ul className="max-h-80 overflow-auto space-y-2">{matches.map(({gang,member},i)=><li key={`${gang.id}:${i}`} className="flex justify-between items-center gap-3"><span>{member.nombre}{member.alias?' · '+member.alias:''}<small className="block text-slate-400">{gang.nombre}</small></span><button aria-busy={!!(busy)} type="button" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await onOpen(gang,member);}catch{setError('No se pudo abrir la ficha vigente. Actualice el catálogo y vuelva a intentarlo.');}finally{setBusy(false);}}} className="rounded border border-sky-600 px-3 py-2">Abrir expediente</button></li>)}</ul></section>;
+}

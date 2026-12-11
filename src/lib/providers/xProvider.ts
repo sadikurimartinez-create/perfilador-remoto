@@ -1,173 +1,24 @@
-import { IProvider, ProviderResponse, HealthCheckResult } from "./baseProvider";
-import { GeoDataNormalizerEngine } from "./geoNormalizer";
-import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
-import { searchX } from "@/utils/socialProviders";
-
+import {IProvider,ProviderResponse,HealthCheckResult} from './baseProvider';
+import {GeoDataNormalizerEngine} from './geoNormalizer';
+import {acquireXRecent,getXBearer} from '@/lib/xRecentSearch';
+import {classifyExternalFailure} from '@/utils/externalProviderError';
 export class XProvider implements IProvider {
-  getId(): string {
-    return "x";
-  }
-
-  getName(): string {
-    return "X / Twitter API";
-  }
-
-  isEnabled(): boolean {
-    return process.env.ENABLE_X !== "false";
-  }
-
-  getCatalogDetails() {
-    return {
-      name: this.getName(),
-      version: "2.1.0",
-      status: this.isEnabled() ? "Active" : "Disabled",
-      featureFlag: "ENABLE_X",
-      authType: "X Developer Bearer Token / Web Connection Check",
-      geographicCoverage: "Global",
-      outputFormat: "JSON (Recent Tweets / Georeferenced Status)"
-    };
-  }
-
-  async fetchData(params: any): Promise<ProviderResponse> {
-    const start = Date.now();
-    
-    const geoValidation = validateGeoIntegrity(params?.lat, params?.lng);
-    if (geoValidation.confidence === "UNKNOWN" || geoValidation.latitude === null || geoValidation.longitude === null) {
-      return {
-        provider: this.getId(),
-        status: "error",
-        timestamp: new Date().toISOString(),
-        confidence: 0,
-        payload: null,
-        latency: Date.now() - start,
-        errors: ["Ausencia de coordenadas geográficas válidas. Consulta cancelada para preservar la integridad."]
-      };
-    }
-    const lat = geoValidation.latitude;
-    const lng = geoValidation.longitude;
-    const query = params?.query || "Aguascalientes";
-
-    try {
-      if (!this.isEnabled()) {
-        return {
-          provider: this.getId(),
-          status: "disabled",
-          timestamp: new Date().toISOString(),
-          confidence: 0,
-          payload: null,
-          latency: Date.now() - start,
-          errors: ["Provider is disabled."]
-        };
-      }
-
-      const token = process.env.PGP_X_BEARER_TOKEN || process.env.X_BEARER_TOKEN || process.env.TWITTER_BEARER_TOKEN;
-      let data: any = null;
-
-      if (token) {
-        data = await searchX(query);
-      } else {
-        return {
-          provider: this.getId(),
-          status: "disabled",
-          timestamp: new Date().toISOString(),
-          confidence: 0,
-          payload: null,
-          latency: Date.now() - start,
-          metadata: {
-            version: "2.1.0",
-            sourceFamily: "X",
-            operationalMode: "NOT_CONFIGURED",
-            acquisitionStatus: "NOT_CONFIGURED",
-            authoritative: false,
-          },
-          errors: ["X/Twitter API credentials are not configured."]
-        };
-      }
-
-      const action = params?.action || "search";
-      const normalized = GeoDataNormalizerEngine.normalize(this.getId(), action, data, lat, lng);
-      const provenance = GeoDataNormalizerEngine.getProvenance(this.getId(), action, data, normalized);
-
-      return {
-        provider: this.getId(),
-        status: "ok",
-        timestamp: new Date().toISOString(),
-        confidence: normalized.confidence.score,
-        payload: normalized,
-        latency: Date.now() - start,
-        metadata: { version: "2.1.0" },
-        ...provenance
-      };
-    } catch (err: any) {
-      return {
-        provider: this.getId(),
-        status: "error",
-        timestamp: new Date().toISOString(),
-        confidence: 0,
-        payload: null,
-        latency: Date.now() - start,
-        errors: [err.message || String(err)]
-      };
-    }
-  }
-
-  async healthCheck(): Promise<HealthCheckResult> {
-    const start = Date.now();
-    try {
-      const token = process.env.PGP_X_BEARER_TOKEN || process.env.X_BEARER_TOKEN || process.env.TWITTER_BEARER_TOKEN || "";
-      
-      if (token) {
-        const url = "https://api.twitter.com/2/tweets/search/recent?query=ping&max_results=10";
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        
-        if (!res.ok) {
-          throw new Error(`X/Twitter API returned HTTP status ${res.status}`);
-        }
-
-        const data = await res.json();
-        const recordsCount = data?.meta?.result_count || 0;
-
-        return {
-          isHealthy: true,
-          latencyMs: Date.now() - start,
-          details: "X/Twitter API bearer token validated successfully.",
-          timestamp: new Date().toISOString(),
-          authenticationStatus: "valid",
-          availability: 100,
-          recordsCount
-        };
-      } else {
-        // Validate X/Twitter reachability if no token configured
-        const controller = new AbortController();
-        const id = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch("https://api.twitter.com", { method: "GET", signal: controller.signal });
-        clearTimeout(id);
-
-        if (res.status >= 500) {
-          throw new Error(`X/Twitter API returned HTTP status ${res.status}`);
-        }
-
-        return {
-          isHealthy: true,
-          latencyMs: Date.now() - start,
-          details: "El servidor de X/Twitter API es alcanzable. Conexión de red de respaldo activa.",
-          timestamp: new Date().toISOString(),
-          authenticationStatus: "bypassed",
-          availability: 100,
-          recordsCount: 1
-        };
-      }
-    } catch (err: any) {
-      return {
-        isHealthy: false,
-        latencyMs: Date.now() - start,
-        details: err.message || String(err),
-        timestamp: new Date().toISOString(),
-        authenticationStatus: "invalid",
-        availability: 0
-      };
-    }
-  }
+ getId(){return 'x';}getName(){return 'X / Twitter API';}isEnabled(){return process.env.ENABLE_X!=='false';}
+ getCatalogDetails(){return {name:this.getName(),version:'2.2.0',status:this.isEnabled()?'Active':'Disabled',featureFlag:'ENABLE_X',authType:'Server-side X API v2 Bearer Token',geographicCoverage:'Textual search; point only when supplied by X',outputFormat:'JSON with source-linked recent posts and acquisition status'};}
+ async fetchData(params:any):Promise<ProviderResponse>{
+  const started=Date.now(),base=()=>({provider:'x',timestamp:new Date().toISOString(),latency:Date.now()-started});
+  if(!this.isEnabled()||!getXBearer())return {...base(),status:'disabled',confidence:0,payload:null,metadata:{sourceFamily:'X',operationalMode:'NOT_CONFIGURED',acquisitionStatus:this.isEnabled()?'NOT_CONFIGURED':'DISABLED',authoritative:false,recordsCount:0},errors:[this.isEnabled()?'X API Bearer Token no configurado.':'X deshabilitado.']};
+  if(typeof params?.query!=='string'||!params.query.trim())return {...base(),status:'error',confidence:0,payload:null,errors:['X_QUERY_REQUIRED']};
+  try{
+   const data=await acquireXRecent(params.query),normalized=GeoDataNormalizerEngine.normalize('x',params.action||'search',data,params.lat,params.lng);
+   const provenance=GeoDataNormalizerEngine.getProvenance('x',params.action||'search',data,normalized);
+   return {...base(),status:'ok',confidence:normalized.confidence.score,payload:normalized,metadata:{version:'2.2.0',recordsCount:data.length,acquisitionStatus:data.acquisition.status,acquisition:data.acquisition},...(data.acquisition.status==='PARTIAL'?{errors:['X_PARTIAL_ACQUISITION']}:{}),...provenance};
+  }catch(error){const failure=classifyExternalFailure(error).failure;return {...base(),status:'error',confidence:0,payload:null,metadata:{acquisitionStatus:'FAILED',failure},errors:[failure.technicalCode??failure.reason]};}
+ }
+ async healthCheck():Promise<HealthCheckResult>{
+  const started=Date.now(),base=()=>({timestamp:new Date().toISOString(),latencyMs:Date.now()-started});
+  if(!this.isEnabled()||!getXBearer())return {...base(),isHealthy:false,authenticationStatus:'unknown',availability:0,recordsCount:0,details:this.isEnabled()?'X_NOT_CONFIGURED':'X_DISABLED'};
+  try{const data=await acquireXRecent('Aguascalientes');return {...base(),isHealthy:data.acquisition.status!=='PARTIAL',authenticationStatus:'valid',availability:data.acquisition.status==='PARTIAL'?0:100,recordsCount:data.length,details:`Authenticated recent search: ${data.acquisition.status}; ${data.length} valid posts. No exhaustive coverage claim.`};}
+  catch(error){const failure=classifyExternalFailure(error).failure;return {...base(),isHealthy:false,authenticationStatus:failure.reason==='AUTH_FAILED'?'invalid':'unknown',availability:0,recordsCount:0,details:failure.technicalCode??failure.reason};}
+ }
 }

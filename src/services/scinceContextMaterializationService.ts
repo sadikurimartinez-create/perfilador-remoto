@@ -1,4 +1,5 @@
 import 'server-only';
+import {isInstitutionalDataGrant,hasPlatformOperation} from '@/utils/platformOperatorPolicy';
 import type {PoolClient} from 'pg';
 function safelyDiagnose(diagnostic:((code:string)=>void)|undefined,code:string):void {
   try{diagnostic?.(code);}catch{/* Diagnostic failure must not replace rollback, return or original error. */}
@@ -71,6 +72,7 @@ import type {ScinceCanonicalSnapshot} from '../types/scinceCanonicalSnapshot';
 import type {ScinceMultiunitObservation} from '../types/scinceMultiunit';
 import {catalogIndicators,buildOfficialBaseProfile2020} from '../utils/scinceOfficialProfile';
 import {deriveScinceSociodemographicProfile} from '../utils/scinceSociodemographicProfile';
+import {SCINCE_CENSUS_COVERAGE_NOTE} from '../utils/scinceReferenceTotals';
 
 export const SCINCE_CONTEXT_MATERIALIZATION_VERSION='SCINCE_CONTEXT_MATERIALIZATION_V1';
 const purposeAction:Record<ScinceMaterializationPurpose,ProjectAccessAction>={UI:'ANALYZE_SCINCE',IA:'ANALYZE_SCINCE',PPC:'WRITE',REPORT:'GENERATE_REPORT'};
@@ -100,7 +102,7 @@ export function projectMaterializedScinceDocument(s:ScinceCompactSnapshotV2,c:Ma
   const warnings=['Las cifras corresponden a unidades fuente completas; no representan población del corredor ni de intersecciones parciales.',
     'Las proporciones de área/longitud son espaciales; no se utilizan para prorratear demografía.',
     'La suma admisible describe sólo unidades completas seleccionadas, sin afirmar cobertura censal completa del área.',
-    'Footprints oficiales pueden haber sido reparados por la ingesta registrada; el análisis no se repara.'];
+    'Footprints oficiales pueden haber sido reparados por la ingesta registrada; el análisis no se repara.',SCINCE_CENSUS_COVERAGE_NOTE];
   const m:ScinceMultiunitObservation={schemaVersion:'SCINCE_PRODUCTIVE_COVERAGE_V2',support:'PRODUCTIVE_UNIT_CONTEXT',projectId:s.projectBinding.projectId,
     geographyBinding:{geographyId:c.geographyBinding.geographyId,geographyType:c.geographyBinding.geographyType,geographyFingerprint:c.geographyBinding.geographyFingerprint},
     coverageMode:'POLYGON_INTERSECTION_CONTEXT',dataset,geometry:structuredClone(c.geographyBinding.geometry),queryTimestamp:s.audit.acquiredAt,
@@ -154,8 +156,8 @@ export async function materializeScinceContext(snapshot:unknown,purpose:ScinceMa
     const s=structuredClone(snapshot),access=authorizedContext;
     if(!access || !access.allowed || !Object.hasOwn(purposeAction,purpose) || access.action!==purposeAction[purpose] ||
       access.projectId!==s.projectBinding.projectId || !text(access.actor?.institutionalUserId) ||
-      !['USER','ADMIN','SUPER_ADMIN'].includes(access.actor.role) || access.authorizationBasis!=='EXPLICIT_ACTIVE_ACTION_GRANT' ||
-      access.policyVersion!=='EXPLICIT_ACTION_GRANT_V1' || access.audit?.outcome!=='ALLOW' ||
+      !['USER','ADMIN','SUPER_ADMIN'].includes(access.actor.role) || !isInstitutionalDataGrant(access) ||
+      (access.authorizationBasis==='PLATFORM_OPERATOR_ROLE_GRANT'&&!hasPlatformOperation(access.actor,access.action)) || access.audit?.outcome!=='ALLOW' ||
       access.audit.authorizationBasis!==access.authorizationBasis || access.audit.policyVersion!==access.policyVersion ||
       access.audit.projectId!==access.projectId || access.audit.action!==access.action || access.audit.institutionalUserId!==access.actor.institutionalUserId ||
       access.project.deleted!==undefined && access.project.deleted!==false || access.project.status==='ARCHIVADO' || access.project.estado==='ARCHIVADO')
@@ -194,16 +196,16 @@ export async function materializeScinceContext(snapshot:unknown,purpose:ScinceMa
       // Enumeration verifies durable identity/normalization but never acquires publishable values.
       const durable:ScinceCompactObservation={...o,rawValues:o.usage==='ENUMERATION_ONLY'?null:[...row.rawValues]};
       if(fingerprintScinceCompactObservation(durable)!==o.observationFingerprint ||
-        (durable.rawValues===null ? o.rawValues!==null : !Array.isArray(o.rawValues) || durable.rawValues.some((v,i)=>v!==o.rawValues![i])))sourceInvalid();
+        (s.encodingVersion!=='SCINCE_PINNED_ROW_REFERENCES_V1'&&(durable.rawValues===null ? o.rawValues!==null : !Array.isArray(o.rawValues) || durable.rawValues.some((v,i)=>v!==o.rawValues![i]))))sourceInvalid();
       const sourceReference=scinceCoverageObservationId({datasetId:s.datasetIdentity.datasetId,year:s.datasetIdentity.referenceYear,version:s.datasetIdentity.version,
         provenance:s.sourceIdentity.provenance},{demographicGeographicLevel:o.geographicLevel,sourceRowKey:o.sourceRowKey});
-      return {...o,sourceReference,normalizedValues:o.usage==='ENUMERATION_ONLY'?null:decodeScinceCompactObservation(durable).map(v=>({...v,sourceReference}))};
+      return {...durable,sourceReference,normalizedValues:o.usage==='ENUMERATION_ONLY'?null:decodeScinceCompactObservation(durable).map(v=>({...v,sourceReference}))};
     });
     const verifiedObservations=observations.map(({normalizedValues:_,sourceReference:__,...o})=>o);
     diagnosticCode='SCINCE_MATERIALIZATION_PROFILE_CHECK_FAILED';
-    const profile=buildScinceCompactProfile(verifiedObservations,s.partitionEvidence,s.officialBaseProfile2020.limitations);
+    const profile=buildScinceCompactProfile(verifiedObservations,s.partitionEvidence,s.officialBaseProfile2020.limitations,{referenceTotals:s.officialBaseProfile2020.referenceTotals!==undefined});
     if(fingerprintScinceCompactProfile(profile)!==s.officialBaseProfile2020.profileFingerprint ||
-      fingerprintScinceCompactSelectedObservationSet({...s,observations:verifiedObservations})!==s.selectedObservationSetFingerprint ||
+      fingerprintScinceCompactSelectedObservationSet({...s,observations:s.encodingVersion==='SCINCE_PINNED_ROW_REFERENCES_V1'?verifiedObservations.map(o=>({...o,rawValues:null})):verifiedObservations})!==s.selectedObservationSetFingerprint ||
       fingerprintScinceCompactSnapshotV2(s)!==s.audit.contentFingerprint)sourceInvalid();
     const indicators=catalog.variables.filter(v=>v.statisticalType!=='IDENTIFIER').map((v,i)=>({variableCode:v.variableCode,officialName:v.officialName,dimension:v.dimension,
       value:profile.aggregateValues[i],status:profile.aggregateStatuses[i],method:profile.aggregateMethods[i],reasonCode:profile.aggregateReasonCodes[i]}));

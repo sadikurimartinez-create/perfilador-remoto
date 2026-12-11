@@ -167,6 +167,7 @@ export async function analyzeBrokenWindowsWithVision(
 
   const response = await fetch(url, {
     method: "POST",
+    signal: AbortSignal.timeout(10000),
     headers: {
       "Content-Type": "application/json"
     },
@@ -177,13 +178,17 @@ export async function analyzeBrokenWindowsWithVision(
     console.error(
       "[googleVision] Error al llamar a Vision API",
       response.status,
-      await response.text()
+      "VISION_UPSTREAM_HTTP_ERROR"
     );
     return null;
   }
 
   const data = (await response.json()) as any;
   const firstResponse = data.responses?.[0];
+  if (!firstResponse || firstResponse.error) {
+    console.warn("[googleVision] VISION_UPSTREAM_RESPONSE_INVALID");
+    return null;
+  }
 
   const labels =
     firstResponse?.labelAnnotations?.map((l: any) => ({

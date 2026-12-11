@@ -6,7 +6,7 @@ import { getInstitutionalAdminDb } from "@/lib/firebaseAdmin";
 export async function appendInstitutionalOperationalAudit(input: Record<string, unknown>) {
   if (typeof input.action !== "string" || input.action.length > 120 || typeof input.projectId !== "string" ||
       JSON.stringify(input).length > 100000) throw new Error("AUDIT_REQUEST_INVALID");
-  const access = await authorizeInstitutionalProjectAccess({ sessionToken: cookies().get("ceipol_session")?.value,
+  const access = await authorizeInstitutionalProjectAccess({ sessionToken: (await cookies()).get("ceipol_session")?.value,
     projectId: input.projectId, action: "WRITE" });
   if (!access.allowed) throw new Error("AUDIT_ACCESS_DENIED");
   const now = new Date();

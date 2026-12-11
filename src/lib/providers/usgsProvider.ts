@@ -2,6 +2,19 @@ import { IProvider, ProviderResponse, HealthCheckResult } from "./baseProvider";
 import { GeoDataNormalizerEngine } from "./geoNormalizer";
 import { validateGeoIntegrity } from "../../utils/geoIntegrityEngine";
 
+export async function queryUsgsMonitoringLocations(lat:number,lng:number) {
+  const valid=validateGeoIntegrity(lat,lng);
+  if(valid.confidence==='UNKNOWN'||valid.latitude===null||valid.longitude===null)throw Error('USGS_INVALID_COORDINATES');
+  const bbox=[Math.max(-180,lng-.1),Math.max(-90,lat-.1),Math.min(180,lng+.1),Math.min(90,lat+.1)];
+  const url=new URL('https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/items');
+  url.search=new URLSearchParams({f:'json',bbox:bbox.join(','),limit:'25'}).toString();
+  const response=await fetch(url,{signal:AbortSignal.timeout(8000),headers:{Accept:'application/geo+json,application/json'}});
+  if(!response.ok)throw Error(`USGS_HTTP_${response.status}`);
+  const data=await response.json();
+  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error('USGS_INVALID_RESPONSE');
+  return {source:'USGS Water Data OGC API',features:data.features,numberReturned:data.features.length,inventoryComplete:false,query:{bbox},sourceReference:url.toString()};
+}
+
 export class UsgsProvider implements IProvider {
   getId(): string {
     return "usgs";
@@ -169,36 +182,7 @@ export class UsgsProvider implements IProvider {
           };
         }
       } else if (action === "monitoring_locations") {
-        if (!isMexico || isSimulationDisabled) {
-          const url = `https://waterservices.usgs.gov/nwis/site/?format=json&latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&maxradiuskm=150&siteStatus=all`;
-          try {
-            const res = await fetch(url);
-            if (res.ok) {
-              const json = await res.json();
-              data = json;
-            } else if (isSimulationDisabled) {
-              throw new Error(`USGS NWIS Site API returned HTTP status ${res.status}`);
-            }
-          } catch (e: any) {
-            if (isSimulationDisabled) throw e;
-            errors.push(`NWIS Site service failed: ${e.message}`);
-          }
-        }
-
-        if (!data) {
-          if (isSimulationDisabled) {
-            throw new Error(`No real monitoring location data available for USGS at coordinates (${lat}, ${lng}) and simulation fallback is deactivated.`);
-          }
-          data = {
-            source: "USGS NWIS Site Registry (Simulated)",
-            count: 3,
-            locations: [
-              { siteCode: `USGS-080${Math.floor(1000 + (seed % 9000))}`, name: "River Basin Fork A", latitude: lat + 0.05, longitude: lng - 0.03, status: "active" },
-              { siteCode: `USGS-080${Math.floor(2000 + (seed % 9000))}`, name: "Canal Tributary B", latitude: lat - 0.02, longitude: lng + 0.06, status: "active" },
-              { siteCode: `USGS-080${Math.floor(3000 + (seed % 9000))}`, name: "Reservoir Spillway", latitude: lat + 0.01, longitude: lng + 0.01, status: "inactive" }
-            ]
-          };
-        }
+        data=await queryUsgsMonitoringLocations(lat,lng);
       } else if (action === "parameter_codes") {
         data = {
           source: "USGS NWIS Parameter Codes",
@@ -324,23 +308,13 @@ export class UsgsProvider implements IProvider {
         };
       }
 
-      const url = "https://waterservices.usgs.gov/nwis/iv/?format=json&latitude=40.7128&longitude=-74.0060&maxradiuskm=20&parameterCd=00060";
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(id);
-
-      if (!res.ok) {
-        throw new Error(`USGS Water Service gateway returned status ${res.status}`);
-      }
-
-      const data = await res.json();
-      const recordsCount = data?.value?.timeSeries?.length || 0;
+      const data=await queryUsgsMonitoringLocations(40.7128,-74.0060);
+      const recordsCount=data.numberReturned;
 
       return {
         isHealthy: true,
         latencyMs: Date.now() - start,
-        details: "USGS NWIS Hydrological services are online and responding.",
+        details: "USGS OGC monitoring-location registry responded; this does not certify streamflow measurements in Mexico.",
         timestamp: new Date().toISOString(),
         authenticationStatus: "bypassed", // public open API
         availability: 100,

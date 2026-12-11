@@ -84,6 +84,7 @@ export function buildNumeroExpedienteFields(input: {
 }
 
 export function resolveVisibleNumeroExpediente(record: {
+  documentGovernance?:{folio?:unknown};
   numeroExpediente?: unknown;
   ceipolId?: unknown;
   projectId?: unknown;
@@ -91,7 +92,7 @@ export function resolveVisibleNumeroExpediente(record: {
   name?: unknown;
   estado?: unknown;
 } | null | undefined): string {
-  const numeroExpediente = compact(record?.numeroExpediente);
+  const numeroExpediente = compact(record?.documentGovernance?.folio)||compact(record?.numeroExpediente);
   if (numeroExpediente) return numeroExpediente;
   const ceipolId = compact(record?.ceipolId);
   if (ceipolId) return ceipolId;

@@ -1,9 +1,15 @@
 "use client";
+import {adaptDocumentToAdditionalPhotoEvidence} from "@/utils/institutionalProductsUi";
+import {perfiladorMapImages} from "@/utils/perfiladorMapImages";
+
+import { CollapsibleWorkspaceModule } from "@/components/CollapsibleWorkspaceModule";
 
 import { geographicEvidenceCoordinates, geographicEvidenceRole } from "@/utils/geographicEvidencePresentation";
 import * as React from "react";
 import { useState, useEffect } from "react";
 import { ProfessionalGeoMap } from "./maps/ProfessionalGeoMap";
+import { initialTemporalEvidence } from "@/utils/initialExpedienteEvidence";
+import { isSameLocation } from "@/utils/geoResolver";
 import HistoricalGeographyReconciliationPanel from "./HistoricalGeographyReconciliationPanel";
 import TerritorialVertexReconciliationPanel, { type TerritorialVertex } from "./TerritorialVertexReconciliationPanel";
 import { StreetViewFindingsPanel, StreetViewFinding } from "./streetview/StreetViewFindingsPanel";
@@ -33,6 +39,9 @@ import { isExplicitInSituPhoto } from "@/services/geoint/inSituPhotoCanonicalAda
 import type { HistoricalGeographyCandidate } from "@/utils/historicalGeographyReconciliation";
 import { reconcileStreetViewReviewItems } from "@/utils/institutionalEvidenceReview";
 import { compactFindingRef } from "@/utils/projectRootReconciliation";
+import { perfiladorMapPois } from "@/utils/perfiladorMapInputs";
+import { GeographyInterestSettings } from "./GeographyInterestSettings";
+import { perfiladorInterestRadius, perfiladorAnalysisArea } from "@/utils/perfiladorAnalysisArea";
 import { DenueAnalyticalReviewPanel } from "./DenueAnalyticalReviewPanel";
 
 // ADR-019.15: Geografía Rectora reactiva basada exclusivamente en datos reales del expediente o fotos in situ.
@@ -146,9 +155,11 @@ export function GeographicWorkspace({
   historicalGeographyCandidatesInput = [],
   showReportReadinessFindingGuidance = false,
 }: GeographicWorkspaceProps = {}) {
-  const { project, album, registerSweep, updateProjectDetails, persistHistoricalGeographyReconciliationForProject } = useProject();
+  const { project, album, documents, isReadOnly, registerSweep, updateProjectDetails, loadProject, persistHistoricalGeographyReconciliationForProject } = useProject();
   const { user } = useAuth();
+  const mapImages=React.useMemo(()=>perfiladorMapImages([...album,...documents.map(d=>adaptDocumentToAdditionalPhotoEvidence(d,{projectId:project?.id,geographyId:project?.canonicalGeography?.geographyId,geographyType:project?.canonicalGeography?.type})).filter(Boolean)]),[album,documents]);
   const expedienteId = project?.id || "EXP-2026";
+  const activeProjectScope=React.useRef(expedienteId);activeProjectScope.current=expedienteId;
 
   const [selectedPoi, setSelectedPoi] = useState<any | null>(null);
   const [selectedSv, setSelectedSv] = useState<any | null>(null);
@@ -169,10 +180,30 @@ export function GeographicWorkspace({
   const [isTemporalEngineOpen, setIsTemporalEngineOpen] = useState(false);
   const [activeTemporalCandidate, setActiveTemporalCandidate] = useState<any | null>(null);
 
+  const [temporalPhotoId, setTemporalPhotoId] = useState("");
+  const temporalImages = React.useMemo(() => album.filter(photo => photo.previewUrl && !photo.deleted), [album]);
+  const temporalPair = React.useMemo(() => {
+    const photo = temporalImages.find(item => item.id === temporalPhotoId);
+    const reference = photo && initialTemporalEvidence(photo, false);
+    if (!photo || !reference) return null;
+    const cutoff = new Date();
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 5);
+    const start = cutoff.toISOString().slice(0, 10);
+    const matches = temporalImages
+      .filter(item => item.id !== photo.id)
+      .map(item => initialTemporalEvidence(item, true))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item && item.expedienteId === reference.expedienteId &&
+        item.sourceEvidenceId !== reference.sourceEvidenceId && item.captureDate && reference.captureDate && item.captureDate < reference.captureDate &&
+        item.captureDate >= start.slice(0, item.captureDate.length) &&
+        !(Math.min(item.captureDate.length, reference.captureDate.length) === 7 && item.captureDate.slice(0, 7) === reference.captureDate.slice(0, 7)) && isSameLocation(reference, item, 50).isCompatible))
+      .sort((a, b) => (a?.captureDate ?? "").localeCompare(b?.captureDate ?? ""));
+    return { reference, matches, context: photo.comentario };
+  }, [temporalImages, temporalPhotoId]);
+
   // Extraer fotografías de campo in situ según el contrato canónico existente.
   const inSituGeoreferencedPhotos = React.useMemo(() => {
     if (album && Array.isArray(album) && album.length > 0) {
-      const filtered = album.filter(photo => geographicEvidenceRole(photo) !== "NONE" && isWorkspaceInSituPhoto(photo));
+      const filtered = album.filter(photo => !photo.replacedByInitialPhotoId && geographicEvidenceRole(photo) !== "NONE" && isWorkspaceInSituPhoto(photo));
       if (filtered.length > 0) return filtered;
     }
     return [];
@@ -187,15 +218,16 @@ export function GeographicWorkspace({
     const coordinates = getCanonicalGeographyCoordinates(canonicalGeography);
     const viewport = getCanonicalMapViewport(canonicalGeography);
     return {
-      center: viewport.center,
+      center: perfiladorAnalysisArea(project)?.center,
       polygonCoords: canonicalGeography.type === "POLYGON" ? coordinates : undefined,
       lineCoords: canonicalGeography.type === "CORRIDOR" ? coordinates : undefined,
+      radiusKm: perfiladorInterestRadius(project) / 1000,
       geometryType: canonicalGeography.type,
       geographyId: canonicalGeography.geographyId,
       geographyType: canonicalGeography.type,
       hasCoordinates: coordinates.length > 0,
     };
-  }, [project?.canonicalGeography]);
+  }, [project?.canonicalGeography, project?.analysisRadius, project?.iaAnalysis]);
 
   // Resolución reactiva de Evidencia Primaria In Situ real (Campo) sin fallbacks estáticos
   const primaryEvidenceCandidate = React.useMemo(() => {
@@ -260,6 +292,7 @@ export function GeographicWorkspace({
   }, [activeTemporalCandidate, selectedFinding, selectedSv, captures, findings]);
 
   const handleTriggerTemporalComparison = (candidate?: any) => {
+    setTemporalPhotoId("");
     setActiveTemporalCandidate(candidate || null);
     setIsTemporalEngineOpen(true);
   };
@@ -480,6 +513,7 @@ export function GeographicWorkspace({
   };
 
   const handleCaptureStatusChange = (captureId: string, status: GeointGovernanceStatusValue, record?: any) => {
+    if(record?.reviewTarget?.source==='STREETVIEW_FINDING')setFindings(previous=>previous.map(finding=>finding.id===captureId?{...finding,...record}:finding));
     setCaptures((prev) =>
       prev.map((c) => {
         const cId = c.id || c.findingId || c.originalFindingId || c.hash_md5 || c.filename;
@@ -531,6 +565,11 @@ export function GeographicWorkspace({
       });
       return;
     }
+    // The institutional server already updates approved references atomically with its review seal.
+    if((savedFinding as any)?.institutionalReviewSealId){
+      if(activeProjectScope.current===expedienteId)await loadProject(expedienteId);
+      return;
+    }
 
     const compactRef = compactFindingRef(savedFinding);
 
@@ -567,7 +606,7 @@ export function GeographicWorkspace({
       findingId: compactRef.findingId,
       approvedFindingRefsCount: reconciledApprovedFindingRefs.length,
     });
-  }, [project?.id, project?.approvedFindingRefs, expedienteId, updateProjectDetails]);
+  }, [project?.id, project?.approvedFindingRefs, expedienteId, updateProjectDetails, loadProject]);
 
   const persistFindingAndReconcile = React.useCallback(async (newFinding: StreetViewFinding) => {
     try {
@@ -617,12 +656,13 @@ export function GeographicWorkspace({
   return (
     <AnalyticsFilterProvider>
       <div className="flex flex-col min-h-screen w-full bg-slate-950 text-slate-100 font-sans overflow-y-auto">
+        <GeographyInterestSettings />
         {/* Encabezado Operativo GEOINT (Ancho Completo) */}
         <div className="w-full bg-slate-900 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4 shadow-2xl z-20 shrink-0">
           <div className="flex items-center space-x-3">
             <span className="flex h-3 w-3 rounded-full bg-cyan-400 animate-pulse" />
             <div>
-              <span className="text-[10px] font-black tracking-widest text-cyan-500 uppercase block">Perfilador Remoto SSPE-CEIPOL</span>
+              <span className="text-[10px] font-black tracking-widest text-cyan-500 uppercase block">EIGO · SSPE-CEIPOL</span>
               <h1 className="text-base font-black tracking-tight text-white uppercase flex items-center gap-2">
                 <span>MAPA</span> Espacio Analítico v1.0 
                 <span className="text-xs text-slate-400 font-mono">({expedienteId})</span>
@@ -671,14 +711,15 @@ export function GeographicWorkspace({
           </div>
         </div>
 
+        {mapImages.unlocated.length>0&&<p role="status" className="rounded border border-amber-500 p-3 text-sm">{mapImages.unlocated.length} imágenes no se pueden ubicar: faltan coordenadas. Asigna su ubicación en el álbum; no se coloca una posición supuesta.</p>}
         {/* ZONA 1 — MAPA PRINCIPAL (Primero en el DOM, Ancho Completo, min-h-[65vh]) */}
         <div className="w-full min-h-[65vh] h-[65vh] relative bg-slate-950 border-b border-slate-800 shrink-0">
           <ProfessionalGeoMap
             geografiaRectora={activeGeografiaRectora}
-            pois={[]}
-            photographs={[...inSituGeoreferencedPhotos.filter(photo => geographicEvidenceRole(photo) !== "NONE"), ...album.filter(photo => !photo.deleted && geographicEvidenceRole(photo) === "NONE" && geographicEvidenceCoordinates(photo))]}
+            pois={perfiladorMapPois(project)}
+            photographs={mapImages.located}
             streetViewManual={[]}
-            streetViewAutomatic={captures}
+            streetViewAutomatic={captures.filter(capture=>!findings.some(finding=>finding.id===(capture.id||capture.originalFindingId)))}
             findings={findings}
             historicalCandidates={historicalMapCandidates}
             historicalPreviewPath={historicalPreviewPath}
@@ -751,13 +792,13 @@ export function GeographicWorkspace({
             {showReportReadinessFindingGuidance && (
               <div className="mb-4 rounded-xl border border-red-500/60 bg-red-950/40 px-4 py-3 text-left shadow-lg">
                 <p className="text-[10px] font-black uppercase tracking-wider text-red-300">
-                  HALLAZGO PENDIENTE DE VALIDACIÓN
+                  FALTA UNA OBSERVACIÓN VALIDADA PARA EL INFORME
                 </p>
                 <p className="mt-1 text-xs font-semibold text-red-100">
                   El informe requiere al menos un hallazgo válido, sustentado y trazable.
                 </p>
                 <p className="mt-1 text-[11px] text-red-200/80">
-                  Acción requerida: revise la consola, vincule el hallazgo con su evidencia y complete la convalidación humana correspondiente.
+                  Selecciona una observación existente, escribe el motivo de tu revisión y valídala. También puedes validar una imagen y registrar una observación propia con «Guardar y validar observación». El vínculo con la evidencia se guarda automáticamente.
                 </p>
               </div>
             )}
@@ -770,118 +811,40 @@ export function GeographicWorkspace({
             />
           </div>
 
-          <DenueAnalyticalReviewPanel streetViewFindings={findings} />
+          <CollapsibleWorkspaceModule title="Revisión de establecimientos DENUE"><DenueAnalyticalReviewPanel streetViewFindings={findings} /></CollapsibleWorkspaceModule>
         </div>
 
         {/* Modales Gobernados de Motores GEOINT (ADR-018 y ADR-019) */}
         {isSweepEngineOpen && (
           <GeointControlledSweepEngine
+            projectId={expedienteId}
+            analystName={user?.username||user?.name||"UNAVAILABLE"}
             isOpen={isSweepEngineOpen}
             lat={activeGeografiaRectora.center?.lat ?? 0}
             lng={activeGeografiaRectora.center?.lng ?? 0}
             canonicalGeography={project?.canonicalGeography ?? null}
+            existingImages={[...album,...findings,...captures]}
+            interestRadiusMeters={perfiladorInterestRadius(project)}
             onClose={() => setIsSweepEngineOpen(false)}
-            onFindingsGenerated={(newCaptures) => {
-              const sweepGeographyContext = project?.canonicalGeography
-                ? buildSweepGeographyContext(project.canonicalGeography)
-                : null;
-              setCaptures((prev) => [
-                ...prev,
-                ...newCaptures.map((capture) => ({
-                  ...capture,
-                  estado_revision: GeointGovernanceStatus.PENDING_REVIEW,
-                  status: GeointGovernanceStatus.PENDING_REVIEW,
-                  sourceType: "STREETVIEW_AUTOMATICO",
-                })),
-              ]);
-              newCaptures.forEach((capture) => {
-                const findingId = capture.originalFindingId;
+            onFindingsGenerated={async(newCaptures) => {
+              const saved:any[]=[];
+              for(const capture of newCaptures){
+                if(activeProjectScope.current!==expedienteId)throw Error("El expediente cambió. Las capturas confirmadas permanecen en su expediente de origen.");
+                const response=await fetch('/api/streetview/findings',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(45000),body:JSON.stringify({
+                  id:capture.originalFindingId,expedienteId,traceabilityId:capture.traceabilityId,sourceEvidenceId:capture.sourceEvidenceId,supportingEvidenceIds:[capture.sourceEvidenceId],geographyId:capture.geographyId,
+                  categoria:capture.category,coordenadas:{lat:capture.geometry.lat,lng:capture.geometry.lng},imagen:capture.file_url,heading:capture.geometry.heading,pitch:capture.geometry.pitch,fov:capture.geometry.fov,
+                  requiresContext:true,estado:GeointGovernanceStatus.PENDING_REVIEW,descripcion:capture.comentario,origenRevision:'BARRIDO_AUTOMATICO',streetViewMetadata:{panoId:capture.metadata?.panoramaId,captureDate:capture.metadata?.captureDate,panoramaLat:capture.geometry.lat,panoramaLng:capture.geometry.lng},lineage:capture.googleIntelligenceEvidence?.lineage,lineageStatus:'SUPPORTED'
+                })});
+                const body=await response.json().catch(()=>null);
+                if(!response.ok||!body?.finding)throw Error(`${saved.length} de ${newCaptures.length} capturas guardadas. No se pudo guardar la siguiente; reintenta el barrido. Las capturas ya guardadas se conservan.`);
+                saved.push(body.finding);
+                if(activeProjectScope.current!==expedienteId)throw Error("El expediente cambió. La captura se conservó en el expediente de origen.");
+                setFindings(previous=>[...previous.filter(item=>item.id!==body.finding.id),body.finding]);
+                setCaptures(previous=>[...previous.filter(item=>item.id!==body.finding.id),{...body.finding,lat:capture.geometry.lat,lng:capture.geometry.lng,previewUrl:capture.file_url,estado_revision:GeointGovernanceStatus.PENDING_REVIEW}]);
+              }
+              await registerSweep({engine:'GEOINT_CONTROLLED_SWEEP',source:'Google Street View · panorámicas verificadas',type:'Contextualizada',relevance:'Medio',geographyId:project?.canonicalGeography?.geographyId??null,geographyType:project?.canonicalGeography?.type??null,
+                data:`${saved.length} capturas guardadas, pendientes de revisión humana. Muestreo visual; no constituye detección de delitos ni cobertura exhaustiva.`,outputEvidenceIds:newCaptures.map(c=>c.sourceEvidenceId),outputFindingIds:saved.map(c=>c.id),createVisualEvidence:false});
 
-                const lat = capture.geometry.lat;
-
-                const lng = capture.geometry.lng;
-
-                if (
-                  !findingId ||
-                  !capture.sourceEvidenceId ||
-                  !capture.geographyId
-                ) {
-                  console.warn("[GEOINT SWEEP FINDING PERSIST BLOCKED]", {
-                    findingId: findingId || null,
-                    sourceEvidenceId: capture.sourceEvidenceId || null,
-                    geographyId: capture.geographyId || null,
-                  });
-                  return;
-                }
-
-                void fetch("/api/streetview/findings", {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({
-                    id: findingId,
-                    expedienteId,
-                    traceabilityId: capture.traceabilityId,
-                    sourceEvidenceId: capture.sourceEvidenceId,
-                    supportingEvidenceIds: [capture.sourceEvidenceId],
-                    geographyId: capture.geographyId,
-
-                    categoria: capture.category,
-                    coordenadas: {
-                      lat,
-                      lng,
-                    },
-                    imagen: capture.file_url,
-                    heading: capture.geometry.heading ?? 0,
-                    pitch: capture.geometry.pitch ?? 0,
-                    fov: capture.geometry.fov ?? 90,
-                    estado: GeointGovernanceStatus.PENDING_REVIEW,
-                    descripcion:
-                      capture.explanation ||
-                      capture.comentario ||
-                      "",
-                    origenRevision: "BARRIDO_AUTOMATICO",
-                  }),
-                })
-                  .then(async (res) => {
-                    const payload = await res.json().catch(() => null);
-
-                    if (!res.ok) {
-                      throw new Error(
-                        payload?.details ||
-                        payload?.error ||
-                        `HTTP ${res.status}`
-                      );
-                    }
-
-                    console.info("[GEOINT SWEEP FINDING PERSISTED]", {
-                      findingId,
-                      projectId: expedienteId,
-                    });
-                  })
-                  .catch((err) => {
-                    console.warn(
-                      "[GEOINT SWEEP FINDING PERSIST ERROR]",
-                      findingId,
-                      err
-                    );
-                  });
-              });
-              void registerSweep({
-                engine: "GEOINT_CONTROLLED_SWEEP",
-                source: "GeointControlledSweepEngine",
-                type: "Directa",
-                relevance: "Alto",
-                initialContext: "Ejecución manual desde GeographicWorkspace.",
-                outputEvidenceIds: newCaptures.map((capture) => capture.sourceEvidenceId).filter(Boolean),
-                outputFindingIds: newCaptures.map((capture) => capture.originalFindingId).filter(Boolean),
-                geographyId: project?.canonicalGeography?.geographyId ?? null,
-                geographyType: project?.canonicalGeography?.type ?? null,
-                data: `Barrido GEOINT controlado generado por acción operacional explícita. Hallazgos: ${newCaptures.length}. Geografía: ${sweepGeographyContext?.geographyId ?? "UNAVAILABLE"}.`,
-              }).catch((err) => {
-                console.warn("[GeographicWorkspace] No se pudo registrar lifecycle del barrido GEOINT controlado:", err);
-              });
             }}
           />
         )}
@@ -891,14 +854,26 @@ export function GeographicWorkspace({
             isOpen={isTemporalEngineOpen}
             projectId={expedienteId}
             analystName={user?.username}
-            primaryEvidenceCandidate={primaryEvidenceCandidate}
-            contextualEvidenceCandidate={contextualEvidenceCandidate}
+            analysisContext={{ hypothesis: project?.canonicalHypothesis?.text ?? project?.hipotesis, imageContext: temporalPair?.context }}
+            availableEvidence={temporalImages.map(photo=>initialTemporalEvidence(photo,false)).filter((item): item is NonNullable<typeof item>=>Boolean(item && item.expedienteId === project?.id))}
+            evidenceA={temporalPair?.reference}
+            imageSelection={!activeTemporalCandidate ? {
+              items: temporalImages.map(photo => ({ id: photo.id, url: photo.previewUrl, label: photo.comentario || photo.tipo || "Imagen del expediente" })),
+              selectedId: temporalPhotoId,
+              candidates: temporalPair?.matches,
+              readOnly: isReadOnly,
+              onSelect: setTemporalPhotoId,
+            } : undefined}
+            primaryEvidenceCandidate={activeTemporalCandidate ? primaryEvidenceCandidate : undefined}
+            contextualEvidenceCandidate={activeTemporalCandidate ? contextualEvidenceCandidate : undefined}
             onClose={() => {
               setIsTemporalEngineOpen(false);
               setActiveTemporalCandidate(null);
             }}
             onComparisonGenerated={(cmp: UniversalEvidenceComparison) => {
-              void persistFindingAndReconcile(buildStreetViewFindingFromTemporalComparison(cmp));
+              if (cmp.analystValidationStatus === "APPROVED_EVIDENCE") {
+                void persistFindingAndReconcile(buildStreetViewFindingFromTemporalComparison(cmp));
+              }
             }}
           />
         )}

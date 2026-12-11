@@ -3,13 +3,12 @@ import { StreetViewFindingService } from "@/services/streetViewFindingService";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const startTime = Date.now();
-  console.log(`[ADR-019.8.3 ENDPOINT DEBUG] Entrada a GET /api/expedientes/${params?.id}/streetview/findings a las ${new Date().toISOString()}`);
-
   try {
-    const expedienteId = params.id;
+    const { id: expedienteId } = await context.params;
+    console.log(`[ADR-019.8.3 ENDPOINT DEBUG] Entrada a GET /api/expedientes/${expedienteId}/streetview/findings a las ${new Date().toISOString()}`);
     if (!expedienteId) {
       console.warn("[ADR-019.8.3 ENDPOINT DEBUG] ID de expediente ausente");
       return NextResponse.json({ error: "Falta expedienteId" }, { status: 400 });

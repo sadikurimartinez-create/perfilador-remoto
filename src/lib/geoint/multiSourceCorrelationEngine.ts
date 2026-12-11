@@ -106,7 +106,7 @@ export class MultiSourceCorrelationEngine {
     moduleName: "pandillas" | "inundaciones" | "perfil",
     context?: { lat?: number; lng?: number; query?: string }
   ): CorrelationReport {
-    const orchestrator = new ApiOrchestrator();
+    const orchestrator = new ApiOrchestrator(moduleName);
     const activeProviders = orchestrator.getProviders();
     const queryLower = (context?.query || "").toLowerCase();
 

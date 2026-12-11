@@ -1,4 +1,6 @@
 "use client";
+import {AppearanceSelector} from '@/components/AppearanceSelector';
+
 import { subscribeInstitutionalCollection } from "@/services/institutionalCollectionClient";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -210,6 +212,8 @@ export default function PerfilPage() {
           🏆 Mi Desempeño (IMI)
         </button>
       </div>
+
+      <section className="rounded-xl border border-slate-700 p-4"><AppearanceSelector /></section>
 
       {activeTab === "registro" && (
         <div className="space-y-6">

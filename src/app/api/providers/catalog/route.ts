@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { ApiOrchestrator } from "@/lib/providers/orchestrator";
+import { parseProviderModuleScope } from '@/lib/providers/providerModuleScope';
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req:Request) {
   try {
-    const orchestrator = new ApiOrchestrator();
+    const moduleScope=parseProviderModuleScope(new URL(req.url).searchParams.get('module'));
+    if(!moduleScope)return NextResponse.json({status:'error',message:'INVALID_PROVIDER_MODULE'},{status:400});
+    const orchestrator = new ApiOrchestrator(moduleScope);
     const providers = orchestrator.getProviders();
 
     const catalog = providers.map((provider) => {
@@ -19,6 +22,7 @@ export async function GET() {
     return NextResponse.json(
       {
         status: "ok",
+        module: moduleScope,
         timestamp: new Date().toISOString(),
         totalProviders: catalog.length,
         catalog

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { invokeInstitutionalReportBoundary } from "@/utils/institutionalReportBoundaryTransport";
+import {governBrowserReport} from '@/utils/governBrowserReport';
 import { buildInstitutionalGenerationModels,prepareInstitutionalGenerationIntent } from "@/utils/institutionalGenerationModels";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 
@@ -970,7 +971,7 @@ async function buildInstitutionalGenerationContext(payload: any, projectName: st
 async function hydrateTechnicalAnnexVisualAssets(generationContext: any, annexModel: any) {
   const visualAssetsById = generationContext.visualAssetsById;
   if (generationContext.visualAuthority) return visualAssetsById;
-  for (const section of annexModel.sections.filter((item: any) => item.sectionId === "field-photographs" || item.sectionId === "street-view")) {
+  for (const section of annexModel.sections.filter((item: any) => ["field-photographs", "street-view", "temporal-comparisons"].includes(item.sectionId))) {
     for (const record of section.records) {
       if (!record.visualReference || visualAssetsById[record.recordId]) {
         generationContext.visualComposition.assetStates[record.recordId] = visualAssetsById[record.recordId]?.data ? "ASSET_RENDERED" : "ASSET_MISSING";
@@ -1025,6 +1026,7 @@ export async function exportMemberDossierToWord(view: import('@/modules/pandilla
     const error = new DossierWordError('CONTEXT_CHANGED', 'BUILD');
     logDossierWordStage(stage, 'FAIL', diagnostics, error); throw error;
   }
+  const dossierGovernance=typeof window!=='undefined'?await(await import('@/utils/documentGovernanceClient')).prepareGovernedDocument(context.projectId,'Pan'):undefined;
   let blob: Blob;
   try {
     observe(stage, 'PASS');
@@ -1058,7 +1060,9 @@ export async function exportMemberDossierToWord(view: import('@/modules/pandilla
   try {
     diagnostics.operation = 'DOWNLOAD_WORD_DOCUMENT';
     observe('DOSSIER_WORD_STAGE_8_DOWNLOAD', 'START');
-    saveAs(blob, `Ficha_integrante_${sanitizeExpedienteFilePart(view.name)}.docx`);
+    const governed=await governBrowserReport(blob,context.projectId,'Ficha de integrante','Pan',dossierGovernance);
+    if(!isCurrent())throw Error('DOCUMENT_CONTEXT_CHANGED');
+    saveAs(governed.blob,governed.filename);
     observe('DOSSIER_WORD_STAGE_8_DOWNLOAD', 'PASS');
   } catch (error) { logDossierWordStage(stage, 'FAIL', diagnostics, error); throw new DossierWordError('DOWNLOAD_FAILED', 'DOWNLOAD'); }
 }
@@ -1071,11 +1075,12 @@ export async function exportToWord(
   options: { exportMode?: "DRAFT" | "INSTITUTIONAL"; reportKind?: "LEGACY" | "EXECUTIVE_GEOINT" | "EXECUTIVE_GEOINT_TECHNICAL_ANNEX"; downloadFormat?: "WORD" | "PDF" | "ALL" } = {}
 ) {
   let authorizedSource: Awaited<ReturnType<typeof getAuthorizedInstitutionalReportSource>> | null = null;
+  let browserGovernance:import('@/utils/documentGovernance').DocumentGovernance|undefined;
   const isInstitutionalExport = options.exportMode === "INSTITUTIONAL";
   if(isInstitutionalExport && options.reportKind==='EXECUTIVE_GEOINT' && typeof window!=='undefined') {
     const input=prepareInstitutionalGenerationIntent(String(payload?.projectId || payload?.id || ''),options.downloadFormat || 'DOCX');
     const result=await invokeInstitutionalReportBoundary('GENERATE',input);
-    for(const [kind,blob] of Object.entries(result.artifacts))saveAs(blob,result.manifest.artifacts[kind].filename);
+    // Generation prepares the immutable document; format buttons initiate downloads.
     return result.manifest;
   }
   if (isInstitutionalExport && options.reportKind === "EXECUTIVE_GEOINT_TECHNICAL_ANNEX") throw new Error("EXECUTIVE_GEOINT_TECHNICAL_ANNEX_BLOCKED:COMPLETE_PACKAGE_REQUIRED_USE_DRAFT_FOR_ISOLATED_EXPORT");
@@ -1096,6 +1101,11 @@ export async function exportToWord(
     user = authorized.actor;
   }
   // Sanitizar payload previo a la maquetación
+  if(!isInstitutionalExport&&typeof window!=='undefined'){
+    const {prepareGovernedDocument}=await import('@/utils/documentGovernanceClient'),{currentDocumentModule}=await import('@/utils/governBrowserReport');
+    browserGovernance=await prepareGovernedDocument(String(payload.projectId||payload.id||payload.expedienteId||''),currentDocumentModule());
+    payload={...payload,numeroExpediente:browserGovernance.folio,classification:browserGovernance.classification,clasificacion:browserGovernance.classification};reportNumber=browserGovernance.folio;
+  }
   if (!isInstitutionalExport) payload = sanitizeEditorialPayload(payload);
 
   if (isInstitutionalExport && options.reportKind === "EXECUTIVE_GEOINT") {
@@ -2211,7 +2221,7 @@ export async function exportToWord(
                         font: "Calibri"
                       }),
                       new TextRun({
-                        text: "preservados e integrados de forma segura en la base de datos digital del Perfilador Remoto CEIPOL para fines de consulta interactiva de campo, auditoría policial y ampliación táctica de la investigación.\n\n",
+                        text: "preservados e integrados de forma segura en la base de datos digital del EIGO para fines de consulta interactiva de campo, auditoría policial y ampliación táctica de la investigación.\n\n",
                         size: 16,
                         font: "Calibri"
                       }),
@@ -3022,6 +3032,7 @@ export async function exportToWord(
   });
 
   const blob = await Packer.toBlob(doc);
+  if(typeof window!=='undefined'){const governed=await governBrowserReport(blob,String(payload.projectId||payload.id||payload.expedienteId||''),projectName,browserGovernance?.module,browserGovernance);saveAs(governed.blob,governed.filename);return;}
   saveAs(blob, buildNumeroExpedienteFilename({
     numeroExpediente: visibleNumeroExpediente,
     ceipolId: payload.ceipolId,

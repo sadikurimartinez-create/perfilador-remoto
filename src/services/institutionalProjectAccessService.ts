@@ -1,3 +1,4 @@
+import {hasPlatformOperation,PLATFORM_OPERATOR_POLICY} from '@/utils/platformOperatorPolicy';
 import "server-only";
 import { randomUUID } from "crypto";
 import { resolveInstitutionalSessionIdentity } from "@/services/institutionalSessionIdentityService";
@@ -35,6 +36,18 @@ export async function authorizeInstitutionalProjectAccess(input: {
     if (!PROJECT_ACCESS_ACTIONS.includes(input.action as ProjectAccessAction)) return deny("PROJECT_ACCESS_ACTION_UNSUPPORTED");
     action = input.action as ProjectAccessAction;
     const relation = await deps.repository.findRelation(projectId, actor.institutionalUserId);
+    const roleAllowed=hasPlatformOperation(actor,action);
+    if(roleAllowed&&(!relation||relation.revokedAt===null)) {
+      if(relation&&(relation.projectId!==projectId||relation.institutionalUserId!==actor.institutionalUserId||relation.relation!=='ASSIGNED'))return deny('PROJECT_ACCESS_DENIED');
+      const project=await deps.repository.readProject(projectId);
+      if(!project)return deny('PROJECT_ACCESS_PROJECT_NOT_FOUND');
+      if(project.deleted!==undefined&&project.deleted!==false)return deny('PROJECT_ACCESS_PROJECT_DELETED');
+      if(project.status==='ARCHIVADO'||project.estado==='ARCHIVADO')return deny('PROJECT_ACCESS_PROJECT_INACCESSIBLE');
+      const fresh=await deps.identity(input.sessionToken);
+      if(fresh.institutionalUserId!==actor.institutionalUserId||fresh.username!==actor.username||fresh.role!==actor.role||!hasPlatformOperation(fresh,action))return deny('PROJECT_ACCESS_DENIED');
+      return {allowed:true,actor,projectId,action,authorizationBasis:'PLATFORM_OPERATOR_ROLE_GRANT',policyVersion:PLATFORM_OPERATOR_POLICY,project,
+       audit:{...audit('ALLOW','PLATFORM_OPERATOR_ROLE_GRANT'),policyVersion:PLATFORM_OPERATOR_POLICY}};
+    }
     if (!relation) return deny("PROJECT_ACCESS_RECONCILIATION_REQUIRED");
     if (relation.projectId !== projectId || relation.institutionalUserId !== actor.institutionalUserId || relation.relation !== "ASSIGNED") return deny("PROJECT_ACCESS_DENIED");
     if (relation.revokedAt !== null) return deny("PROJECT_ACCESS_REVOKED");

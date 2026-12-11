@@ -9,7 +9,7 @@ const SECRET_NAME = "access_token|refresh_token|api[_-]?key|apikey|client_secret
 export function sanitizeVisibleDocumentText(
   value: unknown,
   fallback = "",
-  options: { preserveWhitespace?: boolean } = {}
+  options: { preserveWhitespace?: boolean; allowOfficialSources?:boolean } = {}
 ): string {
   if (typeof value !== "string") return fallback;
   const redacted = value
@@ -18,7 +18,7 @@ export function sanitizeVisibleDocumentText(
     .replace(new RegExp(`\\b(?:${SECRET_NAME})\\b\\s*[:=]\\s*(?:"[^"]*"|'[^']*'|[^\\s,;]+)`, "gi"), RESERVED_CREDENTIAL)
     .replace(/\bstoragePath\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, RESERVED_PATH)
     .replace(/\bprojectId\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, RESERVED_IDENTIFIER)
-    .replace(/https?:\/\/[^\s<>"')\]]+/gi, RESERVED_REFERENCE)
+    .replace(/https?:\/\/[^\s<>"')\]]+/gi, reference => {try{const u=new URL(reference);if(options.allowOfficialSources&&u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&['inegi.org.mx','www.inegi.org.mx','inegi.gob.mx','www.inegi.gob.mx','gaia.inegi.org.mx'].includes(u.hostname))return u.toString();}catch{}return RESERVED_REFERENCE;})
     .replace(/(?:blob:|data:)[^\s<>"')\]]+/gi, RESERVED_REFERENCE)
     .replace(/gs:\/\/[^\s,;]+/gi, RESERVED_PATH)
     .replace(/\b(?:projects|buckets)\/[^\s,;]+/gi, RESERVED_PATH)

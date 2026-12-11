@@ -1,6 +1,7 @@
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 import * as React from "react";
 import { useState, useMemo } from "react";
-import { Marker, InfoWindow } from "@react-google-maps/api";
+import { Marker} from "@react-google-maps/api";
 
 interface PoiLayerProps {
   visible: boolean;

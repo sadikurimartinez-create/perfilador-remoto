@@ -24,7 +24,8 @@ export interface ProjectCreationDependencies {
   authority: { findRelation(projectId: string, userId: string): Promise<ProjectAccessRelation | null> };
   // The adapter must atomically allocate counters/projects, create the project
   // and append audit; reject an existing project rather than overwrite it.
-  createAtomically(input: { projectId: string; actor: InstitutionalActor; payload: unknown }): Promise<unknown>;
+  createAtomically(input: { projectId: string; actor: InstitutionalActor; payload: unknown; authorizationBasis?: "EXPLICIT_ACTIVE_ACTION_GRANT" | "PLATFORM_OPERATOR_ROLE_GRANT" }): Promise<unknown>;
+  operatorCanCreate?(actor: InstitutionalActor): boolean;
   now(): number;
 }
 export async function reserveInstitutionalProjectId(session: unknown, deps: ProjectCreationDependencies) {
@@ -46,9 +47,15 @@ export async function createReservedInstitutionalProject(input: { session: unkno
       reservation.expiresAt - reservation.reservedAt > 24 * 60 * 60 * 1000 || reservation.expiresAt <= deps.now()) {
     throw new Error("PROJECT_CREATION_RESERVATION_REQUIRED");
   }
-  // Read the already provisioned authority. No role, username or createdBy inference.
+  // Read explicit authority first; a missing row may use only the existing server-configured operator policy.
   const relation = await deps.authority.findRelation(input.projectId, actor.institutionalUserId);
-  if (!relation) throw new Error("PROJECT_CREATION_PROVISIONING_REQUIRED");
+  if (!relation) {
+    validateAuthorizationSnapshot({actor,relations:[],source:"POSTGRESQL",policyVersion:AUTHORIZATION_POLICY},deps.now());
+    if (!deps.operatorCanCreate?.(actor)) throw new Error("PROJECT_CREATION_PROVISIONING_REQUIRED");
+    const fresh=await deps.identity(input.session);
+    if(fresh.institutionalUserId!==actor.institutionalUserId||fresh.username!==actor.username||fresh.role!==actor.role||!deps.operatorCanCreate(fresh))throw new Error("PROJECT_CREATION_EXPLICIT_WRITE_REQUIRED");
+    return deps.createAtomically({projectId:input.projectId,actor:fresh,payload:input.payload,authorizationBasis:"PLATFORM_OPERATOR_ROLE_GRANT"});
+  }
   const [projection] = validateAuthorizationSnapshot({ actor, relations: [relation], source: "POSTGRESQL", policyVersion: AUTHORIZATION_POLICY }, deps.now());
   if (projection.projectId !== input.projectId || projection.revoked || !projection.allowedActions.includes("WRITE")) {
     throw new Error("PROJECT_CREATION_EXPLICIT_WRITE_REQUIRED");

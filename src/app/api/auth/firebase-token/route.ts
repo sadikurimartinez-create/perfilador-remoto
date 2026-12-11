@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   }
   try {
     // No request body fields participate in identity or claims.
-    const customToken = await issueInstitutionalFirebaseToken(cookies().get("ceipol_session")?.value);
+    const customToken = await issueInstitutionalFirebaseToken((await cookies()).get("ceipol_session")?.value);
     return NextResponse.json({ customToken }, { headers });
   } catch (error) {
     const status = error instanceof FirebaseBridgeError ? error.status : 503;

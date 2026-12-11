@@ -130,6 +130,13 @@ export class HydroFusionProvider implements IProvider {
         conagua.fetchData({ ...params, action: "hydrology" }),
         cenapred.fetchData({ ...params, action: "risk_assessment" })
       ]);
+      const observed=(result:PromiseSettledResult<ProviderResponse>)=>result.status==='fulfilled'&&result.value.status==='ok'&&
+        !result.value.metadata?.is_simulated&&!result.value.metadata?.isSimulated&&!result.value.payload?.metadata?.is_simulated&&
+        !/simulat|fallback|mock/i.test(String(result.value.raw_payload?.source??''));
+      if(process.env.NODE_ENV==='production'&&![noaaPrecip,noaaStorm,noaaTemp,conaguaHydro,cenapredRisk].every(observed))return {
+        provider:this.getId(),status:'error',timestamp:new Date().toISOString(),confidence:0,payload:null,latency:Date.now()-start,
+        metadata:{acquisitionStatus:'UNAVAILABLE',recordsCount:0},errors:['HYDROFUSION_REQUIRED_OBSERVATIONS_UNAVAILABLE'],
+      };
 
       // 1. Process NOAA metrics
       let noaa_precip_mm = 0.0;
@@ -255,9 +262,9 @@ export class HydroFusionProvider implements IProvider {
 
       // Compile UnifiedHydroDataset
       const sourcesUsed: string[] = [];
-      if (noaaPrecip.status === "fulfilled") sourcesUsed.push("NOAA");
-      if (conaguaHydro.status === "fulfilled") sourcesUsed.push("CONAGUA");
-      if (cenapredRisk.status === "fulfilled") sourcesUsed.push("CENAPRED");
+      if (noaaPrecip.status === "fulfilled"&&noaaPrecip.value.status==='ok') sourcesUsed.push("NOAA");
+      if (conaguaHydro.status === "fulfilled"&&conaguaHydro.value.status==='ok') sourcesUsed.push("CONAGUA");
+      if (cenapredRisk.status === "fulfilled"&&cenapredRisk.value.status==='ok') sourcesUsed.push("CENAPRED");
 
       const dataset: UnifiedHydroDataset = {
         fused_at: new Date().toISOString(),
@@ -312,7 +319,7 @@ export class HydroFusionProvider implements IProvider {
         errors: errors.length > 0 ? errors : undefined,
         metadata: {
           version: "1.0.0",
-          is_simulated: noaa_is_simulated && conagua_is_simulated && cenapred_is_simulated
+          is_simulated: noaa_is_simulated || conagua_is_simulated || cenapred_is_simulated
         },
         ...provenance
       };

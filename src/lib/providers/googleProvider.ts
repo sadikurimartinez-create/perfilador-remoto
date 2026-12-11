@@ -11,6 +11,10 @@ export interface GoogleAddressInput {
   municipality: string; neighborhood: string; street: string; exteriorNumber: string;
 }
 export interface GoogleAddressCandidate {
+  inegiReference?: import('@/types/inegiAddressReference').InegiAddressReference;
+  /** Set only by the visual editor; never evidence of provider verification. */
+  positionSource?: 'OPERATOR_MAP_PIN';
+  addressSource?: 'REVERSE_GEOCODE';
   placeId: string; formattedAddress: string; latitude: number; longitude: number;
   precision: 'ROOFTOP' | 'RANGE_INTERPOLATED' | 'GEOMETRIC_CENTER' | 'APPROXIMATE' | 'UNKNOWN';
   partialMatch: boolean; matchType: 'EXACT' | 'APPROXIMATE'; types: string[];
@@ -27,7 +31,7 @@ export class GoogleProvider implements IProvider {
    * this acknowledgement grants no institutional permission. No endpoint or bulk path.
    * EXACT is component/precision agreement, never proof of domicile or human approval.
    */
-  async geocodeAddress(input: GoogleAddressInput, options: { externalRequestAuthorized: boolean }): Promise<GoogleAddressResult> {
+  async geocodeAddress(input: GoogleAddressInput, options: { externalRequestAuthorized: boolean; territorialState?: 'Aguascalientes' }): Promise<GoogleAddressResult> {
     const fail = (code: Extract<GoogleAddressResult, { status: 'ERROR' }>['code']): GoogleAddressResult =>
       ({ status: 'ERROR', code, candidates: [] });
     if (typeof window !== 'undefined') return fail('SERVER_ONLY');
@@ -43,7 +47,7 @@ export class GoogleProvider implements IProvider {
     const key = process.env.GOOGLE_MAPS_API_KEY;
     if (process.env.ENABLE_GOOGLE === 'false' || !key) return fail('NOT_CONFIGURED');
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
-    url.searchParams.set('address', `${address.street} ${address.exteriorNumber}, ${address.neighborhood}, ${address.municipality}, México`);
+    url.searchParams.set('address', `${address.street} ${address.exteriorNumber}, ${address.neighborhood}, ${address.municipality}, ${options.territorialState ? `${options.territorialState}, ` : ''}México`);
     url.searchParams.set('components', 'country:MX');
     url.searchParams.set('language', 'es'); url.searchParams.set('region', 'mx'); url.searchParams.set('key', key);
     try {
@@ -153,6 +157,7 @@ export class GoogleProvider implements IProvider {
       if (action === "places") {
         const radius = params?.radius || 500;
         data = await searchPlacesAround(lat, lng, radius);
+        if(data?.acquisition?.status==='PARTIAL')errors.push('GOOGLE_PLACES_PARTIAL_ACQUISITION');
         if (!data) {
           confidence = 0;
           throw new Error("Google Places query returned null.");
@@ -186,12 +191,13 @@ export class GoogleProvider implements IProvider {
         };
       } else if (action === "geocoding") {
         const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${key}`;
-        const res = await fetch(url);
+        const res = await fetch(url,{signal:AbortSignal.timeout(12000)});
         if (!res.ok) throw new Error(`Google Geocoding API returned HTTP ${res.status}`);
         const json = await res.json();
         data = {
           formatted_address: json.results?.[0]?.formatted_address || "Unknown",
           place_id: json.results?.[0]?.place_id,
+          address_components: json.results?.[0]?.address_components || [],
           types: json.results?.[0]?.types || []
         };
       } else if (action === "elevation") {
@@ -264,7 +270,7 @@ export class GoogleProvider implements IProvider {
         payload: normalized,
         latency: Date.now() - start,
         errors: errors.length > 0 ? errors : undefined,
-        metadata: { version: "2.1.0" },
+        metadata: { version: "2.1.0", ...(action==='places'?{acquisitionStatus:data?.acquisition?.status,placesCount:data?.acquisition?.accepted}: {}) },
         ...provenance
       };
     } catch (err: any) {

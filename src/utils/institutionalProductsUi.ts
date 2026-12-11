@@ -1,4 +1,5 @@
 import { geographicEvidenceCoordinates } from "./geographicEvidencePresentation";
+import { isPandillasEvidence } from "./perfiladorEvidenceScope";
 import type { ReportReadyAssessment, ReportReadyReason, ReportReadyStatus } from "@/utils/reportReadyGovernance";
 import { buildEvidenceLineage, validateLineage } from "@/utils/evidenceLineage";
 import { projectPersistedInstitutionalInputs } from "@/utils/institutionalReportInputProjection";
@@ -21,6 +22,7 @@ export function adaptDocumentToAdditionalPhotoEvidence(
   document: any,
   fallback: { projectId?: string | null; geographyId?: string | null; geographyType?: string | null } = {}
 ): any | null {
+  if (isPandillasEvidence(document)) return null;
   const multimodal = document?.multimodalEvidence || {};
   const mimeType = document?.type || document?.mimeType || multimodal?.mimeType || "";
   if (!isImageEvidenceMimeType(mimeType)) return null;
@@ -111,7 +113,7 @@ export function mergeAdditionalPhotoEvidence(
     keys.forEach((key) => identityToIndex.set(key, nextIndex));
   };
 
-  album.filter(Boolean).forEach((item) => add(item));
+  album.filter(item => item && !isPandillasEvidence(item)).forEach((item) => add(item));
   documents
     .map((document) => adaptDocumentToAdditionalPhotoEvidence(document, fallback))
     .filter(Boolean)
@@ -222,16 +224,16 @@ const STATUS_LABELS: Record<ReportReadyStatus, string> = {
 
 const REASON_LABELS: Record<string, string> = {
   GEOGRAPHY_INVALID_OR_MISSING: "Validar y confirmar la geografía territorial del expediente.",
-  HYPOTHESIS_NOT_FORMULATED: "Formular o ratificar la hipótesis humana obligatoria.",
+  HYPOTHESIS_NOT_FORMULATED: "Registrar el objetivo del análisis o revisar el propósito humano histórico del expediente.",
   VALID_EVIDENCE_MISSING: "Incorporar al menos una evidencia utilizable.",
-  VALID_FINDING_MISSING: "Incorporar y validar al menos un hallazgo trazable.",
-  SUPPORTED_ANALYSIS_MISSING: "Incorporar al menos un análisis soportado y revisado.",
+  VALID_FINDING_MISSING: "Revisar y validar una observación vinculada a una imagen del expediente.",
+  SUPPORTED_ANALYSIS_MISSING: "Confirmar qué evidencias y observaciones deben sustentar el análisis del informe.",
   MANDATORY_HUMAN_REVIEW_PENDING: "Completar la revisión humana obligatoria.",
   REPORT_LINEAGE_UNRESOLVED: "Resolver la trazabilidad de los elementos utilizados en el informe.",
   TRACEABILITY_GATE_REQUIRED: "Resolver la trazabilidad institucional antes de emitir el informe.",
   AI_ANALYSIS_PENDING_HUMAN_REVIEW: "Completar la revisión humana del análisis asistido.",
   ANALYSIS_UNSUPPORTED_OR_UNTRACEABLE: "Vincular el análisis con evidencia y trazabilidad verificable.",
-  FINDING_UNSUPPORTED_OR_UNTRACEABLE: "Vincular los elementos analíticos con evidencia verificable.",
+  FINDING_UNSUPPORTED_OR_UNTRACEABLE: "La observación necesita una imagen de respaldo y su validación humana.",
   CRITICAL_EVIDENCE_INTEGRITY_FAILURE: "Resolver la integridad documental de evidencia crítica.",
   UNTRUSTED_SOURCE_USED_AS_AUTHORITATIVE: "Sustituir o justificar la fuente no autorizada usada como soporte institucional.",
   FAILED_SWEEP_USED_AS_REPORT_SUPPORT: "Revisar el barrido utilizado como soporte antes de emitir el informe.",

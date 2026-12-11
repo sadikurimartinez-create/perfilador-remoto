@@ -1,0 +1,13 @@
+import type {EventRow} from './executionTypes';
+export const normalizeLabel=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+const substances:Record<string,string[]>={CRISTAL:['CRISTAL'],MARIHUANA:['MARIHUANA','MARIGUANA'],COCAINA:['COCAINA'],INHALANTES:['CEMENTO RESISTOL','INHALANTES','RESISTOL'],PASTILLAS:['PASTILLAS'],HONGOS:['HONGOS'],FENTANILO:['FENTANILO'],LSD:['LSD'],ESTEROIDES:['ESTEROIDES'],METANFETAMINA:['METANFETAMINA'],NO_ESPECIFICADA:['NO ESPECIFICA','NO ESPECIFICADA']};
+const flagged=(value:unknown)=>{const v=normalizeLabel(String(value??''));return !!v&&!['0','NO','N','FALSE','FALSO','NO APLICA','NA','SIN DATO'].includes(v);};
+export function topicOf(value:string){const v=normalizeLabel(value);return /NARCOMENUDEO|VENTA DE DROGA/.test(v)?'NARCOMENUDEO':/VIOLENCIA (FAMILIAR|INTRAFAMILIAR)|VIOLENCIA DOMESTICA/.test(v)?'VIOLENCIA_FAMILIAR':/PANDILL/.test(v)?'PANDILLAS_MENCIONADAS':/RINA/.test(v)?'RIÑAS':/AUTOPART|CRISTALAZO/.test(v)?'AUTOPARTES':/ROBO.*PERSONA/.test(v)?'ROBO_A_PERSONA':v;}
+export function attributeColumns(headers:string[]){const result:Record<string,string>={};const find=(key:string,aliases:string[])=>{for(const alias of aliases){const match=headers.filter(h=>alias===normalizeLabel(h));if(match.length===1){result[key]=match[0];break;}}};find('municipality',['MUNICIPIO','MUNICIPALITY','NOM MUN']);find('classification',['CLASIFICACION','CATEGORIA','SUBTIPO','DESC INCIDENTE']);find('zone',['ZONA','DESTACAMENTO']);find('reportedActivityText',['NOTAS','OBSERVACIONES','DESCRIPCION']);for(const [name,aliases]of Object.entries(substances))find('substance:'+name,aliases);return result;}
+export function readEventAttributes(raw:Record<string,unknown>,columns:Record<string,string>,offence:string):Partial<EventRow>{
+ const read=(key:string)=>String(raw[columns[key]]??'').trim().slice(0,300),municipality=read('municipality'),classification=read('classification'),zone=read('zone');
+ const selected=Object.entries(columns).filter(([key,column])=>key.startsWith('substance:')&&flagged(raw[column])).map(([key])=>key.slice(10));
+ const notesColumn=Object.keys(raw).find(h=>['NOTAS','OBSERVACIONES','DESCRIPCION'].includes(normalizeLabel(h))),notes=normalizeLabel(String(notesColumn?raw[notesColumn]??'':''));
+ const reportedActivities=[/CONSUM|FUMANDO|DROGANDO/.test(notes)?'CONSUMO_MENCIONADO':'',/VENDE|VENDIENDO|VENTA|COMERCIALIZ/.test(notes)?'VENTA_MENCIONADA':''].filter(Boolean);
+ return {topic:topicOf(offence+' '+classification),...(municipality?{municipality}:{}),...(classification?{classification}:{}),...(zone?{zone}:{}),...(selected.length?{substances:selected}:{}),...(reportedActivities.length?{reportedActivities}:{} )};
+}

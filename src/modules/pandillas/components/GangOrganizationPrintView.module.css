@@ -1,8 +1,8 @@
 .overlay { position: fixed; inset: 0; z-index: 10000; background: #0f172acc; color: #0f172a; display: grid; place-items: center; }
-.modal { width: 95vw; height: 92vh; display: flex; flex-direction: column; background: #1e293b; border: 1px solid #475569; border-radius: 8px; overflow: hidden; }
+.modal { width: 95vw; height: 92vh; display: flex; flex-direction: column; background: var(--appearance-surface, #1e293b); border: 1px solid #475569; border-radius: 8px; overflow: hidden; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; background: #f1f5f9; }
 .toolbar strong { margin-right: auto; font-size: 13px; }
-.navigation { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 6px; background: #334155; color: white; font-size: 12px; }
+.navigation { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 6px; background: var(--appearance-surface, #334155); color: var(--appearance-text, white); font-size: 12px; }
 .viewport { flex: 1; min-height: 0; overflow: auto; padding: 16px; box-sizing: border-box; }
 .stage { position: relative; margin: auto; flex-shrink: 0; }
 .document { position: relative; transform-origin: top left; }

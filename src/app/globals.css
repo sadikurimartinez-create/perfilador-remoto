@@ -4,6 +4,84 @@
 
 :root {
   color-scheme: dark;
+  --appearance-background: #020617;
+  --appearance-surface: #0f172a;
+  --appearance-text: #f1f5f9;
+  --appearance-border: #8396b4;
+  --appearance-focus: #38bdf8;
+  --appearance-inset: #1e293b;
+  --appearance-muted: #94a3b8;
+  --appearance-divider: #334155;
+  --appearance-warning: #ffd166;
+  --appearance-success: #06d6a0;
+}
+
+:root[data-appearance="light"] {
+  color-scheme: light;
+  --appearance-background: #f3f6fb;
+  --appearance-surface: #ffffff;
+  --appearance-text: #0f172a;
+  --appearance-border: #64748b;
+  --appearance-focus: #0369a1;
+  --appearance-inset: #f1f5f9;
+  --appearance-muted: #475569;
+  --appearance-divider: #cbd5e1;
+  --appearance-warning: #92400e;
+  --appearance-success: #047857;
+}
+
+/* An outline identifies even text-only actions without changing their dimensions.
+   Provider map controls retain their original styling. */
+@media screen {
+  :where(button, [role="button"], input[type="button"], input[type="submit"], input[type="reset"], .btn-primary, .btn-secondary, .institutional-actions a):not(:where(.gm-style *, .leaflet-container *, [data-appearance-fixed], [data-appearance-fixed] *)) {
+    outline: 1px solid var(--appearance-border);
+    outline-offset: 0;
+  }
+  :where(button, [role="button"], input[type="button"], input[type="submit"], input[type="reset"], .btn-primary, .btn-secondary, .institutional-actions a):not(:disabled):hover {
+    outline-color: var(--appearance-focus);
+  }
+  :where(button, [role="button"], a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--appearance-focus) !important;
+    outline-offset: 3px;
+  }
+  :where(button, input[type="button"], input[type="submit"], input[type="reset"]):disabled {
+    cursor: not-allowed;
+  }
+}
+
+.institutional-actions > a, .institutional-actions > button {
+  border-radius: 0.4rem;
+  padding: 0.35rem 0.5rem;
+}
+.appearance-selector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--appearance-text);
+}
+.appearance-selector select {
+  border: 1px solid var(--appearance-border);
+  border-radius: 0.4rem;
+  background: var(--appearance-surface);
+  color: var(--appearance-text);
+  padding: 0.35rem 0.5rem;
+}
+
+@media screen {
+  :root[data-appearance="light"] .card {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.08);
+    --ui-on-surface: #0f172a;
+  }
+  :root[data-appearance="light"] .input-file { border-color: #64748b; }
+  :root[data-appearance="light"] .bg-clip-text {
+    --tw-gradient-from: #0f172a var(--tw-gradient-from-position);
+    --tw-gradient-to: #475569 var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+  }
 }
 
 body {

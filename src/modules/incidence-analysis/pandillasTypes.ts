@@ -1,0 +1,2 @@
+export type GangReference={key:string;name:string;status:string;municipalities:string[];areas:string[];substances:string[];point:{lat:number;lng:number}|null;polygons:{lat:number;lng:number}[][];version:string};
+export type PandillasReference={schemaVersion:'PANDILLAS_MINING_REFERENCE_V1';capturedAt:string;sha256:string;groups:GangReference[];events:{id:string;groupKey:string;date:string;category:string;area:string}[];relations:{source:string;target:string;kind:string}[];quality:{invalidDates:number;missingDates:number;invalidGeometry:number;unresolvedRelations:number};};

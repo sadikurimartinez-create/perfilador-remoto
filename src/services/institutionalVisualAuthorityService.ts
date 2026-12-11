@@ -1,3 +1,6 @@
+import {contextualTerritorialMapUrl} from '@/utils/institutionalContextualMap';
+import {ensureMiningFonts} from '@/modules/incidence-analysis/reportFonts';
+import {releaseInstitutionalReportWorkingMemory} from './institutionalReportMemoryBudget';
 import 'server-only';
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
@@ -14,7 +17,17 @@ import { canonicalSemanticValue } from '@/utils/institutionalDocumentSemanticInt
 import type { AuthorizedInstitutionalReportSource } from './institutionalReportSourceService';
 import { materializeScinceCoverMap } from '@/utils/scinceCoverMapMaterializer';
 import { SCINCE_COVER_MAP_ID } from '@/utils/scinceReportCover';
-export const VISUAL_AUTHORITY_VERSION = 'SERVER_VISUAL_BYTES_V1';
+import {buildGoogleStaticMapUpstream} from '@/lib/googleStaticMapRequest';
+import {signGoogleMapsUrl} from '@/lib/googleMapsUrlSigning';
+import {readBoundedImageResponse} from '@/lib/boundedImageResponse';
+import {reportMemoryDiagnostic} from './institutionalReportMemoryDiagnostic';
+export const VISUAL_AUTHORITY_VERSION = 'SERVER_VISUAL_BYTES_V2';
+/** Public originals stay intact; the document uses a print-sized PNG derivative. */
+export async function loadInstitutionalReportLogo(name:'sspe'|'ceipol'):Promise<Uint8Array> {
+ const bytes=new Uint8Array(await readFile(join(process.cwd(),'public','logos',name==='sspe'?'logo-ssp.png':'logo-ceipol.png')));
+ return (await normalizeAuthorizedVisualBytes(bytes,512,512)).data;
+}
+
 const hash = (bytes: Uint8Array|string) => 'sha256:'+createHash('sha256').update(bytes).digest('hex');
 export interface VisualSnapshot { projectId: string; snapshotId: string; sourceFingerprint: string; generatedAt: string; version: typeof VISUAL_AUTHORITY_VERSION;
   assets: Record<string,{ storagePath:string;sha256:string;width:number;height:number;type:string;sourceReferenceFingerprint:string;state:'ASSET_RENDERED' }>;
@@ -34,13 +47,18 @@ function authorizedObjectPath(path: string,projectId: string) {
 }
 const defaults: Dependencies = {
  async models(source,generatedAt) {
-  const payload=await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({ ...source.project,projectId:source.projectId,expedienteId:source.projectId,personaPerfiladora:source.actor.displayName });
-  return buildInstitutionalGenerationModels(payload,source.project.nombre || 'Expediente',source.project.numeroExpediente,source.actor,generatedAt);
+  const payload=await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({ ...source.project,projectId:source.projectId,expedienteId:source.projectId,personaPerfiladora:source.project.createdBy || source.actor.displayName });
+  return buildInstitutionalGenerationModels(payload,source.project.nombre || source.project.name || 'Expediente',source.project.numeroExpediente,source.actor,generatedAt);
  },
  async sourceBytes(reference,projectId) {
   if (reference.startsWith('data:image/')) { const match=reference.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/);if(!match)throw new Error('VISUAL_SOURCE_INVALID');const bytes=Buffer.from(match[2],'base64');if(!bytes.length || bytes.length>20*1024*1024)throw new Error('VISUAL_SOURCE_LIMIT');return bytes; }
-  const url=new URL(reference);
-  if(url.protocol!=='https:' || url.username || url.password)throw new Error('VISUAL_SOURCE_INVALID');
+  let url:URL;
+  if(reference.startsWith('/api/proxy-image?')){
+   const canonical=new URL(reference,'https://institutional.invalid');
+   if(canonical.pathname!=='/api/proxy-image'||canonical.searchParams.get('provider')!=='google-static-map')throw Error('VISUAL_UNAUTHORIZED_SOURCE');
+   url=buildGoogleStaticMapUpstream(canonical.searchParams);
+  }else url=new URL(reference);
+  if(url.protocol!=='https:' || url.username || url.password || url.port)throw new Error('VISUAL_SOURCE_INVALID');
   if(url.hostname==='firebasestorage.googleapis.com') {
    const match=url.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);if(!match)throw new Error('VISUAL_SOURCE_INVALID');
    const bucket=getInstitutionalAdminBucket();if(decodeURIComponent(match[1])!==bucket.name)throw new Error('VISUAL_SOURCE_BUCKET_MISMATCH');
@@ -48,28 +66,33 @@ const defaults: Dependencies = {
   }
   if(url.hostname!=='maps.googleapis.com' || url.pathname!=='/maps/api/staticmap')throw new Error('VISUAL_UNAUTHORIZED_SOURCE');
   // This URL comes only from recomputed canonical geography/models, never request metadata.
-  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
+  const response=await fetch(signGoogleMapsUrl(url),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
   if(!response.ok || !/^image\/(png|jpeg)/.test(response.headers.get('content-type') || ''))throw new Error('VISUAL_SOURCE_UNAVAILABLE');
-  const bytes=new Uint8Array(await response.arrayBuffer());if(!bytes.length || bytes.length>20*1024*1024)throw new Error('VISUAL_SOURCE_LIMIT');return bytes;
+  const bytes=await readBoundedImageResponse(response,20*1024*1024);if(!bytes.length)throw new Error('VISUAL_SOURCE_LIMIT');return bytes;
  },
  async readSnapshot(projectId,snapshotId){const snap=await getInstitutionalAdminDb().collection('projects').doc(projectId).collection('reportVisualAuthority').doc(snapshotId).get();return snap.exists?snap.data() as VisualSnapshot:null;},
  async saveSnapshot(snapshot){await getInstitutionalAdminDb().runTransaction(async tx=>{const ref=getInstitutionalAdminDb().collection('projects').doc(snapshot.projectId).collection('reportVisualAuthority').doc(snapshot.snapshotId);const old=await tx.get(ref);if(old.exists){if(canonicalSemanticValue(old.data())!==canonicalSemanticValue(snapshot))throw new Error('VISUAL_SNAPSHOT_IMMUTABLE');return;}tx.create(ref,snapshot);});},
  async readObject(path){const [bytes]=await getInstitutionalAdminBucket().file(path).download();if(bytes.length>20*1024*1024)throw new Error('VISUAL_SOURCE_LIMIT');return new Uint8Array(bytes);},
  async saveObject(path,bytes,sha256){const file=getInstitutionalAdminBucket().file(path);try{await file.save(Buffer.from(bytes),{resumable:false,preconditionOpts:{ifGenerationMatch:0},metadata:{contentType:'image/png',metadata:{sha256,source:'SERVER_VISUAL_AUTHORITY'}}});}catch(error:any){if(error.code!==412)throw error;const [stored]=await file.download();if(hash(stored)!==sha256)throw new Error('VISUAL_OBJECT_IMMUTABLE');}},
- async logo(name){return new Uint8Array(await readFile(join(process.cwd(),'public','logos',name==='sspe'?'logo-ssp.png':'logo-ceipol.png')));},
+ async logo(name){if(name!=='sspe' && name!=='ceipol')throw new Error('VISUAL_LOGO_NAME_INVALID');return loadInstitutionalReportLogo(name);},
 };
 export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInstitutionalReportSource,generatedAt: string,overrides: Partial<Dependencies> = {}) {
+ ensureMiningFonts();
  const deps={...defaults,...overrides};
+ reportMemoryDiagnostic('VISUAL_START');
  if(source.action!=='GENERATE_REPORT' || typeof generatedAt!=='string' || !Number.isFinite(Date.parse(generatedAt)))throw new Error('VISUAL_AUTHORITY_INVALID');
  const models=await deps.models(source,generatedAt);
+ await releaseInstitutionalReportWorkingMemory();reportMemoryDiagnostic('MODELS_READY');
  if(models.projectId!==source.projectId)throw new Error('VISUAL_WRONG_PROJECT');
  const snapshotId=createHash('sha256').update(canonicalSemanticValue({projectId:source.projectId,sourceFingerprint:source.sourceFingerprint,generatedAt,version:VISUAL_AUTHORITY_VERSION,map:models.principalTerritorialMapSpec,composition:models.visualComposition,cover:models.documentModel.scinceCover})).digest('hex');
  const existing=await deps.readSnapshot(source.projectId,snapshotId);
+ reportMemoryDiagnostic('SNAPSHOT_READY');
  if(existing){return hydrateSnapshot(existing,source,generatedAt,deps);}
  const references=new Map<string,string>();
  const resolver=async(reference:string,width:number,height:number,_narrative?:string,id?:string)=>{
   if(!id)throw new Error('VISUAL_SOURCE_ID_REQUIRED');references.set(id,reference);
-  return normalizeAuthorizedVisualBytes(await deps.sourceBytes(reference,source.projectId),width,height);
+  const bytes=await deps.sourceBytes(reference,source.projectId);reportMemoryDiagnostic('SOURCE_BYTES_READY');
+  return normalizeAuthorizedVisualBytes(bytes,id==='principal-territorial-map'?640:width,id==='principal-territorial-map'?480:height);
  };
  const unit=models.institutionalReportInput?.denueAnalyticalDocument;
  const special: Record<string,any>={};
@@ -78,21 +101,22 @@ export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInst
   special[unit.unit.visualId]=await renderDenueAnalyticalMapBitmap(plan,{loadBaseMap:async(reference:string)=>{const bytes=await deps.sourceBytes(reference,source.projectId);assertAuthorizedRasterBytes(bytes);const image=await loadImage(Buffer.from(bytes));return{source:image,width:image.width,height:image.height};},createCanvas(width:number,height:number){const canvas=createCanvas(width,height);return{context:canvas.getContext('2d') as any,toPngArrayBuffer:async()=>{const bytes=await canvas.encode('png');return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer;}};}});
  }
  const assets=await buildExecutiveGeointWordVisualAssets(models.visualComposition,{principalMapSpec:models.principalTerritorialMapSpec,strictPrincipalMapAssets:true,resolvePrincipalMapImage:resolver,resolveImage:async(reference,w,h,n,id)=>special[id || ''] || resolver(reference,w,h,n,id)});
+ reportMemoryDiagnostic('VISUAL_ASSETS_READY');
  if (models.documentModel.scinceCover?.status === 'READY') {
   const plan = models.documentModel.scinceCover.map;
   references.set(SCINCE_COVER_MAP_ID, canonicalSemanticValue(plan));
-  assets[SCINCE_COVER_MAP_ID] = await materializeScinceCoverMap(plan, () => {
-    const canvas = createCanvas(1280, 960);
-    return { context: canvas.getContext('2d') as any, png: async () => new Uint8Array(await canvas.encode('png')) };
-  });
+  const contextUrl=contextualTerritorialMapUrl(plan);references.set(SCINCE_COVER_MAP_ID,contextUrl);
+  assets[SCINCE_COVER_MAP_ID]=await normalizeAuthorizedVisualBytes(await deps.sourceBytes(contextUrl,source.projectId),640,480);
  }
  if(models.visualComposition.principalTerritorialMap.status!=='NO_CANONICAL_GEOGRAPHY' && !assets[models.visualComposition.principalTerritorialMap.mapId])throw new Error('VISUAL_REQUIRED_MAP_UNAVAILABLE');
+ await releaseInstitutionalReportWorkingMemory();reportMemoryDiagnostic('COVER_READY');
  const annex=buildExecutiveGeointTechnicalAnnexModel(models.institutionalReportInput,models.executiveModel,models.visualComposition,models.documentModel);
- for(const section of annex.sections.filter((section:any)=>['field-photographs','street-view'].includes(section.sectionId)))for(const record of section.records){if(record.visualReference && !assets[record.recordId])assets[record.recordId]=await resolver(record.visualReference,360,220,record.title,record.recordId);}
+ reportMemoryDiagnostic('ANNEX_READY');
+ for(const section of annex.sections.filter((section:any)=>['field-photographs','street-view','temporal-comparisons'].includes(section.sectionId)))for(const record of section.records){if(record.visualReference && !assets[record.recordId])assets[record.recordId]=await resolver(record.visualReference,360,220,record.title,record.recordId);}
  const snapshot: VisualSnapshot={projectId:source.projectId,snapshotId,sourceFingerprint:source.sourceFingerprint,generatedAt,version:VISUAL_AUTHORITY_VERSION,assets:{},logos:{}};
  for(const [id,asset]of Object.entries(assets)){const bytes=asset.data instanceof Uint8Array?asset.data:new Uint8Array(asset.data);assertAuthorizedRasterBytes(bytes);const sha256=hash(bytes);const path=`projects/${source.projectId}/reports/visual-authority/${snapshotId}/${createHash('sha256').update(id).digest('hex')}.png`;await deps.saveObject(path,bytes,sha256);snapshot.assets[id]={storagePath:path,sha256,width:asset.width || 1,height:asset.height || 1,type:asset.type || 'png',sourceReferenceFingerprint:hash(references.get(id) || ''),state:'ASSET_RENDERED'};}
  for(const name of ['sspe','ceipol']){const bytes=await deps.logo(name),sha256=hash(bytes),path=`projects/${source.projectId}/reports/visual-authority/${snapshotId}/logo-${name}.png`;await deps.saveObject(path,bytes,sha256);snapshot.logos[name]={storagePath:path,sha256};}
- await deps.saveSnapshot(snapshot);return hydrateSnapshot(snapshot,source,generatedAt,deps);
+ await deps.saveSnapshot(snapshot);reportMemoryDiagnostic('VISUALS_STORED');return hydrateSnapshot(snapshot,source,generatedAt,deps);
 }
 async function hydrateSnapshot(snapshot:VisualSnapshot,source:AuthorizedInstitutionalReportSource,generatedAt:string,deps:Dependencies){
  if(snapshot.projectId!==source.projectId || snapshot.sourceFingerprint!==source.sourceFingerprint || snapshot.generatedAt!==generatedAt || snapshot.version!==VISUAL_AUTHORITY_VERSION)throw new Error('VISUAL_SNAPSHOT_MISMATCH');
@@ -113,3 +137,6 @@ export async function verifyAuthorizedVisualBytes(source:AuthorizedInstitutional
  for(const [name,bytes]of Object.entries(authoritative.institutionalLogos)){const supplied=context.institutionalLogos?.[name];if(!supplied || hash(new Uint8Array(supplied))!==hash(bytes))throw new Error('VISUAL_CLIENT_LOGO_DENIED');}
  return authoritative;
 }
+
+/** Rasterize the exact count rows reserved in the existing annex model; no provider calls. */
+export async function materializeReservedDescriptiveCharts(annex:import('@/utils/executiveGeointTechnicalAnnexModel').ExecutiveGeointTechnicalAnnexModel,assets:Record<string,any>){ensureMiningFonts();const {ChartRenderer}=await import('@/document-engine/ChartRenderer');for(const section of annex.sections)for(const chart of section.charts??[]){const spec=ChartRenderer.buildDescriptiveBars(chart),image=await loadImage(Buffer.from(spec.svg)),canvas=createCanvas(spec.width,spec.height);canvas.getContext('2d').drawImage(image,0,0);const data=new Uint8Array(await canvas.encode('png'));assets[chart.visualId]={data,type:'png',width:500,height:Math.round(500*spec.height/spec.width)};}}

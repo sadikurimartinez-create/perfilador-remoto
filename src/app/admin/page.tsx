@@ -149,6 +149,10 @@ export default function AdminPage() {
   const handleAddUser = async (e: FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password.trim() || !name.trim()) return;
+    if (password.length < 12 || password.length > 1024) {
+      setMessage({ type: "error", text: "La contraseña debe tener entre 12 y 1024 caracteres." });
+      return;
+    }
     setMessage(null);
 
     if (role === "ADMIN") {
@@ -161,7 +165,12 @@ export default function AdminPage() {
 
     try {
       const response = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.trim(), password, role, name: name.trim() }) });
-      if (!response.ok) throw new Error("No se pudo registrar al usuario mediante el procedimiento institucional.");
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        const codes = ["SESSION_VALIDATION", "CAPABILITY_CONNECTION", "ROLE_VALIDATION", "ADMIN_LIMIT", "UNIQUE_CONSTRAINT", "DATABASE_OPERATION", "USER_INPUT_INVALID", "INSTITUTIONAL_USER_OPERATION_DENIED"];
+        const code = codes.includes(result?.code) ? result.code : codes.includes(result?.error) ? result.error : "UNKNOWN";
+        throw new Error(`No se pudo registrar al usuario mediante el procedimiento institucional. Código: ${code}`);
+      }
       setUsername("");
       setPassword("");
       setName("");
@@ -181,6 +190,7 @@ export default function AdminPage() {
     try {
       const response = await fetch("/api/admin/users", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!response.ok) throw new Error("La eliminación institucional fue rechazada.");
+      setUsers(current => current.filter(item => item.id !== id));
       setMessage({ type: "ok", text: "Usuario eliminado." });
     } catch (err: any) {
       setMessage({ type: "error", text: err?.message || "No se pudo eliminar." });
@@ -233,7 +243,7 @@ export default function AdminPage() {
     
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text("Plataforma Perfilador Remoto de Geointeligencia - SSP / CEIPOL", 14, y);
+    doc.text("EIGO - SSP / CEIPOL", 14, y);
     y += 6;
     doc.text(`Fecha de emisión: ${new Date().toLocaleDateString("es-MX")} - ${new Date().toLocaleTimeString("es-MX")}`, 14, y);
     y += 6;
@@ -491,7 +501,7 @@ export default function AdminPage() {
           href="/admin/incidencia"
           className="text-sm font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-cyan-400 transition-colors flex items-center gap-1"
         >
-          📊 Actualización Incidencia Delictiva
+          📊 Minería y Análisis de la Información · Acervo
         </Link>
       </div>
 
@@ -683,6 +693,8 @@ export default function AdminPage() {
               <input
                 type={showPassword ? "text" : "password"}
                 value={password}
+                minLength={12}
+                maxLength={1024}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 pr-9 text-xs text-slate-100"
               />
@@ -1203,4 +1215,3 @@ export default function AdminPage() {
     </div>
   );
 }
-

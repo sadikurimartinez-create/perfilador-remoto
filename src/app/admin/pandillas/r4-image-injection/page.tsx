@@ -7,7 +7,7 @@ import R4ImageInjectionRunner from './runner';
 
 export const dynamic = 'force-dynamic';
 export default async function R4ImageInjectionPage() {
-  const sessionToken = cookies().get('ceipol_session')?.value;
+  const sessionToken = (await cookies()).get('ceipol_session')?.value;
   try {
     const actor = await resolveInstitutionalSessionIdentity(sessionToken);
     if (!['ADMIN', 'SUPER_ADMIN'].includes(actor.role)) return <main>Acceso restringido.</main>;

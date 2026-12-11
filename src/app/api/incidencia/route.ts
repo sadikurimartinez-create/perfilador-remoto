@@ -1,3 +1,4 @@
+import {DEFAULT_ANALYSIS_RADIUS_METERS} from '@/utils/analysisAreaPolicy';
 import { NextResponse } from "next/server";
 import { queryCrimeIncidence } from "@/lib/crimeIncidenceRepository";
 import {
@@ -134,7 +135,7 @@ export async function POST(req: Request) {
       queryInput ?? {
         lat: lat as number,
         lng: lng as number,
-        radiusMeters: toFiniteNumber(body.radiusMeters) ?? 1000,
+        radiusMeters: DEFAULT_ANALYSIS_RADIUS_METERS,
         allowLegacyFallback: body.allowLegacyFallback,
         startDate: body.startDate ?? null,
         endDate: body.endDate ?? null,

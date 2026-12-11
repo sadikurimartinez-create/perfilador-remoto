@@ -31,7 +31,6 @@ export class MapLayerManager {
   private listeners: ((state: MapLayersState) => void)[] = [];
 
   constructor(initialState: MapLayersState = DEFAULT_LAYERS_STATE) {
-    self = this as any; // Para mantener la consistencia
     this.state = { ...initialState };
   }
 

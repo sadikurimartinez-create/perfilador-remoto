@@ -91,6 +91,7 @@ export interface GeoIntSweepFindingPayload {
   confidenceBasis?: string;
   limitations?: string[];
   metadata?: {
+    captureDate?:string;panoramaId?:string;
     sweepType?: "RADIAL" | "CORREDOR" | "MULTICAPA";
     radiusMeters?: number;
     panoramaLat?: number;

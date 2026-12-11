@@ -50,6 +50,7 @@ export interface TemporalComparisonRecord {
   spatialValidation: {
     compatible: boolean;
     distanceMeters: number;
+    reason?: string;
   };
 
   temporalValidation: {
@@ -67,6 +68,18 @@ export interface TemporalComparisonRecord {
 
   createdAt: string;
   updatedAt?: string;
+  /** Actual connected model output, archived by the server; never a human approval. */
+  analysisSnapshot?: {
+    version: 'TEMPORAL_VISUAL_ANALYSIS_V1';
+    origin: 'SERVER_CONNECTED_VISUAL_AI';
+    acquiredAt: string;
+    result: {
+      isAiSuccess: true; model: string; calibratedObservation: string;
+      observationsA: string[]; observationsB: string[]; observedChanges: string[];
+      structuralModifications: string[]; riskDiscrepancies: string[]; limitations: string[];
+      sourceImages: Array<{role: string; sha256: string; captureDate: string | null}>;
+    };
+  };
 }
 
 /**
@@ -124,6 +137,8 @@ export interface UniversalEvidenceComparison {
   validatedBy?: string;
   validatedAt?: string;
   persistenceRecord?: TemporalComparisonRecord;
+  historySaved?: boolean;
+  historyError?: string;
 }
 
 /**

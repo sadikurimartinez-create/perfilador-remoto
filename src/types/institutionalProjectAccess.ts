@@ -13,10 +13,12 @@ export type ProjectAccessRelation = {
   revokedAt: string | Date | null;
 };
 export type AuthorizedProjectMetadata = {
+  analysisRadius?: number;
   deleted?: unknown;
   estado?: unknown;
   status?: unknown;
   canonicalGeography?: unknown;
+  iaAnalysis?: {scinceQueryConfiguration?: unknown};
 };
 export type ProjectAccessCode =
   | "PROJECT_ACCESS_UNAUTHENTICATED" | "PROJECT_ACCESS_IDENTITY_NOT_FOUND"
@@ -42,6 +44,6 @@ export type ProjectAccessAudit = {
 };
 export type ProjectAccessResult =
   | { allowed: true; actor: InstitutionalActor; projectId: string; action: ProjectAccessAction;
-      authorizationBasis: "EXPLICIT_ACTIVE_ACTION_GRANT"; policyVersion: string;
+      authorizationBasis: "EXPLICIT_ACTIVE_ACTION_GRANT" | "EXPLICIT_PANDILLAS_CATALOG_GRANT" | "PLATFORM_OPERATOR_ROLE_GRANT"; policyVersion: string;
       project: AuthorizedProjectMetadata; audit: ProjectAccessAudit }
   | { allowed: false; code: ProjectAccessCode; audit: ProjectAccessAudit };

@@ -1,0 +1,14 @@
+import type {InstitutionalReportInput} from './institutionalReportPublicationContract';
+import {scinceUrbanEnvironmentTables,scinceUrbanEnvironmentNotes} from './scinceUrbanEnvironment';
+/** Objective-bound checks, not risk scores or claims about current conditions. */
+export function operationalTerritorialReading(input:InstitutionalReportInput):string[]{
+ const objective=input.hypothesis?.purposeKind==='ANALYSIS_OBJECTIVE'?input.hypothesis.objective?.text??'':input.hypothesis?.currentHypothesis??'';
+ const school=/escolar|escuela|plantel|jard[ií]n de ni[nñ]os|alumn/i.test(objective),mobility=school||/acceso|movilidad|peaton|banqueta|cruce|vial|mobiliario|carga|descarga/i.test(objective),lighting=school||/ilumin|alumbrado|visibilidad|mobiliario/i.test(objective);
+ if(!mobility&&!lighting)return [];
+ const pattern=mobility&&lighting?/peaton|banqueta|acera|rampa|alumbrado|ilumin/i:mobility?/peaton|banqueta|acera|rampa/i:/alumbrado|ilumin/i;
+ const rows=scinceUrbanEnvironmentTables(input.scinceContext).flatMap(t=>t.rows.filter(r=>pattern.test(String(r[0]))).map(r=>`${r[0]}: todas ${r[1]}, alguna ${r[2]}, ninguna ${r[3]}, no especificado ${r[4]}, no aplica ${r[5]}`)).slice(0,2),notes=scinceUrbanEnvironmentNotes(input.scinceContext),text:string[]=[];
+ if(rows.length)text.push(`Lectura para el objetivo: SCINCE describe condiciones de las vialidades de manzanas completas en 2020. ${rows.join('; ')}. ${notes.find(n=>n.startsWith('Entorno urbano 2020:'))??''} Orienta comprobar hoy ${[mobility?'continuidad de accesos y recorridos peatonales':null,lighting?'iluminación y visibilidad':null].filter(Boolean).join(' e ')}; no acredita el estado actual frente al plantel o en un cruce concreto.`);
+ else text.push(`Lectura para el objetivo: no hay indicadores urbanos SCINCE admitidos que acrediten condiciones actuales de ${[mobility?'accesos, recorridos y cruces':null,lighting?'iluminación':null].filter(Boolean).join(' e ')}. Se propone verificarlas en campo, registrando punto, fecha y horario; la composición demográfica no sustituye esa observación.`);
+ if(mobility&&input.denuePois?.length){const accepted=input.denueAnalyticalDocument?.status==='READY'&&input.denueAnalyticalDocument.unit.traceability.length>0;text.push(accepted?'DENUE: las relaciones analíticas admitidas por la PPC y su evidencia de soporte se conservan en el respaldo. Para el objetivo de movilidad sólo se utilizarán las que documenten su relación con accesos, circulación o maniobras; no se amplía su certeza por proximidad.':'DENUE: no constan relaciones analíticas admitidas por la PPC que vinculen establecimientos con accesos o maniobras. Se propone contrastar ubicación y actividad registrada con recorridos, carga/descarga y horario operativo confirmado. Los conteos por giro no acreditan afluencia, obstrucciones ni criminalidad.');}
+ return text;
+}

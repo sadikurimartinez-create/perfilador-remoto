@@ -1626,7 +1626,7 @@ export const buildIntelligenceBriefing = (
       title: "CAPÍTULO 5: EVIDENCIA FOTOGRÁFICA - ANEXO DIGITAL",
       mode: "executive",
       visuals: [],
-      interpretation: `ANEXO DIGITAL DE EVIDENCIA PRESERVADA\n\nEl expediente oficial contiene ${payload.governedEvidence.summary.preserved} registros fotográficos adicionales preservados de forma íntegra en el repositorio digital del Perfilador Remoto CEIPOL para consulta operativa, auditoría ambiental y ampliación investigativa de campo.\n\nEsta medida de gobernanza analítica inteligente previene la redundancia documental, optimiza el tamaño de los informes y garantiza que el dictamen ejecutivo represente análisis estratégico enfocado en la mitigación del riesgo.`
+      interpretation: `ANEXO DIGITAL DE EVIDENCIA PRESERVADA\n\nEl expediente oficial contiene ${payload.governedEvidence.summary.preserved} registros fotográficos adicionales preservados de forma íntegra en el repositorio digital del EIGO para consulta operativa, auditoría ambiental y ampliación investigativa de campo.\n\nEsta medida de gobernanza analítica inteligente previene la redundancia documental, optimiza el tamaño de los informes y garantiza que el dictamen ejecutivo represente análisis estratégico enfocado en la mitigación del riesgo.`
     });
   }
 

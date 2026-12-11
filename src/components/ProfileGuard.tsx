@@ -32,11 +32,14 @@ export function ProfileGuard({ children }: { children: React.ReactNode }) {
   }, [user, loading]);
 
   useEffect(() => {
-    if (isProfileComplete === false && !pathname.startsWith("/perfil")) {
+    if (pathname!=="/login" && isProfileComplete === false && !pathname.startsWith("/perfil")) {
       router.push("/perfil");
     }
   }, [isProfileComplete, pathname, router]);
 
+  // Keep the login form mounted during submission/session checks, preserving
+  // the user's fields and the server error. Protected pages still wait below.
+  if(pathname==='/login')return <>{children}</>;
   if (loading || (user && isProfileComplete === null) || (isProfileComplete === false && !pathname.startsWith("/perfil"))) {
     return (
       <div className="flex items-center justify-center min-h-screen text-sky-400 font-bold bg-slate-950">

@@ -19,12 +19,27 @@ export function getGangRoleVisualStyle(status?: string) {
     : ['Chofer', 'Logística', 'Enlace'].includes(status || '') ? 'slate'
     : status === 'No determinado' ? 'muted' : 'neutral';
 }
-export type OrganizationMember = Readonly<Pick<GangMember, 'nombre' | 'alias' | 'edad' | 'rol' | 'estatusPandilla' | 'fotografiaUrl'> & { primaryUrl?: string }>;
+export type OrganizationMember = Readonly<Pick<GangMember, 'nombre' | 'alias' | 'edad' | 'rol' | 'estatusPandilla' | 'fotografiaUrl' | 'blancoPrioritario' | 'motivoBlancoPrioritario' | 'otraClasificacionPrioritaria'> & { primaryUrl?: string; id?: string }>;
 export type GangOrganizationSnapshot = Readonly<{ gangName: string; generatedAt: string; members: readonly OrganizationMember[] }>;
-export function createGangOrganizationSnapshot(gangName: string, members: readonly GangMember[], primaryUrls: readonly (string | undefined)[], generatedAt = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })): GangOrganizationSnapshot {
+export function createGangOrganizationSnapshot(gangName: string, members: readonly GangMember[], primaryUrls: readonly (string | undefined)[], generatedAt = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }), identityBindings?: ReadonlyMap<GangMember, string>): GangOrganizationSnapshot {
+  // E25.7B: solo correspondencia estructural completa.
+  // Este generador NO autentica identidad ni concede permisos institucionales.
+  const uniqueMembers = new Set(members);
+  const candidateIds = identityBindings && uniqueMembers.size === members.length
+    && identityBindings.size === members.length
+    ? members.map(member => identityBindings.get(member))
+    : null;
+  const acceptedIds = candidateIds
+    && candidateIds.every((id): id is string =>
+      typeof id === 'string' && /^[-A-Za-z0-9_]{1,128}$/.test(id))
+    && new Set(candidateIds).size === members.length
+    ? candidateIds
+    : null;
   return Object.freeze({ gangName, generatedAt, members: Object.freeze(members.map((m, i) => Object.freeze({
     nombre: m.nombre, alias: m.alias, edad: m.edad, rol: m.rol,
+    blancoPrioritario:m.blancoPrioritario,motivoBlancoPrioritario:m.motivoBlancoPrioritario,otraClasificacionPrioritaria:m.otraClasificacionPrioritaria,
     estatusPandilla: m.estatusPandilla, fotografiaUrl: m.fotografiaUrl, primaryUrl: primaryUrls[i],
+    ...(acceptedIds ? { id: acceptedIds[i] } : {}),
   }))) });
 }
 // CSS pixels at 96 dpi. Letter landscape, minus the browser's 6 mm margins.
@@ -85,7 +100,7 @@ function OrganizationPhoto({ member }: { member: OrganizationMember }) {
 }
 export function GangOrganizationPages({ snapshot, activePage = 0 }: { snapshot: GangOrganizationSnapshot; activePage?: number }) {
   const pages = organizationPages(snapshot);
-  return <>{pages.map((page, pageIndex) => <section className={styles.page} data-active={pageIndex === activePage} key={pageIndex}
+  return <>{pages.map((page, pageIndex) => <section data-appearance-fixed className={styles.page} data-active={pageIndex === activePage} key={pageIndex}
     style={{ '--page-width': `${ORGANIZATION_LAYOUT_POLICY.width}px`, '--page-height': `${ORGANIZATION_LAYOUT_POLICY.height}px`, '--photo-height': `${page.layout.photoHeight}px` } as React.CSSProperties}>
     <header className={styles.header}><strong>SECRETARÍA DE SEGURIDAD PÚBLICA DEL ESTADO<br />CEIPOL</strong>
       <strong>ORGANIGRAMA DOCUMENTAL DE PANDILLA</strong></header>
@@ -96,7 +111,7 @@ export function GangOrganizationPages({ snapshot, activePage = 0 }: { snapshot: 
     <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${page.layout.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${page.layout.rows}, minmax(0, 1fr))` }}>
       {!page.members.length && <p>Sin integrantes registrados.</p>}{page.members.map((m, index) => <article key={page.start + index}
       className={`${styles.card} ${styles[getGangRoleVisualStyle(m.estatusPandilla || m.rol)]}`}>
-      <div className={styles.photo}><OrganizationPhoto member={m} /></div>
+      <div className={styles.photo}><OrganizationPhoto member={m} /></div>{m.blancoPrioritario&&<span className={styles.badge} title={m.motivoBlancoPrioritario}>BLANCO PRIORITARIO</span>}
       {m.alias && <div className={styles.alias}>Alias: {m.alias}</div>}
       <strong className={styles.memberName}>{m.nombre || 'Nombre no registrado'}</strong>
       {m.edad !== undefined && m.edad !== '' && <div>Edad: {m.edad}</div>}

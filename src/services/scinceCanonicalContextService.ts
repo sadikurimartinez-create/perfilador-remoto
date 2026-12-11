@@ -3,6 +3,7 @@ import {buildScinceReviewView} from '@/utils/scinceCompactSnapshot';
 import {isValidScinceResolvedObservation} from '@/utils/scinceMultiunitValidation';
 import {fingerprintScinceCoverageGeography} from '@/utils/scinceCanonicalCoverage';
 import { resolveInegiMultiunit } from "@/lib/inegiMultiunitResolver";
+import { readProjectScinceRadiusConfiguration } from '@/lib/scinceRadiusConfiguration';
 import { readScinceCanonicalGeography } from "@/utils/scinceQueryGeometry";
 import { authorizeInstitutionalProjectAccess } from "@/services/institutionalProjectAccessService";
 import { resolveInegiTerritory } from "@/lib/inegiTerritorialResolver";
@@ -36,7 +37,12 @@ export async function resolveScinceCanonicalContext(input: { projectId: unknown 
     const canonical = readScinceCanonicalGeography(raw);
     if (!canonical) return reject("SCINCE_CANONICAL_GEOGRAPHY_INVALID");
     let resolved;
-    try { resolved = await deps.resolveMultiunit(access.projectId, canonical); } catch { return reject("SCINCE_CANONICAL_DATA_UNAVAILABLE"); }
+    const configuration=readProjectScinceRadiusConfiguration(access.project);
+    if(!configuration && Object.prototype.hasOwnProperty.call(access.project.iaAnalysis??{},'scinceQueryConfiguration'))return reject('SCINCE_RADIUS_CONFIGURATION_REQUIRED');
+    try { resolved = configuration
+      ? await deps.resolveMultiunit(access.projectId, canonical, undefined, configuration,{allowLargeCoverage:true})
+      : await deps.resolveMultiunit(access.projectId, canonical,undefined,undefined,{allowLargeCoverage:true});
+    } catch { return reject("SCINCE_CANONICAL_DATA_UNAVAILABLE"); }
     if (!resolved.success) return reject(resolved.code);
     const m = resolved.observation;
     if(!isValidScinceResolvedObservation(m))return reject('SCINCE_CANONICAL_DATA_UNAVAILABLE');

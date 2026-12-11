@@ -1,5 +1,6 @@
 "use client";
 
+import {EigoEmblemDisplay} from "@/components/EigoEmblemDisplay";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -33,10 +34,11 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-      <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900/90 p-6 shadow-xl space-y-4">
+    <div className="eigo-login">
+      <div className="eigo-login-card space-y-4">
+        <EigoEmblemDisplay/>
         <h1 className="text-xl font-bold text-slate-100 text-center">
-          Acceso a Perfilador Remoto
+          Acceso a EIGO
         </h1>
         <p className="text-xs text-slate-400 text-center">
           Ingrese con su usuario y contraseña institucional.

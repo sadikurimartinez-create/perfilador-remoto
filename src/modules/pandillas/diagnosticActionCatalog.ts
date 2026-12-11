@@ -1,0 +1,8 @@
+/** Reusable methodological references, not evidence of local effects. */
+export const DIAGNOSTIC_METHOD_REFERENCES=[
+ {id:'WHO_INSPIRE',title:'OMS · INSPIRE: siete estrategias para poner fin a la violencia contra los niños',url:'https://www.who.int/publications/i/item/9789241565356',use:'Apoyo a familias, entornos seguros, educación y servicios de respuesta. Adaptar a edad y contexto; no acredita efectos locales.'},
+ {id:'CDC_YOUTH',title:'CDC · Risk and Protective Factors for Youth Violence',url:'https://www.cdc.gov/youth-violence/risk-factors/index.html',use:'Los factores de riesgo no son necesariamente causas directas; no permiten clasificar a una persona por su colonia o condición social.'},
+ {id:'NIJ_YOUTH',title:'NIJ · Implementing Youth Violence Reduction Strategies',url:'https://nij.ojp.gov/library/publications/implementing-youth-violence-reduction-strategies-findings-synthesis-literature',use:'Diseñar intervenciones con objetivos, colaboración institucional y seguimiento de implementación.'},
+ {id:'NIJ_PLACE',title:'NIJ · Crime Mapping, Crime Forecasting: The Evolution of Place-Based Policing',url:'https://nij.ojp.gov/topics/articles/crime-mapping-crime-forecasting-evolution-place-based-policing',use:'Distinguir descripción espacial de predicción. Un mapa de registros requiere validación temporal y territorial antes de orientar despliegues.'},
+ {id:'CAMPBELL_FD',title:'Campbell · Focused deterrence strategies and crime control: an updated systematic review and meta-analysis',url:'https://pmc.ncbi.nlm.nih.gov/articles/PMC8356499/',use:'La evidencia revisada procede principalmente de contextos estadounidenses y diseños cuasiexperimentales. No prueba que un programa local tenga ese efecto.'}
+] as const;

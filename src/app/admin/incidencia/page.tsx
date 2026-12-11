@@ -94,7 +94,7 @@ export default function IncidenciaUpdateAdminPage() {
         const role = data?.role;
 
         setAuthorized(
-          role === "SUPER_ADMIN" ||
+          role === "USER" || role === "SUPER_ADMIN" ||
           role === "ADMIN"
         );
 
@@ -145,7 +145,7 @@ export default function IncidenciaUpdateAdminPage() {
           </h1>
 
           <p className="text-slate-400">
-            Se requieren permisos de ADMINISTRADOR o SUPER_ADMIN.
+            Inicie sesión con una cuenta activa para capturar información.
           </p>
 
           <Link
@@ -183,7 +183,7 @@ export default function IncidenciaUpdateAdminPage() {
 
 
           <h1 className="text-3xl font-bold mt-4">
-            Actualización de Incidencia Delictiva
+            Minería y Análisis de la Información · Acervo
           </h1>
 
 
@@ -210,7 +210,7 @@ export default function IncidenciaUpdateAdminPage() {
 
               <div>
                 <label className="block text-sm text-slate-400 mb-2">
-                  Seleccionar archivo CSV de incidencia delictiva
+                  Seleccionar archivo estadístico CSV
                 </label>
 
                 <input

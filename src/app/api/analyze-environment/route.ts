@@ -1,3 +1,4 @@
+import {DEFAULT_ANALYSIS_RADIUS_METERS} from '@/utils/analysisAreaPolicy';
 import { NextResponse } from "next/server";
 import { analyzeBrokenWindowsWithVision } from "@/lib/googleVision";
 import { searchPlacesAround } from "@/lib/googlePlaces";
@@ -27,7 +28,8 @@ type AnalyzeEnvironmentRequest = {
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as AnalyzeEnvironmentRequest;
-    const { lat, lng, radiusMeters = 250, imageBase64 } = body;
+    const { lat, lng, imageBase64 } = body;
+    const radiusMeters = DEFAULT_ANALYSIS_RADIUS_METERS;
 
     if (
       typeof lat !== "number" ||

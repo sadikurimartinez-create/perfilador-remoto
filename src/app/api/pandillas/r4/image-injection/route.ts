@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   if (request.nextUrl.searchParams.size) return response({ error: 'R4_QUERY_NOT_ALLOWED', writesPerformed: 0 }, 400);
   if (request.headers.has('origin') && request.headers.get('origin') !== request.nextUrl.origin) return response({ error: 'FORBIDDEN', writesPerformed: 0 }, 403);
   try {
-    const sessionToken = cookies().get('ceipol_session')?.value;
+    const sessionToken = (await cookies()).get('ceipol_session')?.value;
     const actor = await resolveInstitutionalSessionIdentity(sessionToken);
     if (!['ADMIN', 'SUPER_ADMIN'].includes(actor.role)) throw new ProjectAccessError('PROJECT_ACCESS_DENIED');
     await access(sessionToken, actor);

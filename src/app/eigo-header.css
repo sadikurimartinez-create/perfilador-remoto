@@ -1,0 +1,71 @@
+:root{--eigo-header-height:184px;}
+html{scroll-padding-top:calc(var(--eigo-header-height) + 16px);}
+.eigo-header{position:sticky;top:0;z-index:80;isolation:isolate;width:100%;background:var(--appearance-background);color:var(--appearance-text);border-bottom:1px solid var(--appearance-divider);box-shadow:0 8px 22px rgb(0 0 0 / .12);}
+.eigo-identity{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;align-items:center;gap:16px;max-width:1600px;margin:0 auto;padding:12px 24px 10px;}
+.eigo-emblem{width:52px;height:52px;object-fit:contain;}
+.eigo-identity-text{text-align:center;min-width:0;}
+.eigo-brand{display:block;text-decoration:none;color:inherit;}
+.eigo-brand h1{margin:0;font-size:clamp(14px,1.45vw,21px);font-weight:750;line-height:1.3;letter-spacing:.005em;}
+.eigo-institution{margin:5px 0 0;font-size:clamp(10px,.88vw,13px);font-weight:750;line-height:1.35;letter-spacing:.025em;}
+.eigo-secretariat{margin:3px 0 0;font-size:clamp(9px,.8vw,12px);font-weight:500;line-height:1.35;color:var(--appearance-muted);}
+.eigo-header-row{overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:var(--appearance-border) transparent;padding:8px 16px;}
+.eigo-account-actions,.eigo-module-links{display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:10px;width:max-content;min-width:100%;}
+.eigo-module-row{border-top:1px solid var(--appearance-divider);padding-top:10px;padding-bottom:10px;}
+.eigo-header .eigo-action,.eigo-header .eigo-module-link{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;white-space:nowrap;text-decoration:none;line-height:1.25;border:1px solid var(--appearance-border);border-radius:999px;background:var(--appearance-surface);color:var(--appearance-text);transition:background-color .15s,border-color .15s;outline:none;}
+.eigo-header .eigo-action{padding:8px 17px;font-size:12px;font-weight:600;min-height:34px;}
+.eigo-header .eigo-module-link{padding:10px 16px;font-size:clamp(11px,.96vw,14px);font-weight:650;min-height:40px;}
+.eigo-header .eigo-action:hover,.eigo-header .eigo-module-link:hover{border-color:var(--appearance-focus);background:var(--appearance-inset);}
+.eigo-header [aria-current=page]{border-color:var(--appearance-focus);background:var(--appearance-inset);box-shadow:inset 0 0 0 1px var(--appearance-focus);}
+.eigo-header .eigo-exit:hover{color:var(--appearance-warning);}
+.eigo-header :focus-visible{outline:2px solid var(--appearance-focus)!important;outline-offset:2px;}
+.eigo-main{min-height:calc(100dvh - var(--eigo-header-height));}
+@media(max-width:640px){
+ .eigo-identity{grid-template-columns:32px minmax(0,1fr) 32px;gap:8px;padding:10px 10px 8px;}
+ .eigo-emblem{width:32px;height:38px;}
+ .eigo-header-row{padding-left:10px;padding-right:10px;}
+ .eigo-account-actions,.eigo-module-links{gap:8px;}
+ .eigo-header .eigo-action{padding:8px 12px;}
+ .eigo-header .eigo-module-link{padding:10px 12px;font-size:12px;}
+}
+@media print{.eigo-header{display:none;}html{scroll-padding-top:0;}.eigo-main{min-height:0;}}
+
+.eigo-brand{display:flex;align-items:center;justify-content:center;gap:16px;}
+.eigo-header-brand-emblem{width:76px;height:76px;object-fit:contain;flex-shrink:0;}
+.eigo-appearance-row{display:flex;justify-content:flex-end;max-width:1600px;margin:0 auto;padding:0 24px 6px;}
+.eigo-appearance-switch{display:inline-flex;align-items:center;gap:9px;padding:6px 12px;border:1px solid var(--appearance-border);border-radius:999px;background:var(--appearance-surface);color:var(--appearance-text);font-size:12px;font-weight:600;cursor:pointer;}
+.eigo-appearance-switch:focus-visible{outline:2px solid var(--appearance-focus);outline-offset:3px;}
+.eigo-switch-track{display:inline-flex;align-items:center;width:30px;height:18px;padding:2px;border-radius:999px;background:#52647b;}
+.eigo-switch-track>span{width:14px;height:14px;background:white;border-radius:50%;transition:transform .15s;}
+.eigo-appearance-switch[aria-checked=true] .eigo-switch-track{background:#0284c7;}
+.eigo-appearance-switch[aria-checked=true] .eigo-switch-track>span{transform:translateX(12px);}
+.eigo-module-identity{display:flex;align-items:center;justify-content:center;gap:18px;padding:0 12px 8px;color:var(--appearance-text);font-size:20px;font-weight:700;}
+.eigo-module-identity img{width:94px;height:94px;object-fit:contain;}
+.eigo-login{display:flex;justify-content:center;align-items:center;min-height:60vh;padding:0 12px 28px;}
+.eigo-login-card{width:min(100%,600px);border:1px solid var(--appearance-border);border-radius:24px;background:var(--appearance-surface);padding:24px;box-shadow:0 16px 48px rgb(0 0 0 / .12);}
+.eigo-login-card form{max-width:360px;margin-left:auto;margin-right:auto;}
+.eigo-emblem-display{position:relative;width:100%;height:350px;max-width:510px;margin:0 auto 16px;isolation:isolate;}
+.eigo-login-emblem{position:absolute;width:250px;height:250px;object-fit:contain;left:50%;top:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 8px 18px rgb(0 0 0 / .18));}
+.eigo-orbit-emblem{position:absolute;margin:0;width:116px;text-align:center;}
+.eigo-orbit-emblem img{display:block;width:116px;height:116px;object-fit:contain;}
+.eigo-orbit-emblem figcaption{font-size:11px;font-weight:650;margin-top:3px;color:var(--appearance-muted);}
+.eigo-orbit-perfilador{left:0;top:0;}.eigo-orbit-pandillas{right:0;top:0;}
+.eigo-orbit-inundaciones{left:0;bottom:0;}.eigo-orbit-geoint{right:0;bottom:0;}
+@media(max-width:640px){
+ .eigo-brand{gap:8px;}.eigo-header-brand-emblem{width:48px;height:48px;}
+ .eigo-appearance-row{padding-right:10px;}
+ .eigo-login-card{padding:20px 12px;}.eigo-emblem-display{height:300px;max-width:370px;}
+ .eigo-login-emblem{width:190px;height:190px;}
+ .eigo-orbit-emblem{width:86px;}.eigo-orbit-emblem img{width:86px;height:86px;}
+ .eigo-orbit-emblem figcaption{font-size:10px;}
+ .eigo-module-identity img{width:76px;height:76px;}
+}
+@media(max-width:360px){.eigo-login-emblem{width:156px;height:156px;}.eigo-orbit-emblem,.eigo-orbit-emblem img{width:74px;}.eigo-orbit-emblem img{height:74px;}}
+@media print{.eigo-module-identity{display:none;}}
+
+.eigo-login-card h1,.eigo-login-card label{color:var(--appearance-text);}
+.eigo-login-card>p{color:var(--appearance-muted);}
+.eigo-login-card input{color:var(--appearance-text);background:var(--appearance-inset);border-color:var(--appearance-border);}
+.eigo-login-card input:focus{outline:2px solid var(--appearance-focus);outline-offset:1px;}
+.eigo-login-card form button[type=button]{color:var(--appearance-muted);}
+
+.eigo-module-identity{flex-direction:column;text-align:center;gap:8px;}

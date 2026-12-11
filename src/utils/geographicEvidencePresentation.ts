@@ -21,7 +21,7 @@ export function geographicEvidenceRole(item: any): GeographicEvidenceRole {
 }
 export function geographicEvidenceCoordinates(item: any): { lat: number; lng: number } | null {
   // Preserve paired coordinates from one source; never coerce absent/null values to zero.
-  for (const pair of [[item?.lat, item?.lng], [item?.coordinates?.lat, item?.coordinates?.lng], [item?.savedCoordinates?.lat, item?.savedCoordinates?.lng],
+  for (const pair of [[item?.multimodalEvidence?.coordinates?.lat,item?.multimodalEvidence?.coordinates?.lng],[item?.geometry?.lat,item?.geometry?.lng],[item?.lat, item?.lng], [item?.coordinates?.lat, item?.coordinates?.lng], [item?.savedCoordinates?.lat, item?.savedCoordinates?.lng],
     [item?.latitude, item?.longitude], [item?.gpsLat, item?.gpsLng],
     [item?.exifLat, item?.exifLng], [item?.coordenadas?.lat, item?.coordenadas?.lng]]) {
     if (pair.some(value => value == null || value === '' || typeof value === 'boolean')) continue;

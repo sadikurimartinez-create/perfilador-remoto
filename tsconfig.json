@@ -41,6 +41,10 @@
   "exclude": [
     "node_modules",
     "scripts/backups",
-    "perfil-remoto-web"
+    "perfil-remoto-web",
+    "src/**/* (*).ts",
+    "src/**/* (*).tsx",
+    "src/**/*.backup.ts",
+    "src/**/*.bak.ts"
   ]
 }

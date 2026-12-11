@@ -410,7 +410,7 @@ export function renderGovernedNarrative(assertion: NarrativeAssertion, options: 
 
 export function buildNarrativeAssertionsFromInstitutionalInput(input: InstitutionalReportInput): NarrativeAssertion[] {
   const assertions: NarrativeAssertion[] = [];
-  assertions.push(buildNarrativeAssertion(input.hypothesis, {
+  if(input.hypothesis.purposeKind!=='ANALYSIS_OBJECTIVE')assertions.push(buildNarrativeAssertion(input.hypothesis, {
     sourceItemType: "HYPOTHESIS",
     text: input.hypothesis.currentHypothesis,
   }));
@@ -448,8 +448,9 @@ export function renderInstitutionalMultisourceNarrative(
   result: import("@/types/multisourceOrchestration").InstitutionalMultisourceAnalysis,
   input: InstitutionalReportInput
 ): string {
-  const opening = `La hipótesis humana de trabajo se conserva: ${input.hypothesis.currentHypothesis}.`;
-  const contrast = result.supportStatus === "SUPPORTED"
+  const objectiveMode=input.hypothesis.purposeKind==='ANALYSIS_OBJECTIVE';
+  const opening = objectiveMode?`El objetivo del análisis es: ${input.hypothesis.currentHypothesis}.`:`La hipótesis humana de trabajo se conserva: ${input.hypothesis.currentHypothesis}.`;
+  const contrast = objectiveMode?'La síntesis considera las referencias admitidas y sus límites documentados. La existencia de un objetivo no confirma ninguna inferencia.':result.supportStatus === "SUPPORTED"
     ? "El expediente contiene convergencias independientes revisadas que apoyan esta hipótesis, dentro de sus límites documentados."
     : result.contradictingReferences.length
       ? "El expediente contiene referencias admitidas vinculadas por revisión humana como contradictorias; no se resuelven automáticamente."
@@ -461,3 +462,6 @@ export function renderInstitutionalMultisourceNarrative(
     : "El contraste permanece limitado a las relaciones trazables documentadas.";
   return `${opening} ${contrast} ${restrictions} La asociación y el contexto descriptivo no establecen causalidad, riesgo ni predicción.`;
 }
+
+/** Only an admitted human conclusion may be presented as a validated conclusion. */
+export function validatedInstitutionalConclusions(input:InstitutionalReportInput){return input.conclusions.flatMap(source=>{const assertion=buildNarrativeAssertion(source,{sourceItemType:'CONCLUSION'}),rendered=renderGovernedNarrative(assertion,{mode:'INSTITUTIONAL'});return rendered.rendered&&rendered.narrativeStrength==='VALIDATED_CONCLUSION'?[{source,rendered}]:[];});}

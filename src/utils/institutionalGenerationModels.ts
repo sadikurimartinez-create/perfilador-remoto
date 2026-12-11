@@ -1,9 +1,6 @@
+import {prepareNativeCanonicalDigest} from './canonicalSemanticDigest';
 import { buildInstitutionalReportInput } from "./institutionalReportPublicationContract";
-import { buildExecutiveGeointReportModel } from "./executiveGeointReportModel";
-import { buildExecutiveVisualComposition } from "./executiveVisualComposition";
-import { buildExecutiveGeointReportDocumentModel } from "./executiveGeointReportDocumentModel";
-import { collectDocumentCitedVisualIds } from "./institutionalDocumentSemanticIntegrity";
-import { buildExecutiveCanonicalTerritorialMapSpec } from "./executiveCanonicalTerritorialMap";
+import { buildInstitutionalFinalDocumentModels } from "./institutionalFinalDocumentModels";
 import { buildDenueGovernedCartographicProduct } from "./denueGovernedCartographicProduct";
 import { selectDenueCartographicDisplay } from "./denueCartographicDisplaySelection";
 import { integrateDenueAnalyticalPublicationForReport } from "@/services/denueAnalyticalReportGenerationService";
@@ -45,6 +42,7 @@ export function prepareInstitutionalGenerationIntent(projectId:string,format:'DO
 }
 export async function buildInstitutionalGenerationModels(payload: any, projectName: string, reportNumber?: string, user?: any, fixedGeneratedAt?: string,
   serverAdmission?: Parameters<typeof integrateScinceDocumentContextForReport>[1]) {
+  await prepareNativeCanonicalDigest();
   let boundaryCode: ReportModelsBoundaryCode = 'REPORT_MODELS_BASE_PAYLOAD_FAILED';
   try {
   if(typeof window!=='undefined' && payload.iaAnalysis?.scinceCanonicalSnapshot?.schemaVersion==='SCINCE_COMPACT_SNAPSHOT_V2')
@@ -112,48 +110,16 @@ export async function buildInstitutionalGenerationModels(payload: any, projectNa
   });
   institutionalReportInput = denueAnalyticalPublication.institutionalReportInput;
   boundaryCode = 'REPORT_MODELS_EXECUTIVE_MODEL_FAILED';
-  const executiveModel = buildExecutiveGeointReportModel(institutionalReportInput, {
-    documentIdentity: {
-      numeroExpediente,
-      ceipolId: payload.ceipolId,
-      projectId,
-      name: projectName,
-    },
-    nombreExpediente: projectName,
-    fecha: generatedAt,
+  const finalModels = buildInstitutionalFinalDocumentModels(institutionalReportInput, {
+    projectName, numeroExpediente, ceipolId: payload.ceipolId,
     personaPerfiladora: user?.name || user?.email || payload.personaPerfiladora,
     clasificacion: payload.classification || payload.clasificacion,
+    denue: governedDenueRenderingInput || undefined,
+    stage: code => { boundaryCode = code as ReportModelsBoundaryCode; },
   });
-  boundaryCode = 'REPORT_MODELS_MULTISOURCE_ATTACHMENT_FAILED';
-  institutionalReportInput = { ...institutionalReportInput,
-    multisourceAnalysis: executiveModel.multisourceAnalysis.technicalMetadata.governedAnalysis };
-  boundaryCode = 'REPORT_MODELS_DOCUMENT_CITATIONS_FAILED';
-  const citedVisualIds = collectDocumentCitedVisualIds(executiveModel, institutionalReportInput);
-  boundaryCode = 'REPORT_MODELS_PROVISIONAL_VISUAL_COMPOSITION_FAILED';
-  const provisionalVisualComposition = buildExecutiveVisualComposition(executiveModel, institutionalReportInput, { canonicalPrincipalOnly: true, citedVisualIds });
-  boundaryCode = 'REPORT_MODELS_CANONICAL_TERRITORIAL_MAP_FAILED';
-  const principalTerritorialMapSpec = provisionalVisualComposition.principalTerritorialMap.status === "MAP_RENDER_REQUIRED"
-    && institutionalReportInput.geography
-    ? buildExecutiveCanonicalTerritorialMapSpec(institutionalReportInput.geography, {
-        denue: governedDenueRenderingInput || undefined,
-      })
-    : null;
-  boundaryCode = 'REPORT_MODELS_FINAL_VISUAL_COMPOSITION_FAILED';
-  const visualComposition = principalTerritorialMapSpec
-    ? buildExecutiveVisualComposition(executiveModel, institutionalReportInput, { principalMapSpec: principalTerritorialMapSpec, canonicalPrincipalOnly: true, citedVisualIds })
-    : provisionalVisualComposition;
-  boundaryCode = 'REPORT_MODELS_DOCUMENT_MODEL_FAILED';
-  const documentModel = buildExecutiveGeointReportDocumentModel(
-    executiveModel,
-    visualComposition,
-    institutionalReportInput,
-    {
-      numeroExpediente,
-      ceipolId: payload.ceipolId,
-      enforceSemanticIntegrity: true,
-    }
-  );
-  return { institutionalReportInput, generatedAt, numeroExpediente, projectId, executiveModel, visualComposition, principalTerritorialMapSpec, documentModel, denueAnalyticalPublication };
+  const { executiveModel, visualComposition, principalTerritorialMapSpec, documentModel } = finalModels;
+  institutionalReportInput = finalModels.institutionalReportInput;
+  return { institutionalReportInput, generatedAt, numeroExpediente, projectId, executiveModel, visualComposition, principalTerritorialMapSpec, documentModel, denueAnalyticalPublication,...(payload.documentGovernance?{documentGovernance:payload.documentGovernance}:{}) };
   } catch (cause) {
     throw new ReportModelsBoundaryError(boundaryCode, cause);
   }

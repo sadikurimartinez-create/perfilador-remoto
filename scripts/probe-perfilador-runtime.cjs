@@ -1,0 +1,20 @@
+'use strict';
+const fs=require('fs'),ts=require('typescript'),Module=require('module'),original=Module._load;
+Module._load=function(id,...args){return id==='server-only'?{}:original.call(this,id,...args)};
+require('tsconfig-paths/register');
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{target:9,module:1,esModuleInterop:true}}).outputText,f);
+(async()=>{
+ let pools;
+ try{
+  try{const result=await require('../src/lib/denueClient.ts').queryDenue(21.9305,-102.2561,500);if(!result.records.length)throw Error('DENUE_LIVE_NO_RECORDS');console.log(JSON.stringify({status:'PERFILADOR_DENUE_LIVE_PASSED',received:result.coverage.received,valid:result.records.length,institutionalRecordsRead:0}));}
+  catch(error){const failure=require('../src/utils/externalProviderError.ts').classifyExternalFailure(error).failure;console.error(JSON.stringify({status:'PERFILADOR_DENUE_LIVE_FAILED',reason:failure.reason,code:failure.technicalCode,httpStatus:failure.httpStatus}));throw Error('PERFILADOR_DENUE_LIVE_FAILED');}
+  pools=require('../src/lib/db.ts');
+  await pools.getInstitutionalAccessPool().query('SELECT project_id,institutional_user_id,allowed_actions,revoked_at FROM public.institutional_project_access LIMIT 0');
+  const releases=await pools.getPool().query("SELECT count(*)::integer AS n FROM public.inegi_scince_normalization_release WHERE status='READY'");
+  if(!releases.rows[0]?.n)throw Error('SCINCE_NORMALIZATION_RELEASE_MISSING');
+  console.log(JSON.stringify({status:'PERFILADOR_SCINCE_BACKEND_PASSED',readyReleases:releases.rows[0].n,institutionalRecordsRead:0}));
+  const generated=await require('../src/services/perfiladorContextGeneration.ts').generatePerfiladorContext([{text:'Prueba técnica sintética sin expedientes. Devuelve únicamente JSON con score:90 y suggestions:"Prueba técnica correcta".'}]);
+  const parsed=JSON.parse(generated.text);if(typeof parsed.score!=='number'||typeof parsed.suggestions!=='string')throw Error('PERFILADOR_CONTEXT_CONTRACT_FAILED');
+  console.log(JSON.stringify({status:'PERFILADOR_CONTEXT_LIVE_PASSED',model:generated.model,institutionalRecordsRead:0,personalDataSent:false}));
+ }finally{if(pools)await Promise.allSettled([pools.getPool().end(),pools.getInstitutionalAccessPool().end()]);}
+})().catch(error=>{console.error(JSON.stringify({status:'PERFILADOR_RUNTIME_PROBE_FAILED',code:/^[A-Z0-9_]+$/.test(error.message||'')?error.message:error.code||'UNAVAILABLE'}));process.exitCode=1});

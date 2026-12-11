@@ -1,6 +1,8 @@
+import {geographicEvidenceCoordinates} from "@/utils/geographicEvidencePresentation";
+import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
 import * as React from "react";
 import { useState } from "react";
-import { Marker, InfoWindow } from "@react-google-maps/api";
+import { Marker} from "@react-google-maps/api";
 
 interface StreetViewManualLayerProps {
   visible: boolean;
@@ -25,8 +27,8 @@ export const StreetViewManualLayer: React.FC<StreetViewManualLayerProps> = ({
   return (
     <>
       {streetViewManual.map((sv, idx) => {
-        const svLat = sv.lat || (sv.streetViewMetadata?.panoramaLat) || 0;
-        const svLng = sv.lng || (sv.streetViewMetadata?.panoramaLng) || 0;
+        const position=geographicEvidenceCoordinates(sv)||geographicEvidenceCoordinates(sv.streetViewMetadata&&{lat:sv.streetViewMetadata.panoramaLat,lng:sv.streetViewMetadata.panoramaLng});if(!position)return null;
+        const svLat=position.lat,svLng=position.lng;
 
         return (
           <React.Fragment key={`sv-manual-${sv.id || idx}`}>

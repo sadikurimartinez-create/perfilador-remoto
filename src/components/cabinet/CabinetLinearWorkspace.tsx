@@ -15,7 +15,7 @@ import {
 } from "@/utils/canonicalProjectGeography";
 import { CEIPOLButton } from "@/components/ui/CEIPOLButton";
 import { CEIPOLConfirmModal } from "@/components/ui/CEIPOLConfirmModal";
-import { findNearestCorridorSegment } from "./cabinetLinearGeometry";
+import { spatialCorridorIndices, intermediateNodeLabel } from "@/utils/linearSpatialPath";
 import {
   createCabinetContextPoi,
   createCabinetContextPoiId,
@@ -49,12 +49,11 @@ const GOOGLE_MAPS_LIBRARIES: ("places" | "visualization" | "drawing")[] = ["plac
 
 const INITIAL_CENTER: LatLngPoint = { lat: 21.8853, lng: -102.2916 };
 const MAP_CONTAINER_STYLE = { width: "100%", height: "100%" };
-const MAX_INSERT_DISTANCE_METERS = 75;
 
-function displayRole(role: CorridorVertexRole, index: number) {
+function displayRole(role: CorridorVertexRole, nodeId: string) {
   if (role === "START") return "NI";
   if (role === "END") return "NF";
-  return `PI ${index}`;
+  return intermediateNodeLabel(nodeId);
 }
 
 export function CabinetLinearWorkspace({
@@ -98,7 +97,8 @@ export function CabinetLinearWorkspace({
     libraries: GOOGLE_MAPS_LIBRARIES,
   });
 
-  const vertexPath = useMemo(() => vertices.map((vertex) => vertex.point), [vertices]);
+  const orderedVertices = useMemo(() => spatialCorridorIndices(vertices.map(vertex=>vertex.point)).map(index=>vertices[index]),[vertices]);
+  const vertexPath = useMemo(() => orderedVertices.map((vertex) => vertex.point), [orderedVertices]);
   const corridorIntegrity = useMemo(() => assessCorridorIntegrity(vertexPath), [vertexPath]);
   const allVerticesCaptured = vertices.length > 0 && vertices.every((vertex) => Boolean(captureByVertexId[vertex.id]));
   const hasPendingCandidate = Boolean(pendingPoint || activeVertexId || pendingOperation);
@@ -194,18 +194,9 @@ export function CabinetLinearWorkspace({
     }
 
     if (isEditing && editAction === "ADD_PI") {
-      const nearestSegment = findNearestCorridorSegment(point, vertexPath);
-      if (!nearestSegment || nearestSegment.distanceMeters > MAX_INSERT_DISTANCE_METERS) {
-        setEditMessage("Seleccione un punto sobre la línea o a menos de 75 metros de un segmento.");
-        return;
-      }
       const vertexId = `cabinet-linear-vertex-${nextVertexId.current++}`;
-      beginPendingCapture(point, {
-        kind: "INSERT",
-        vertexId,
-        insertIndex: nearestSegment.segmentIndex + 1,
-      });
-      setEditMessage(`Nuevo PI candidato para el segmento ${nearestSegment.segmentIndex + 1}.`);
+      beginPendingCapture(point, {kind:"INSERT",vertexId,insertIndex:vertices.length-1});
+      setEditMessage("Nodo intermedio seleccionado. La línea se recalculará según su ubicación.");
       return;
     }
 
@@ -355,8 +346,8 @@ export function CabinetLinearWorkspace({
   const pendingRole = pendingOperation?.kind === "MOVE"
     ? "Nodo movido"
     : pendingOperation?.kind === "INSERT"
-      ? `PI ${pendingOperation.insertIndex}`
-      : workflowStep === "START" ? "NI" : workflowStep === "END" ? "NF" : `PI ${Math.max(1, vertices.length)}`;
+      ? "Nodo intermedio"
+      : workflowStep === "START" ? "NI" : workflowStep === "END" ? "NF" : "Nodo intermedio";
   const mapCenter = pendingPoint ?? vertices[vertices.length - 1]?.point ?? INITIAL_CENTER;
   const handleComplete = () => {
     if (
@@ -379,7 +370,7 @@ export function CabinetLinearWorkspace({
     onComplete({
       geometryType: "lineal",
       draftGeography: confirmedDraft,
-      streetViewEvidence: vertices.map((vertex, index) => ({
+      streetViewEvidence: orderedVertices.map((vertex, index) => ({
         territorialRef: {
           geometryType: "lineal",
           nodeId: vertex.id,
@@ -398,7 +389,7 @@ export function CabinetLinearWorkspace({
         <div>
           <p className="text-xs font-bold uppercase text-cyan-400">Modalidad Gabinete</p>
           <h3 className="mt-1 text-lg font-bold text-slate-100">Corredor Lineal</h3>
-          <p className="mt-1 text-sm text-slate-400">Defina NI, los PI necesarios y NF mediante selección territorial explícita.</p>
+          <p className="mt-1 text-sm text-slate-400">Defina el nodo inicial, los intermedios y el final. La línea se calcula por ubicación; los identificadores no indican una secuencia.</p>
         </div>
         <div className="flex gap-2">
           <CEIPOLButton type="button" variant="ghost" onClick={onBack}>Volver</CEIPOLButton>
@@ -408,7 +399,7 @@ export function CabinetLinearWorkspace({
 
       <div className="space-y-5">
         <section className="w-full space-y-3">
-          <div className="h-[420px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[460px] lg:h-[480px]">
+          <div className="h-[560px] overflow-hidden rounded-lg border border-slate-700 bg-slate-950 sm:h-[680px] lg:h-[780px]">
             {!apiKey || loadError ? (
               <div className="flex h-full items-center justify-center p-6 text-center text-sm text-amber-300">
                 Google Maps no está disponible. Verifique la clave pública configurada.
@@ -428,14 +419,14 @@ export function CabinetLinearWorkspace({
                 {vertexPath.length >= 2 && (
                   <Polyline path={vertexPath} options={{ strokeColor: "#38bdf8", strokeOpacity: 0.95, strokeWeight: 4, clickable: false }} />
                 )}
-                {vertices.map((vertex, index) => {
+                {orderedVertices.map((vertex, index) => {
                   const role = vertexRole(index);
                   return (
                     <Marker
                       key={vertex.id}
                       position={vertex.point}
-                      title={`${displayRole(role, index)} - nodo territorial`}
-                      label={{ text: displayRole(role, index), color: "#ffffff", fontWeight: "700" }}
+                      title={`${displayRole(role, vertex.id)} - nodo territorial`}
+                      label={{ text: displayRole(role, vertex.id), color: "#ffffff", fontWeight: "700" }}
                       onClick={() => {
                         if (editAction === "MOVE") selectVertexForMove(vertex.id);
                         if (editAction === "DELETE_PI") requestVertexDeletion(vertex.id, index);
@@ -565,10 +556,10 @@ export function CabinetLinearWorkspace({
             </div>
           ) : (
             <div className="space-y-4">
-              {vertices.map((vertex, index) => {
+              {orderedVertices.map((vertex, index) => {
                 const capture = captureByVertexId[vertex.id];
                 const role = vertexRole(index);
-                const roleLabel = displayRole(role, index);
+                const roleLabel = displayRole(role, vertex.id);
                 return (
                   <article key={vertex.id} className="border border-slate-800 bg-slate-900/30 p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

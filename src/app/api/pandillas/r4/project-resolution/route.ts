@@ -18,7 +18,7 @@ function denied(code: ProjectAccessError['code']): never { throw new ProjectAcce
 export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.size) return NextResponse.json({ error: 'QUERY_NOT_ALLOWED' }, { status: 400, headers });
   try {
-    const sessionToken = cookies().get('ceipol_session')?.value;
+    const sessionToken = (await cookies()).get('ceipol_session')?.value;
     const actor = await resolveInstitutionalSessionIdentity(sessionToken);
     if (!['ADMIN', 'SUPER_ADMIN'].includes(actor.role)) denied('PROJECT_ACCESS_DENIED');
     // Existing collection reader scopes every candidate to explicit active READ grants.

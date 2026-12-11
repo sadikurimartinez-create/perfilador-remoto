@@ -184,7 +184,13 @@ export class DocumentEngine {
         const cap01Text = payload.contextoTerritorial || payload[InstitutionalChapterID.CAP_01_RESUMEN] || payload.resumenEjecutivo || "";
         const cap02Text = payload.fichaTecnica || payload[InstitutionalChapterID.CAP_02_FICHA_TECNICA] || "";
         const cap03Text = payload.marcoGeografico || payload[InstitutionalChapterID.CAP_03_MARCO_GEOGRAFICO] || "";
-        const cap04Text = (payload.maps || []).map((m: any) => m.interpretation).join("\n") || payload[InstitutionalChapterID.CAP_04_GEOINT] || "";
+        const mapInterpretations = (payload.maps || []).map((m: any) => m.interpretation).join("\n");
+        const geointNarrative = payload[InstitutionalChapterID.CAP_04_GEOINT] || "";
+        // Keep the selected chapter alongside its cartographic commentary.
+        // This is editorial composition, never a change to map admission.
+        const cap04Text = geointNarrative && mapInterpretations && geointNarrative !== mapInterpretations
+          ? `${geointNarrative}\n\nINTERPRETACIONES DE LA CARTOGRAFÍA SELECCIONADA\n${mapInterpretations}`
+          : mapInterpretations || geointNarrative;
         const cap05Text = payload.osintSynthesized || payload[InstitutionalChapterID.CAP_05_OSINT] || "";
         const cap06Text = (payload.intelligenceContext as any)?.narrative || payload.finalHypothesis || payload[InstitutionalChapterID.CAP_06_IAC_NARRATIVA] || "";
         const cap07Text = (payload.photoEvidence || []).map((p: any) => `${p.caption}\n${p.criminologicalInterpretation}\n${p.relation}`).join("\n") || payload[InstitutionalChapterID.CAP_07_EVIDENCIA_VISUAL] || "";
