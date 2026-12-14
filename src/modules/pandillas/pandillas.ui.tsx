@@ -2,7 +2,7 @@
 import {MemberNameMatchPicker} from './components/MemberNameMatchPicker';
 import {selectedExistingMemberDraft} from './pandillasMemberNameMatch';
 import {MemberGangLinksEditor} from './components/MemberGangLinksEditor';
-import {memberMembershipNote,type GangMembership} from './sharedMemberModel';
+import {memberMembershipNote,capturedGangRole,type GangMembership} from './sharedMemberModel';
 import {MemberSheetDialog} from './components/MemberSheetDialog';
 import {PandillasExecutivePanel} from './components/PandillasExecutivePanel';
 import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
@@ -2381,7 +2381,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
     const draftEpoch = gangDraftEpoch.current;
     if (savingMember) return;
     if(memberNameReviewPending){alert('Revise los posibles homónimos: seleccione una ficha existente o indique que es un integrante distinto.');return;}
-    if(tempMember.requestedExistingMember&&!tempMember.rol?.trim()){alert('Indique el rol del integrante en esta pandilla antes de guardar su vínculo.');return;}
+    if(tempMember.requestedExistingMember&&!capturedGangRole(tempMember).trim()){alert('Indique el rol del integrante en esta pandilla antes de guardar su vínculo.');return;}
     if(memberLinkPending||tempMember.requestedGangMemberships?.some(row=>!row.rol.trim())){alert('Complete la pandilla y el rol, y pulse Agregar vínculo, o seleccione No antes de guardar.');return;}
     try{for(const item of pendingMemberFiles.MEMBER_FILE??[])validateMemberFileDetails(item.fileDetails);}catch{alert('Indique el tipo de contenido y el motivo de incorporación de cada archivo en Archivos varios.');return;}
     if (!memberAddressesValid) {alert('Revise o descarte la captura de domicilio pendiente antes de guardar. Los cambios del integrante siguen en el formulario.');return;}
@@ -2456,7 +2456,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
       otraClasificacionPrioritaria:tempMember.otraClasificacionPrioritaria||'',
       nombre: tempMember.nombre || "",
       alias: tempMember.alias || "",
-      rol: tempMember.estatusPandilla === "Otro" ? tempMember.rol || "" : tempMember.estatusPandilla || tempMember.rol || "",
+      rol: capturedGangRole(tempMember,editingMemberIndex===null?undefined:integrantes[editingMemberIndex]),
       edad: tempMember.edad ?? "",
       fechaNacimiento: tempMember.fechaNacimiento || undefined,
       ...(tempMember.sexo ? { sexo: tempMember.sexo } : {}),
