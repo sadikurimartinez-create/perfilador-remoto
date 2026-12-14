@@ -1,6 +1,8 @@
 "use client";
+import {MemberNameMatchPicker} from './components/MemberNameMatchPicker';
+import {selectedExistingMemberDraft} from './pandillasMemberNameMatch';
 import {MemberGangLinksEditor} from './components/MemberGangLinksEditor';
-import {memberMembershipNote} from './sharedMemberModel';
+import {memberMembershipNote,type GangMembership} from './sharedMemberModel';
 import {MemberSheetDialog} from './components/MemberSheetDialog';
 import {PandillasExecutivePanel} from './components/PandillasExecutivePanel';
 import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
@@ -1262,6 +1264,8 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
   });
   // Merge into the latest draft; queued field edits must not replace one another.
   const [memberLinkPending,setMemberLinkPending]=useState(false);
+  const [memberNameReviewPending,setMemberNameReviewPending]=useState(false);
+  const [selectedExistingMemberships,setSelectedExistingMemberships]=useState<{key:string;rows:GangMembership[]}|null>(null);
   const patchMemberDraft=(patch:Partial<GangMember>)=>setTempMember(previous=>({...previous,...patch}));
   // Declared custody is a locator only; the endpoint reconstructs and authorizes it.
   // No private reader or hydration source is connected here.
@@ -2376,6 +2380,8 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
   const handleAddMember = async () => {
     const draftEpoch = gangDraftEpoch.current;
     if (savingMember) return;
+    if(memberNameReviewPending){alert('Revise los posibles homónimos: seleccione una ficha existente o indique que es un integrante distinto.');return;}
+    if(tempMember.requestedExistingMember&&!tempMember.rol?.trim()){alert('Indique el rol del integrante en esta pandilla antes de guardar su vínculo.');return;}
     if(memberLinkPending||tempMember.requestedGangMemberships?.some(row=>!row.rol.trim())){alert('Complete la pandilla y el rol, y pulse Agregar vínculo, o seleccione No antes de guardar.');return;}
     try{for(const item of pendingMemberFiles.MEMBER_FILE??[])validateMemberFileDetails(item.fileDetails);}catch{alert('Indique el tipo de contenido y el motivo de incorporación de cada archivo en Archivos varios.');return;}
     if (!memberAddressesValid) {alert('Revise o descarte la captura de domicilio pendiente antes de guardar. Los cambios del integrante siguen en el formulario.');return;}
@@ -2523,7 +2529,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
     changeConsultation("RESET");
   };
 
-  const memberDraftDirty=consultation.formOpen&&(memberLinkPending||
+  const memberDraftDirty=consultation.formOpen&&(memberNameReviewPending||memberLinkPending||
     JSON.stringify(tempMember)!==JSON.stringify(editingMemberIndex===null?{}:integrantes[editingMemberIndex]??{})
     ||tempGeoLat!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lat??''))
     ||tempGeoLng!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lng??''))
@@ -3664,6 +3670,8 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
+                {editingMemberIndex===null&&<MemberNameMatchPicker name={tempMember.nombre??''} gangId={selectedGangId} selected={tempMember.requestedExistingMember} disabled={!memberWriteEnabled||savingMember||savingGang} onPendingChange={setMemberNameReviewPending} onClearSelection={()=>{setTempMember({nombre:tempMember.nombre});setTempGeoLat('');setTempGeoLng('');}} onSelect={(member,source,match)=>{setSelectedExistingMemberships({key:source.sourceGangId+':'+source.memberFingerprint,rows:member.gangMemberships??match.memberships.map(row=>({...row,projectId:storedGangs.find(gang=>gang.id===row.gangId)?.projectId??''}))});setTempMember(selectedExistingMemberDraft(member,source));setTempGeoLat(member.georreferencia?.lat===undefined?'':String(member.georreferencia.lat));setTempGeoLng(member.georreferencia?.lng===undefined?'':String(member.georreferencia.lng));}}/>}
+
                 <div className="grid grid-cols-3 gap-2">
                   <div className="space-y-1">
                     <label className="text-[9px] font-bold text-slate-400 uppercase">Sexo</label>
@@ -3715,7 +3723,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
-                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} disabled={!memberWriteEnabled||savingMember||savingGang} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
+                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} existingMemberships={tempMember.requestedExistingMember&&selectedExistingMemberships?.key===tempMember.requestedExistingMember.sourceGangId+':'+tempMember.requestedExistingMember.memberFingerprint?selectedExistingMemberships.rows:undefined} disabled={!memberWriteEnabled||savingMember||savingGang} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">

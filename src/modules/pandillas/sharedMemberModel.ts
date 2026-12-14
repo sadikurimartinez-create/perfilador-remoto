@@ -5,7 +5,7 @@ export type RequestedGangMembership = {gangId:string; rol:string; expectedUpdate
 
 /** Only these fields belong to a membership. All remaining captured fields are shared. */
 export function sharedMemberContent(member:GangMember):Omit<GangMember,'rol'|'estatusPandilla'> {
- const {rol,estatusPandilla,previousMemberFingerprint,newMemberRecord,sharedProfileId,sharedProfileVersion,gangMemberships,requestedGangMemberships,...content}=member;
+ const {rol,estatusPandilla,previousMemberFingerprint,newMemberRecord,sharedProfileId,sharedProfileVersion,gangMemberships,requestedGangMemberships,requestedExistingMember,...content}=member;
  return content;
 }
 export function memberMembershipNote(member:Partial<GangMember>):string {

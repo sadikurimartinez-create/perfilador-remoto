@@ -1,0 +1,12 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+const session=jest.fn(),read=jest.fn();
+jest.mock('next/headers',()=>({cookies:async()=>({get:()=>session()})}));
+jest.mock('@/lib/institutionalPandillasReadActions',()=>({listInstitutionalPandillasLegacyView:jest.fn()}));
+jest.mock('@/services/pandillasMemberMatchReadService',()=>({createMemberMatchReadService:()=>({read})}));
+import {POST} from '@/app/api/pandillas/member-matches/route';
+const request=(body:unknown,origin='https://synthetic.invalid')=>new Request('https://synthetic.invalid/api/pandillas/member-matches',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+beforeEach(()=>{jest.clearAllMocks();session.mockReturnValue({value:'synthetic-session'});read.mockResolvedValue({matches:[]});});
+test('requires an authenticated same-origin request before catalog access',async()=>{expect((await POST(request({action:'SEARCH'},'https://outside.invalid'))).status).toBe(403);session.mockReturnValue(undefined);expect((await POST(request({action:'SEARCH'}))).status).toBe(401);expect(read).not.toHaveBeenCalled();});
+test('authorized search is private and carries no data in its URL',async()=>{const body={action:'SEARCH',name:'Synthetic person',currentGangId:'g'},response=await POST(request(body));expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('private, no-store');expect(response.headers.get('vary')).toBe('Cookie');expect(read).toHaveBeenCalledWith('synthetic-session',body);expect(await response.json()).toEqual({matches:[]});});
+test('oversized payloads are rejected without executing the reader',async()=>{expect((await POST(request({name:'a'.repeat(5000)}))).status).toBe(400);expect(read).not.toHaveBeenCalled();});
+test('reader failures return a domain code without exposing internal details',async()=>{read.mockRejectedValue(Error('PRIVATE_CONFIGURATION_DETAIL'));const response=await POST(request({action:'SOURCE'}));expect(response.status).toBe(409);expect(await response.json()).toEqual({error:'MEMBER_MATCH_UNAVAILABLE'});});

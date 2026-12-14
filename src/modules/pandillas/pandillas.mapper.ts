@@ -22,6 +22,7 @@ export interface GangMember {
   sharedProfileVersion?: number;
   gangMemberships?: import('./sharedMemberModel').GangMembership[];
   /** Explicit link/role intent, stripped on the server. */
+  requestedExistingMember?: import('./pandillasMemberNameMatch').ExistingMemberLink;
   requestedGangMemberships?: import('./sharedMemberModel').RequestedGangMembership[];
   memberRecordId?: string;
   galleryIdentityKey?: string;

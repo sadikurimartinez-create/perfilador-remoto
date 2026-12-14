@@ -1,11 +1,11 @@
 'use client';
 import React,{useEffect,useState} from 'react';
 import type {GangEntity,GangMember} from '../pandillas.mapper';
-import {memberMembershipNote,type RequestedGangMembership} from '../sharedMemberModel';
+import {memberMembershipNote,type RequestedGangMembership,type GangMembership} from '../sharedMemberModel';
 
-export function MemberGangLinksEditor({member,gangId,gangs,disabled,onChange,onPendingChange}:{member:Partial<GangMember>;gangId:string;gangs:GangEntity[];disabled:boolean;onChange:(rows:RequestedGangMembership[])=>void;onPendingChange:(pending:boolean)=>void}){
+export function MemberGangLinksEditor({member,gangId,gangs,existingMemberships,disabled,onChange,onPendingChange}:{member:Partial<GangMember>;gangId:string;gangs:GangEntity[];existingMemberships?:GangMembership[];disabled:boolean;onChange:(rows:RequestedGangMembership[])=>void;onPendingChange:(pending:boolean)=>void}){
  const [answer,setAnswer]=useState(''),[targetId,setTargetId]=useState(''),[role,setRole]=useState('');
- const requests=member.requestedGangMemberships??[],linked=member.gangMemberships?.filter(row=>row.gangId!==gangId)??[];
+ const requests=member.requestedGangMemberships??[],linked=(member.gangMemberships??existingMemberships??[]).filter(row=>row.gangId!==gangId);
  const excluded=new Set([gangId,...linked.map(row=>row.gangId),...requests.map(row=>row.gangId)]);
  const targets=gangs.filter(row=>row.id&&!row.id.startsWith('static-gang-')&&!excluded.has(row.id)).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
  const target=targets.find(row=>row.id===targetId);
@@ -17,7 +17,7 @@ export function MemberGangLinksEditor({member,gangId,gangs,disabled,onChange,onP
  };
  return <section className="rounded border border-sky-800 p-3 space-y-3" aria-label="Vinculación a otras pandillas">
   <h4 className="text-sm font-bold">Vinculación a otras pandillas</h4>
-  {memberMembershipNote(member)&&<p className="text-xs text-sky-200">{memberMembershipNote(member)}</p>}
+  {memberMembershipNote({...member,gangMemberships:member.gangMemberships??existingMemberships})&&<p className="text-xs text-sky-200">{memberMembershipNote({...member,gangMemberships:member.gangMemberships??existingMemberships})}</p>}
   {linked.map(row=>{
    const pending=requests.find(request=>request.gangId===row.gangId),catalog=gangs.find(gang=>gang.id===row.gangId);
    return <label key={row.gangId} className="block text-xs">Rol en {row.gangName}<input aria-label={`Rol en ${row.gangName}`} value={pending?.rol??row.rol} maxLength={160} disabled={disabled||!catalog} onChange={e=>onChange([...requests.filter(request=>request.gangId!==row.gangId),{gangId:row.gangId,rol:e.target.value,expectedUpdatedAt:catalog?.updatedAt??null}])} className="block w-full rounded border border-slate-700 bg-slate-950 p-2"/></label>;

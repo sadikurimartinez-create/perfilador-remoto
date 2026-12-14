@@ -1,3 +1,4 @@
+import {selectedExistingMemberDraft} from '@/modules/pandillas/pandillasMemberNameMatch';
 jest.mock('server-only',()=>({}),{virtual:true});
 jest.mock('@/lib/firebaseAdmin',()=>({getInstitutionalAdminDb:()=>{throw Error('LIVE_FORBIDDEN');},getInstitutionalAdminBucket:()=>{throw Error('LIVE_FORBIDDEN');}}));
 jest.mock('@/lib/db',()=>({getPool:()=>{throw Error('LIVE_FORBIDDEN');}}));
@@ -9,7 +10,11 @@ import {memberGalleryKey} from '@/modules/pandillas/memberGallery';
 import {memberSaveReadbackMatches} from '@/modules/pandillas/memberSaveVerification';
 import {memberMembershipNote,sharedMemberContent} from '@/modules/pandillas/sharedMemberModel';
 import {buildMemberDossierView} from '@/modules/pandillas/memberDossierView';
-import {evidenceBucketFixture} from './helpers/pandillasEvidenceBucketFixture';
+function evidenceBucketFixture(){
+ const files=new Map<string,{bytes:Buffer;metadata:any}>();
+ const bucket:any={file:(path:string)=>({save:async(bytes:Buffer,settings:any)=>{if(files.has(path))throw Object.assign(Error('PRECONDITION'),{code:412});files.set(path,{bytes:Buffer.from(bytes),metadata:settings.metadata});},getMetadata:async()=>{const file=files.get(path);if(!file)throw Error('NOT_FOUND');return [{generation:'1',size:String(file.bytes.length),contentType:file.metadata.contentType,metadata:file.metadata.metadata}];},download:async()=>{const file=files.get(path);if(!file)throw Error('NOT_FOUND');return [Buffer.from(file.bytes)];}})};
+ return {bucket};
+}
 import {createCanvas} from '@napi-rs/canvas';
 import {createHash} from 'crypto';
 import {resolveGangPrimaryPhotoUrls} from '@/services/institutionalPandillasPhotoBoundary';
@@ -115,4 +120,35 @@ test('reviewed original photos resolve from linked gangs and remain verified aft
  for(const id of ['a','b','c']){const result=await resolveGangPrimaryPhotoUrls('s',{projectId:f.read(id).projectId,gangId:id},{database:()=>f.db,authorize:f.authorize,bucket:()=>bucket});const row=result.items.find(row=>row.primaryPhoto);expect({gang:id,hash:row?.primaryPhoto?.derivedSha256}).toEqual({gang:id,hash:sha});}
  const old=f.read('c').integrantes[0];await f.save('c',[{...old,nombre:'New synthetic label',previousMemberFingerprint:await legacyMemberFingerprint(old)}]);
  const result=await resolveGangPrimaryPhotoUrls('s',{projectId:'q',gangId:'b'},{database:()=>f.db,authorize:f.authorize,bucket:()=>bucket});expect(result.items.find(row=>row.primaryPhoto)?.primaryPhoto?.derivedSha256).toBe(sha);
+});
+
+test('an analyst-selected historical homonym is reused atomically, retaining its original role and all data',async()=>{
+ const f=fixture(),old=f.read('a').integrantes[0],source={sourceGangId:'a',expectedSourceVersion:10,memberFingerprint:await legacyMemberFingerprint(old)},draft={...selectedExistingMemberDraft(old,source),rol:'Nuevo rol C',newMemberRecord:true};
+ const saved=await f.save('c',[draft]),a=f.read('a').integrantes[0],c=saved.integrantes[0];
+ expect(f.read('a').integrantes).toHaveLength(1);expect(a.sharedProfileId).toBe(c.sharedProfileId);expect(a.memberRecordId).toBe(c.memberRecordId);expect(a.rol).toBe('Líder');expect(c.rol).toBe('Nuevo rol C');expect(c.historicalBlock).toEqual({original:true});expect(c.requestedExistingMember).toBeUndefined();expect(c.newMemberRecord).toBeUndefined();expect(memberSaveReadbackMatches([draft as any],saved.integrantes)).toBe(true);
+ const edited={...c,edad:41,previousMemberFingerprint:await legacyMemberFingerprint(c)};await f.save('c',[edited]);expect(f.read('a').integrantes[0].edad).toBe(41);
+});
+test('selecting an already shared homonym retains every previous membership and one canonical profile',async()=>{
+ const f=fixture();await f.link();f.seed('projects/t',{});f.seed('pandillas/d',{projectId:'t',nombre:'Synthetic D',updatedAt:40,integrantes:[]});const old=f.read('b').integrantes[1],source={sourceGangId:'b',expectedSourceVersion:f.read('b').updatedAt,memberFingerprint:await legacyMemberFingerprint(old)};
+ await f.save('d',[{...selectedExistingMemberDraft(old,source),rol:'Nuevo D',newMemberRecord:true}]);
+ for(const [id,index,role]of [['a',0,'Líder'],['b',1,'Observador'],['c',0,'Enlace'],['d',0,'Nuevo D']] as const){expect(f.read(id).integrantes[index]).toMatchObject({sharedProfileId:old.sharedProfileId,sharedProfileVersion:2,rol:role});expect(f.read(id).integrantes[index].gangMemberships).toHaveLength(4);}
+ expect(f.entries().filter(([path]:any)=>path.startsWith('pandillasSharedMembers/'))).toHaveLength(1);
+});
+test('a same-name person explicitly captured as distinct is not automatically merged',async()=>{
+ const f=fixture(),old=f.read('a').integrantes[0];await f.save('c',[{nombre:old.nombre,alias:old.alias,rol:'Integrante',newMemberRecord:true}]);expect(f.read('a').integrantes[0]).toEqual(old);expect(f.read('c').integrantes[0].sharedProfileId).toBeUndefined();
+});
+test.each(['source-version','fingerprint','denied','already-linked','missing-role','forged-id','failed-commit'])('homonym reuse rejects %s without partial data changes',async mode=>{
+ const f=fixture();if(mode==='already-linked')await f.link();const old=f.read('a').integrantes[0],source={sourceGangId:'a',expectedSourceVersion:f.read('a').updatedAt,memberFingerprint:await legacyMemberFingerprint(old)};
+ const draft:any={...selectedExistingMemberDraft(old,source),rol:'Nuevo C',newMemberRecord:true};
+ if(mode==='source-version')draft.requestedExistingMember.expectedSourceVersion=9;if(mode==='fingerprint')draft.requestedExistingMember.memberFingerprint='f'.repeat(64);if(mode==='missing-role')draft.rol=' ';if(mode==='forged-id')draft.memberRecordId='forged';if(mode==='failed-commit')f.fail();
+ if(mode==='denied')f.authorize.mockImplementation(async r=>({allowed:r.projectId!=='p',projectId:r.projectId,actor:{institutionalUserId:'synthetic-analyst',username:'Fixture',role:'ADMIN'}}));
+ const before=f.entries();await expect(f.save('c',[...f.read('c').integrantes,draft])).rejects.toThrow(/MEMBER_LINK_|COMMIT_FAILED/);expect(f.entries()).toEqual(before);
+});
+test('selecting a historical homonym preserves its gallery and existing reviewed identity',async()=>{
+ const f=fixture(),old=f.read('a').integrantes[0],source={sourceGangId:'a',expectedSourceVersion:10,memberFingerprint:await legacyMemberFingerprint(old)},key=await memberGalleryKey(old),bucket=evidenceBucketFixture(),gallery=createGangGalleryService({database:()=>f.db,bucket:()=>bucket.bucket,authorize:f.authorize}),bytes=createCanvas(2,2).toBuffer('image/png');
+ const image=await gallery.ingest('s',{gangId:'a',kind:'MEMBER_FRONT',memberKey:key,name:'synthetic.png',bytes});
+ f.seed('projects/p/pandillasMemberIdentities/identity',{id:'identity',projectId:'p',gangId:'a',legacyMemberName:old.nombre,legacyMemberFingerprint:source.memberFingerprint,status:'ACTIVE',version:1});
+ await f.save('c',[{...selectedExistingMemberDraft(old,source),rol:'Nuevo C',newMemberRecord:true}]);
+ expect((await gallery.list('s','c','MEMBER_FRONT',key)).map(row=>row.id)).toEqual([image.id]);expect((await gallery.image('s','c',image.id)).bytes).toEqual(bytes);
+ const identity=f.entries().find(([path]:any)=>path==='projects/p/pandillasMemberIdentities/identity')[1];expect(identity.legacyMemberFingerprint).toBe(await legacyMemberFingerprint(f.read('a').integrantes[0]));expect(identity.version).toBe(2);
 });

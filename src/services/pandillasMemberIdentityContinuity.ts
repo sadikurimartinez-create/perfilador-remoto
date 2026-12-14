@@ -8,6 +8,8 @@ export async function preserveMemberCaptureIdentities(before:GangMember[],after:
  const members:GangMember[]=[];
  for(const proposed of after){
   const {previousMemberFingerprint,newMemberRecord,...member}=proposed;
+  if(Object.hasOwn(member,'requestedExistingMember')&&!member.requestedExistingMember)throw Error('MEMBER_LINK_INVALID');
+  if(member.requestedExistingMember){if(!newMemberRecord||previousMemberFingerprint||member.memberRecordId||member.galleryIdentityKey||member.sharedProfileId||member.sharedProfileVersion||member.gangMemberships)throw Error('MEMBER_LINK_INVALID');members.push(member);continue;}
   if(newMemberRecord){if(previousMemberFingerprint||member.memberRecordId||member.galleryIdentityKey)throw Error('MEMBER_IDENTITY_CHANGED');const id=randomUUID();members.push({...member,memberRecordId:id,galleryIdentityKey:createHash('sha256').update(id).digest('hex')});continue;}
   if(!previousMemberFingerprint){
    if(member.galleryIdentityKey&&!member.memberRecordId)throw Error('MEMBER_IDENTITY_CHANGED');
