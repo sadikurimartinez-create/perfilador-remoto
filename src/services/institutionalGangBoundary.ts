@@ -25,7 +25,9 @@ const nominalField = 'asociacionesTerritorialesNominalesPendientes';
 function omitAbsentGangProperties(value: any): any {
  if (Array.isArray(value)) return value.map(omitAbsentGangProperties);
  if (value !== null && typeof value === 'object'
-  && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+  && (Object.getPrototypeOf(value) === null
+   || Object.getPrototypeOf(value)?.constructor?.name === 'Object'
+    && Object.getPrototypeOf(Object.getPrototypeOf(value)) === null)) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)
    .map(([key, item]) => [key, omitAbsentGangProperties(item)]));
  }

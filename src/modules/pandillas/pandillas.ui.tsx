@@ -25,7 +25,8 @@ import {memberDomicilesText} from './memberDomiciles';
 import {PandillasGangImageGallery} from './components/PandillasGangImageGallery';
 import {DeleteGangMemberButton} from './components/DeleteGangMemberButton';
 import {PandillasExecutiveEditor} from './components/PandillasExecutiveEditor';
-import {executiveEditsVerified,executiveDraftCapture} from './pandillasExecutiveEditor';
+import {executiveEditsVerified} from './pandillasExecutiveEditor';
+import {gangEditorCapture,memberEditorCapture} from './pandillasEditorCapture';
 import {GooglePlacesSourcePanel} from './components/GooglePlacesSourcePanel';
 import {RssNewsSourcePanel} from './components/RssNewsSourcePanel';
 import {XSourcePanel} from './components/XSourcePanel';
@@ -1999,14 +2000,14 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
           ? geoReportId.trim()
           : null;
 
-      const data: GangEntity = executiveDraftCapture({
+      const data: GangEntity = gangEditorCapture(selectedMasterGang?.id===selectedGangId?selectedMasterGang:null,{
         ...(generalGangDraft?.id===selectedGangId?generalGangDraft:{}),
         id: selectedGangId || undefined,
         projectId: writeProjectId,
         nombre,
         informationReservation:parseInformationReservation(informationReservation),
         aliasConocidos,
-        ...(estatus ? { estatus } : {}),
+        estatus,
         ...(selectedGangId
           ? ((storedGangs.find(g => g.id === selectedGangId)?.fechaRegistro != null)
             ? { fechaRegistro: storedGangs.find(g => g.id === selectedGangId)?.fechaRegistro }
@@ -2020,7 +2021,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
         drogasConsumidas,
         modusOperandi,
         simbolosIdentificacion,
-        ...(peligrosidad ? { peligrosidad } : {}),
+        peligrosidad,
         integrantes: membersToSave,
         relaciones,
         geometrias,
@@ -2433,7 +2434,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
 
     let newMember: GangMember = {
       // Preserve historical identity/evidence and fields not exposed by this editor.
-      ...(editingMemberIndex !== null ? integrantes[editingMemberIndex] : {}),
+      ...memberEditorCapture(editingMemberIndex !== null ? integrantes[editingMemberIndex] : undefined,tempMember),
       ...(previousFingerprint?{previousMemberFingerprint:previousFingerprint}:{newMemberRecord:true}),
       ...(tempMember.domicilios!==undefined?{domicilios:tempMember.domicilios}:{}),
       blancoPrioritario:tempMember.blancoPrioritario??false,
@@ -2442,7 +2443,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
       nombre: tempMember.nombre || "",
       alias: tempMember.alias || "",
       rol: tempMember.estatusPandilla === "Otro" ? tempMember.rol || "" : tempMember.estatusPandilla || tempMember.rol || "",
-      edad: tempMember.edad || "",
+      edad: tempMember.edad ?? "",
       fechaNacimiento: tempMember.fechaNacimiento || undefined,
       ...(tempMember.sexo ? { sexo: tempMember.sexo } : {}),
       curp: tempMember.curp,

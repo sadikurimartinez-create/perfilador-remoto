@@ -13,7 +13,11 @@ export async function saveInstitutionalGang(data:Record<string,any>,options?:Ins
    'PROJECT_ACCESS_UNAUTHENTICATED','PROJECT_ACCESS_IDENTITY_NOT_FOUND','PROJECT_ACCESS_ROLE_UNSUPPORTED','PROJECT_ACCESS_REVOKED','PROJECT_ACCESS_UNAVAILABLE',
    'PANDILLAS_VERSION_CONFLICT','PANDILLAS_TARGET_NOT_FOUND','PANDILLAS_TARGET_ID_REQUIRED','PANDILLAS_EXPECTED_VERSION_REQUIRED',
    'INFLUENCE_SELECTION_INVALID','INFLUENCE_GEOMETRY_UNAVAILABLE','INFLUENCE_METADATA_FORBIDDEN','NOMINAL_TERRITORY_WRITE_NOT_ACTIVATED'];
-  console.warn('[PANDILLAS_SAVE_RESULT]',known.includes(code)?code:'PANDILLAS_WRITE_UNCONFIRMED');
+  const domain=/^(?:PANDILLAS|GANG|MEMBER|PROJECT|FIREBASE|INFLUENCE|NOMINAL|R4|PRIVATE_DOSSIER)_[A-Z0-9_]{1,100}$/.test(code)?code:null;
+  const sdkCode=typeof (error as {code?:unknown})?.code==='number'?(error as {code:number}).code:null;
+  const category=/Cannot use.*undefined|undefined.*Firestore/i.test(code)?'FIRESTORE_UNDEFINED_VALUE':/transactions require all reads/i.test(code)?'FIRESTORE_READ_AFTER_WRITE':/permission.denied|insufficient permissions/i.test(code)?'FIRESTORE_PERMISSION_DENIED':/invalid.*(data|document|value)/i.test(code)?'FIRESTORE_INVALID_VALUE':error instanceof TypeError?'TYPE_ERROR':'UNCLASSIFIED';
+  const frames=error instanceof Error?(error.stack??'').split(/\r?\n/).slice(1,5).map(line=>line.match(/[\\/]([^\\/()\s]+\.[cm]?[jt]s):(\d+):(\d+)/)?.slice(1).join(':')).filter(Boolean):[];
+  console.warn('[PANDILLAS_SAVE_RESULT]',known.includes(code)?code:'PANDILLAS_WRITE_UNCONFIRMED',{domain,sdkCode,category,frames});
   return {mutationStatus:known.includes(code)?'REJECTED' as const:'UNCONFIRMED' as const,code:known.includes(code)?code:'PANDILLAS_WRITE_UNCONFIRMED'};
  }
 }
