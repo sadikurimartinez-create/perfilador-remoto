@@ -27,6 +27,7 @@ async function main(){
  if(!routes)throw Error('API_ROUTE_TRACES_REQUIRED');
  for(const [trace,content]of updates)fs.writeFileSync(trace,JSON.stringify(content));
  require('./verify-inegi-road-build.cjs').verify(root);
+ require('./verify-pandillas-cartography-build.cjs').verify(root);
  process.stdout.write(JSON.stringify({status:'CONFIGURED_API_TRACE_EXCLUSIONS_APPLIED',routes,updatedTraces:updates.length,excludedReferences:removed,sourceFilesDeleted:0})+'\n');
 }
 module.exports={filterApiTrace,configuredApiExclusions};

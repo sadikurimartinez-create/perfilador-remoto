@@ -24,6 +24,7 @@ const nextConfig = {
       '/api/pandillas/polygon-diagnostics/supplements': ['src/data/streetview/*.json.gz'],
       '/api/pandillas/dossier/*': ['src/data/inegi-vialidades/*.json.gz'],
       '/pandillas': ['src/data/inegi-vialidades/*.json.gz', 'src/data/dcah/*.geojson.gz'],
+      '/project/*': ['src/data/dcah/*.geojson.gz'],
     },
     // Private local corpora are not runtime data stores. Production readers
     // use governed database sources or return explicit source unavailability.
