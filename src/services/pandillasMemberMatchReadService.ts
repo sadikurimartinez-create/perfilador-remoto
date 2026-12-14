@@ -24,6 +24,7 @@ export function createMemberMatchReadService(deps:{list:()=>Promise<GangEntity[]
   const gangs=(await deps.list()).filter(row=>row.id===source.sourceGangId);
   if(gangs.length!==1)throw Error('MEMBER_MATCH_DENIED');
   const gang=gangs[0];if((gang.updatedAt??null)!==source.expectedSourceVersion)throw Error('MEMBER_MATCH_CHANGED');
+  const custodyProjectId=gang.projectId;if(!validId(custodyProjectId))throw Error('MEMBER_MATCH_DENIED');
   const hashes=await Promise.all(gang.integrantes.map(legacyMemberFingerprint)),index=hashes.indexOf(source.memberFingerprint);
   if(index<0||hashes.lastIndexOf(source.memberFingerprint)!==index)throw Error('MEMBER_MATCH_CHANGED');
   const member=gang.integrantes[index];
@@ -35,7 +36,7 @@ export function createMemberMatchReadService(deps:{list:()=>Promise<GangEntity[]
    const chosen=images.sort((a,b)=>(b.frontSelectionOrder??0)-(a.frontSelectionOrder??0)||(b.captureOrder??0)-(a.captureOrder??0))[0];
    if(chosen)return {url:chosen.url};
   }catch{}
-  try{const result=await resolveGangPrimaryPhotoUrls(token,{projectId:gang.projectId,gangId:gang.id!}),photo=result.items.find(row=>row.memberFingerprint===source.memberFingerprint)?.derivedUrl;if(photo)return {url:photo};}catch{}
+  try{const result=await resolveGangPrimaryPhotoUrls(token,{projectId:custodyProjectId,gangId:gang.id!}),photo=result.items.find(row=>row.memberFingerprint===source.memberFingerprint)?.derivedUrl;if(photo)return {url:photo};}catch{}
   const historical=member.fotografiaUrl;
   if(historical&&/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/.test(historical)&&historical.length<6*1024*1024)return {url:historical};
   if(historical){try{const url=new URL(historical,'https://local.invalid');if(url.origin==='https://local.invalid'&&url.pathname==='/api/pandillas/gallery-image'||url.protocol==='https:'&&['storage.googleapis.com','firebasestorage.googleapis.com'].includes(url.hostname)&&!url.username&&!url.password)return {url:historical};}catch{}}

@@ -32,3 +32,5 @@ test.each([[{estatusPandilla:'Líder'},'Líder'],[{estatusPandilla:'Otro',rol:'E
 
 test('personal edits retain a historical role distinct from its hierarchy label',()=>{const baseline:any={nombre:'Synthetic',alias:'',rol:'Función histórica',estatusPandilla:'Líder'};expect(capturedGangRole({...baseline,edad:40},baseline)).toBe('Función histórica');});
 test('an explicitly changed hierarchy captures its new role',()=>{const baseline:any={nombre:'Synthetic',alias:'',rol:'Función histórica',estatusPandilla:'Otro'};expect(capturedGangRole({...baseline,estatusPandilla:'Líder'},baseline)).toBe('Líder');});
+
+test('source and photo resolution reject a record without a valid custody',async()=>{const member=gangs[0].integrantes[0],source={sourceGangId:'a',expectedSourceVersion:10,memberFingerprint:await legacyMemberFingerprint(member)},photo=jest.fn(async()=>null),service=createMemberMatchReadService({list:async()=>[{...gangs[0],projectId:undefined}],photo});await expect(service.read('s',{action:'PHOTO',source})).rejects.toThrow('MEMBER_MATCH_DENIED');expect(photo).not.toHaveBeenCalled();});
