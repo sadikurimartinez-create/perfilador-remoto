@@ -1,3 +1,4 @@
+import {memberMembershipNote} from './sharedMemberModel';
 import {informationReservationText,type InformationReservation} from './informationReservation';
 import {memberDomiciles,primaryMemberDomicile} from './memberDomiciles';
 import type { GangMember, GangEntity } from './pandillas.mapper';
@@ -124,6 +125,7 @@ export function buildMemberDossierView(member: GangMember, gangName: string, pho
     const value = dossierValue(member[key]); return value === undefined ? [] : [{ label, value }];
   }) })).filter(section => section.fields.length);
   const notice=informationReservationText(reservation);if(notice)sections.unshift({title:'Información no validada · usar con reservas',fields:[{label:'Alcance y consideraciones',value:notice}]});
+  const membershipNote=memberMembershipNote(member);if(membershipNote)sections.unshift({title:'Registros en otras pandillas',fields:[{label:'Ficha compartida',value:membershipNote}]});
   const domiciles=memberDomiciles(member);
   if(domiciles.length)sections.push({title:'Domicilios registrados',fields:domiciles.map((row,index)=>({label:row.principal?'Domicilio principal':`Domicilio adicional ${index+1}`,value:row.domicilio+(row.georreferencia?` · ${row.georreferencia.lat}, ${row.georreferencia.lng}`:'')}))});
   if(member.blancoPrioritario)sections.unshift({title:'Clasificación',fields:[{label:'Subclasificación',value:'Blanco Prioritario'}]});

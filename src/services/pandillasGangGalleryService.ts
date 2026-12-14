@@ -1,4 +1,5 @@
 import 'server-only';
+import {resolveSharedGalleryScope} from './pandillasSharedGalleryScope';
 import {createHash,randomUUID} from 'crypto';
 import {getInstitutionalAdminDb,getInstitutionalAdminBucket} from '@/lib/firebaseAdmin';
 import {authorizeInstitutionalProjectAccess} from './institutionalProjectAccessService';
@@ -26,7 +27,7 @@ export function createGangGalleryService(overrides:Partial<{database:typeof getI
   return db.runTransaction(async tx=>{const [image,counter,master,parent]=await Promise.all([tx.get(ref),tx.get(counterRef),tx.get(db.doc('pandillas/'+gangId)),tx.get(db.doc('projects/'+s.projectId))]),row=image.data(),c=counter.data(),g=master.data(),p=parent.data();if(!row||row.deleted||row.id!==id||row.projectId!==s.projectId||row.gangId!==gangId||row.kind!=='MEMBER_FRONT'||row.memberKey!==memberKey||!g||g.deleted||g.projectId!==s.projectId||!p||p.deleted||p.lifecycleDeletionPending||p.estado==='ARCHIVADO'||p.status==='ARCHIVADO')throw Error('GALLERY_DENIED');const keys=await Promise.all((g.integrantes??[]).map((m:any)=>memberGalleryKey(m)));if(keys.filter(k=>k===memberKey).length!==1)throw Error('GALLERY_MEMBER_STALE');if(c?.primaryImageId===id&&Number.isSafeInteger(row.frontSelectionOrder)&&row.frontSelectionOrder>0)return row;const order=(c?.lastFrontSelectionOrder??0)+1;if(!Number.isSafeInteger(order)||order<1)throw Error('GALLERY_INVALID');const selectedAt=new Date().toISOString(),next={...row,frontSelectionOrder:order};tx.update(ref,{frontSelectionOrder:order});tx.set(counterRef,{...c,lastFrontSelectionOrder:order,primaryImageId:id});tx.create(db.doc('audit_logs/gallery-front-selection-'+randomUUID()),{action:'GANG_MEMBER_FRONT_SELECTED',projectId:s.projectId,entityId:gangId,memberKey,imageId:id,previousImageId:c?.primaryImageId??null,selectionOrder:order,actorInstitutionalUserId:s.actor,timestamp:selectedAt,source:'SERVER'});return next;});
  }
  const view=(row:any)=>({id:row.id,kind:row.kind,name:row.name,mime:row.mime,bytes:row.bytes,createdAt:row.createdAt,captureOrder:row.captureOrder??0,frontSelectionOrder:row.frontSelectionOrder??0,...(row.memberKey?{memberKey:row.memberKey}:{}),...(row.kind==='MEMBER_FILE'&&row.fileDetails?{fileDetails:row.fileDetails}:{}),url:'/api/pandillas/gallery-image?'+new URLSearchParams({gangId:row.gangId,id:row.id})});
- return {async fronts(token:unknown,gangId:string){const s=await scope(token,gangId),rows=await d.database().collection(`projects/${s.projectId}/pandillasGalleryImages`).where('gangId','==',gangId).where('kind','==','MEMBER_FRONT').limit(2001).get();if(rows.docs.length>2000)throw Error('GALLERY_CAPACITY');await scope(token,gangId);return rows.docs.filter(row=>!row.data().deleted).map(row=>view(row.data())).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.captureOrder-b.captureOrder||a.id.localeCompare(b.id));},async list(token:unknown,gangId:string,kind:string,memberKey?:string){const s=await memberScope(token,gangId,kind,memberKey);let query=d.database().collection(`projects/${s.projectId}/pandillasGalleryImages`).where('gangId','==',gangId).where('kind','==',kind);if(memberKey)query=query.where('memberKey','==',memberKey);const rows=await query.limit(101).get();if(rows.docs.length>100)throw Error('GALLERY_CAPACITY');await memberScope(token,gangId,kind,memberKey);return rows.docs.filter(r=>!r.data().deleted).map(r=>view(r.data())).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.captureOrder-b.captureOrder||a.id.localeCompare(b.id));},
+ const local={async fronts(token:unknown,gangId:string){const s=await scope(token,gangId),rows=await d.database().collection(`projects/${s.projectId}/pandillasGalleryImages`).where('gangId','==',gangId).where('kind','==','MEMBER_FRONT').limit(2001).get();if(rows.docs.length>2000)throw Error('GALLERY_CAPACITY');await scope(token,gangId);return rows.docs.filter(row=>!row.data().deleted).map(row=>view(row.data())).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.captureOrder-b.captureOrder||a.id.localeCompare(b.id));},async list(token:unknown,gangId:string,kind:string,memberKey?:string){const s=await memberScope(token,gangId,kind,memberKey);let query=d.database().collection(`projects/${s.projectId}/pandillasGalleryImages`).where('gangId','==',gangId).where('kind','==',kind);if(memberKey)query=query.where('memberKey','==',memberKey);const rows=await query.limit(101).get();if(rows.docs.length>100)throw Error('GALLERY_CAPACITY');await memberScope(token,gangId,kind,memberKey);return rows.docs.filter(r=>!r.data().deleted).map(r=>view(r.data())).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.captureOrder-b.captureOrder||a.id.localeCompare(b.id));},
  async ingest(token:unknown,input:{gangId:string;kind:string;name:string;bytes:Buffer;memberKey?:string;fileDetails?:MemberFileDetails}){const {gangId,kind,name,bytes,memberKey}=input;
  if(!['GRAFFITI','GROUP','ANNEX'].includes(kind)&&!isMemberGalleryKind(kind)||typeof name!=='string'||!name.trim()||name.length>180||/[\/\\\x00-\x1f]/.test(name)||!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>4*1024*1024)throw Error('GALLERY_INVALID');
  const fileDetails=kind==='MEMBER_FILE'?validateMemberFileDetails(input.fileDetails):undefined;
@@ -47,4 +48,51 @@ export function createGangGalleryService(overrides:Partial<{database:typeof getI
  if(!row||row.deleted||row.id!==id||row.gangId!==gangId||row.projectId!==s.projectId||!['GRAFFITI','GROUP','ANNEX'].includes(row.kind)&&!isMemberGalleryKind(row.kind)||!['image/png','image/jpeg','image/gif','image/webp','video/mp4','video/webm','text/plain','application/octet-stream'].includes(row.mime)||row.objectPath!==`projects/${s.projectId}/gang-gallery/${gangId}/${row.kind}/${row.memberKey?row.memberKey+'/':''}${row.sha256}.bin`||!Number.isSafeInteger(row.bytes)||row.bytes<1||row.bytes>4*1024*1024)throw Error('GALLERY_DENIED');
  await memberScope(token,gangId,row.kind,row.memberKey);
  const [bytes]=await d.bucket().file(row.objectPath,{generation:row.generation}).download({validation:'crc32c'});if(bytes.length!==row.bytes||hash(bytes)!==row.sha256)throw Error('GALLERY_STORAGE_INTEGRITY');await memberScope(token,gangId,row.kind,row.memberKey);return {bytes,mime:galleryFileMime(bytes,row.name),name:row.name};}};
+ // Shared member files remain in their original, authorized evidence custody.
+ // Every access validates the requested membership and the canonical origin.
+ const requestedView=(gangId:string,row:any)=>({...row,url:'/api/pandillas/gallery-image?'+new URLSearchParams({gangId,id:row.id})});
+ const memberLocation=async(token:unknown,gangId:string,key:string,write=false)=>{
+  await memberScope(token,gangId,'MEMBER_FRONT',key,write);
+  const resolved=await resolveSharedGalleryScope(d.database(),gangId,key);
+  await memberScope(token,resolved.gangId,'MEMBER_FRONT',key,write);
+  return resolved;
+ };
+ const imageLocation=async(token:unknown,gangId:string,id:string,write=false)=>{
+  if(!/^[a-f0-9]{64}$/.test(id))throw Error('GALLERY_INVALID');
+  const s=await scope(token,gangId,write),db=d.database();
+  const direct=(await db.doc(`projects/${s.projectId}/pandillasGalleryImages/${id}`).get()).data();
+  if(direct&&direct.gangId===gangId)return gangId;
+  const gang=(await db.doc('pandillas/'+gangId).get()).data(),members=gang?.integrantes??[];
+  if(members.length>200)throw Error('GALLERY_CAPACITY');
+  for(const member of members){
+   if(!member.sharedProfileId)continue;
+   const key=await memberGalleryKey(member),origin=await memberLocation(token,gangId,key,write);
+   if(origin.gangId===gangId)continue;
+   const row=(await db.doc(`projects/${origin.projectId}/pandillasGalleryImages/${id}`).get()).data();
+   if(row&&row.gangId===origin.gangId&&row.memberKey===key&&isMemberGalleryKind(row.kind))return origin.gangId;
+  }
+  throw Error('GALLERY_DENIED');
+ };
+ return {
+  async list(token:unknown,gangId:string,kind:string,memberKey?:string){
+   if(!isMemberGalleryKind(kind)||!memberKey)return local.list(token,gangId,kind,memberKey);
+   const origin=await memberLocation(token,gangId,memberKey);
+   const rows=await local.list(token,origin.gangId,kind,memberKey);
+   await memberLocation(token,gangId,memberKey);
+   return rows.map(row=>requestedView(gangId,row));
+  },
+  async fronts(token:unknown,gangId:string){
+   const rows=await local.fronts(token,gangId),gang=(await d.database().doc('pandillas/'+gangId).get()).data();
+   const members=gang?.integrantes??[];if(members.length>200)throw Error('GALLERY_CAPACITY');
+   for(const member of members){if(!member.sharedProfileId)continue;const key=await memberGalleryKey(member),origin=await memberLocation(token,gangId,key);if(origin.gangId===gangId)continue;const shared=await local.list(token,origin.gangId,'MEMBER_FRONT',key);rows.push(...shared.map(row=>requestedView(gangId,row)));}
+   await scope(token,gangId);return rows;
+  },
+  async ingest(token:unknown,input:Parameters<typeof local.ingest>[1]){
+   const origin=isMemberGalleryKind(input.kind)&&input.memberKey?await memberLocation(token,input.gangId,input.memberKey,true):null;
+   const result=await local.ingest(token,{...input,gangId:origin?.gangId??input.gangId});
+   return requestedView(input.gangId,result);
+  },
+  async remove(token:unknown,gangId:string,id:string){return local.remove(token,await imageLocation(token,gangId,id,true),id);},
+  async image(token:unknown,gangId:string,id:string){const origin=await imageLocation(token,gangId,id),result=await local.image(token,origin,id);await scope(token,gangId);return result;},
+ };
 }

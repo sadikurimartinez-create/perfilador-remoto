@@ -6,7 +6,7 @@ function canonical(value:unknown):unknown{
  return value;
 }
 function content(member:GangMember){
- const {previousMemberFingerprint,newMemberRecord,memberRecordId,galleryIdentityKey,...data}=validateMemberCapture(member);
+ const {previousMemberFingerprint,newMemberRecord,memberRecordId,galleryIdentityKey,sharedProfileId,sharedProfileVersion,gangMemberships,requestedGangMemberships,...data}=validateMemberCapture(member);
  return canonical(data);
 }
 /** Compare saved content, allowing only server-assigned identity and stripped submission markers. */
@@ -16,6 +16,11 @@ export function memberSaveReadbackMatches(submitted:GangMember[],readback:GangMe
   const saved=readback[index];
   if(member.memberRecordId!==undefined&&member.memberRecordId!==saved.memberRecordId)return false;
   if(member.galleryIdentityKey!==undefined&&member.galleryIdentityKey!==saved.galleryIdentityKey)return false;
+  if(member.sharedProfileId&&member.sharedProfileId!==saved.sharedProfileId)return false;
+  if(member.requestedGangMemberships?.length){
+   if(!saved.sharedProfileId||!Number.isSafeInteger(saved.sharedProfileVersion))return false;
+   for(const request of member.requestedGangMemberships){if(!saved.gangMemberships?.some(row=>row.gangId===request.gangId&&row.rol===request.rol.trim()))return false;}
+  }
   return JSON.stringify(content(member))===JSON.stringify(content(saved));
  });}catch{return false;}
 }

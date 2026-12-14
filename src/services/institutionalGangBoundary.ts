@@ -1,5 +1,7 @@
 import {normalizeExecutivePinRadii} from '@/modules/pandillas/executivePins';
 import {parseInformationReservation} from '@/modules/pandillas/informationReservation';
+import {prepareSharedMemberSave} from './pandillasSharedMemberService';
+import {legacyMemberFingerprint} from '@/modules/pandillas/photo-evidence/identity';
 import {preserveMemberCaptureIdentities} from './pandillasMemberIdentityContinuity';
 import {validateMemberCapture} from '@/modules/pandillas/memberCaptureValidation';
 import type { MemberPhotoIdentity } from '@/modules/pandillas/photo-evidence/contracts';
@@ -467,6 +469,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
   if(!project.exists || project.data()?.deleted===true || project.data()?.estado==='ARCHIVADO' || project.data()?.status==='ARCHIVADO')throw new Error('GANG_PROJECT_UNAVAILABLE');
   if(old.exists && old.data()?.projectId!==input.projectId)throw new Error('GANG_CROSS_PROJECT');
   if(input.operation==='DELETE' && !old.exists)throw new Error('GANG_NOT_FOUND');
+  if(input.operation==='DELETE' && old.data()?.integrantes?.some((member:any)=>member.sharedProfileId))throw Error('MEMBER_LINK_REMOVAL_BLOCKED');
   if(options?.requireAbsent) {
    for(const action of ['READ','WRITE'] as const) {
     const current=await authorize({sessionToken:session,projectId:input.projectId,action});
@@ -485,6 +488,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
    }
   }
   const oldData=old.exists?old.data()!:{};
+  if(input.operation==='SAVE'&&oldData.integrantes?.some((member:any)=>member.sharedProfileId)&&!Array.isArray(input.data?.integrantes))throw Error('MEMBER_LINK_REMOVAL_BLOCKED');
   if(input.operation==='SAVE')assertGangRecordRemovalAllowed(access.actor.role,oldData,input.data!);
   // Until private storage is authorized, never erase a hidden block through a legacy replacement.
   if(input.operation==='SAVE') assertPrivateDossierWriteBlocked(oldData);
@@ -505,7 +509,18 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
   // Read reviewed identities before any writes; update the snapshot in the same CAS transaction.
   const identityChanges: Awaited<ReturnType<typeof planMemberPhotoContinuity>> = [];
   const captureIdentities=input.operation==='SAVE'&&Array.isArray(input.data?.integrantes)?await preserveMemberCaptureIdentities(oldData.integrantes||[],input.data.integrantes):null;
-  if(captureIdentities)input={...input,data:{...input.data,integrantes:captureIdentities.members}};
+  const sharedNow=Math.max(Date.now(),typeof oldData.updatedAt==='number'?oldData.updatedAt+1:0);
+  let sharedWrites=new Map<string,Record<string,any>>();
+  if(captureIdentities){
+   const plan=await prepareSharedMemberSave({db,tx,gangId:id,before:oldData,after:{...input.data,integrantes:captureIdentities.members},now:sharedNow,actor:access.actor.username,
+    authorize:async(gangId,projectId)=>{for(const action of ['READ','WRITE'] as const){const grant=await (overrides.authorize?overrides.authorize({sessionToken:session,projectId,action}):authorizePandillasGangAccess({sessionToken:session,projectId,gangId,action}));if(!grant.allowed||grant.projectId!==projectId||grant.actor.institutionalUserId!==access.actor.institutionalUserId)throw Error('MEMBER_LINK_DENIED');}}});
+   sharedWrites=plan.writes;
+   for(const continuity of captureIdentities.continuities){
+    const hashes=await Promise.all(captureIdentities.members.map(legacyMemberFingerprint)),index=hashes.indexOf(continuity.nextFingerprint);
+    if(index>=0)continuity.nextFingerprint=await legacyMemberFingerprint(plan.members[index]);
+   }
+   input={...input,data:{...input.data,integrantes:plan.members}};
+  }
   if (input.operation === 'SAVE' && Array.isArray(oldData.integrantes) && oldData.integrantes.length
       && Array.isArray(input.data?.integrantes) && canonicalSnapshot(oldData.integrantes) !== canonicalSnapshot(input.data.integrantes)) {
     const snapshot = await tx.get(db.collection(`projects/${input.projectId}/pandillasMemberIdentities`).where('gangId', '==', id).limit(201));
@@ -533,6 +548,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
       const {readExecutiveColonyGeometry}=await import('./executiveColonyMapService');const {validateExecutivePins}=await import('@/modules/pandillas/executivePins');
       const colony=await readExecutiveColonyGeometry({cvegeo:selected.cvegeo,municipalityCode:selected.municipalityCode},false);validateExecutivePins(document.geometrias,colony.geometry);
      }
+for(const [path,data] of sharedWrites)tx.set(db.doc(path),omitAbsentGangProperties(data));
 if(options?.requireAbsent)tx.create(ref,document);else tx.set(ref,document);
    for (const change of identityChanges) tx.update(db.doc(`projects/${input.projectId}/pandillasMemberIdentities/${change.identity.id}`), {
     legacyMemberFingerprint: change.fingerprint,...(change.name?{legacyMemberName:change.name}:{}), version: change.identity.version + 1, updatedAt: now,
@@ -540,6 +556,6 @@ if(options?.requireAbsent)tx.create(ref,document);else tx.set(ref,document);
 
   }else tx.delete(ref);
   if(influence)tx.set(db.doc(`projects/${input.projectId}/pandillasBaseMapLinks/${id}`),influence.link);
-  tx.create(receiptRef,{...(identityChanges.length ? {continuedPhotoIdentityIds:identityChanges.map(change=>change.identity.id)} : {}),...(access.authorizationBasis==='EXPLICIT_PANDILLAS_CATALOG_GRANT'?{authorizationBasis:access.authorizationBasis,authorizationPolicyVersion:access.policyVersion}:{}),...(influence?{influenceSelection:influence.selection}:{}),projectId:input.projectId,entityId:id,action:`GANG_${input.operation}`,actorInstitutionalUserId:access.actor.institutionalUserId,user:access.actor.username,timestamp:now,source:'SERVER',...(input.operation==='SAVE' && Object.keys(gangRecordReductions(oldData,input.data!)).length ? {removedRecordCounts:gangRecordReductions(oldData,input.data!),actorRole:access.actor.role} : {}),...(operationDigest?{operationId,operationDigest}:{})});
+  tx.create(receiptRef,{...(sharedWrites.size?{sharedMemberProfileIds:[...sharedWrites.keys()].filter(path=>path.startsWith('pandillasSharedMembers/')).map(path=>path.split('/')[1]),synchronizedGangIds:[...sharedWrites.keys()].filter(path=>path.startsWith('pandillas/')).map(path=>path.split('/')[1])}:{}),...(identityChanges.length ? {continuedPhotoIdentityIds:identityChanges.map(change=>change.identity.id)} : {}),...(access.authorizationBasis==='EXPLICIT_PANDILLAS_CATALOG_GRANT'?{authorizationBasis:access.authorizationBasis,authorizationPolicyVersion:access.policyVersion}:{}),...(influence?{influenceSelection:influence.selection}:{}),projectId:input.projectId,entityId:id,action:`GANG_${input.operation}`,actorInstitutionalUserId:access.actor.institutionalUserId,user:access.actor.username,timestamp:now,source:'SERVER',...(input.operation==='SAVE' && Object.keys(gangRecordReductions(oldData,input.data!)).length ? {removedRecordCounts:gangRecordReductions(oldData,input.data!),actorRole:access.actor.role} : {}),...(operationDigest?{operationId,operationDigest}:{})});
  });return id;
 }

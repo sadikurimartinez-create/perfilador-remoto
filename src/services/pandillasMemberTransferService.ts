@@ -30,6 +30,7 @@ export function createMemberTransferService(overrides:Partial<{database:typeof g
   if(!Array.isArray(source!.integrantes)||!Array.isArray(target!.integrantes))throw Error('TRANSFER_SCOPE_UNAVAILABLE');
   const fingerprints=await Promise.all(source!.integrantes.map(legacyMemberFingerprint)),index=fingerprints.indexOf(input.memberFingerprint);
   if(index<0||fingerprints.lastIndexOf(input.memberFingerprint)!==index)throw Error('TRANSFER_MEMBER_CHANGED');
+  if(source!.integrantes[index].sharedProfileId)throw Error('TRANSFER_SHARED_MEMBER_LINKED');
   const member=source!.integrantes[index],key=await memberGalleryKey(member);
   if((await Promise.all(target!.integrantes.map(memberGalleryKey))).includes(key)||target!.integrantes.some((m:any)=>m.nombre?.normalize('NFC').trim().toLowerCase()===member.nombre?.normalize('NFC').trim().toLowerCase()))throw Error('TRANSFER_MEMBER_COLLISION');
   const sp=source!.projectId as string,tp=target!.projectId as string,queries:any[]=[];

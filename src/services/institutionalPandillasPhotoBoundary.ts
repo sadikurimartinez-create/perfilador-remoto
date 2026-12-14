@@ -1,3 +1,5 @@
+import {resolveSharedGalleryScope} from './pandillasSharedGalleryScope';
+import {memberGalleryKey} from '@/modules/pandillas/memberGallery';
 import 'server-only';
 import { randomUUID } from 'crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
@@ -160,7 +162,7 @@ export async function resolveMemberPrimaryPhoto(session: unknown, input: Scope &
 
 /** Dossier batch adapter for the existing resolver. No mutation, upload or legacy patch.
  * Reads identities once, then selections/associations/documents with grouped getAll. */
-export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope,
+async function resolveLocalGangPrimaryPhotoUrls(session: unknown, input: Scope,
   overrides: Partial<Dependencies> & { bucket?: typeof getInstitutionalAdminBucket } = {}) {
   const deps = { ...defaults, ...overrides };
   photoId(input.projectId); photoId(input.gangId);
@@ -273,4 +275,26 @@ export async function resolveGangPrimaryPhotoUrls(session: unknown, input: Scope
   if (!final.allowed) throw new ProjectAccessError(final.code);
   if (final.actor.institutionalUserId !== grant.actor.institutionalUserId) throw new ProjectAccessError('PROJECT_ACCESS_DENIED');
   return { projectId: input.projectId, gangId: input.gangId, masterUpdatedAt: snapshot.masterUpdatedAt, expiresAt, items };
+}
+
+/** Shared members retain their reviewed evidence in its original custody. The
+ * existing resolver authorizes and verifies each origin; only the member's
+ * validated shared link permits projection into the requested gang dossier. */
+export async function resolveGangPrimaryPhotoUrls(session:unknown,input:Scope,overrides:Partial<Dependencies>&{bucket?:typeof getInstitutionalAdminBucket}={}){
+ const result=await resolveLocalGangPrimaryPhotoUrls(session,input,overrides),deps={...defaults,...overrides},db=deps.database();
+ const gang=(await db.doc('pandillas/'+input.gangId).get()).data();
+ const cache=new Map<string,Awaited<ReturnType<typeof resolveLocalGangPrimaryPhotoUrls>>>();
+ for(const member of gang?.integrantes??[]){
+  if(!member.sharedProfileId)continue;
+  const origin=await resolveSharedGalleryScope(db,input.gangId,await memberGalleryKey(member));
+  if(origin.gangId===input.gangId)continue;
+  if(!cache.has(origin.gangId))cache.set(origin.gangId,await resolveLocalGangPrimaryPhotoUrls(session,{projectId:origin.projectId,gangId:origin.gangId},overrides));
+  const source=cache.get(origin.gangId)!,fingerprint=await legacyMemberFingerprint(member),originFingerprint=await legacyMemberFingerprint(origin.member);
+  const photos=source.items.filter(row=>row.memberFingerprint===originFingerprint),index=result.items.findIndex(row=>row.memberFingerprint===fingerprint);
+  if(photos.length!==1||index<0)throw Error('R4_DOSSIER_UNAVAILABLE');
+  result.items[index]={...photos[0],memberFingerprint:fingerprint};
+  result.expiresAt=Math.min(result.expiresAt,source.expiresAt);
+ }
+ if(cache.size){const grant=await (overrides.authorize?deps.authorize({sessionToken:session,projectId:input.projectId,action:'READ'}):authorizePandillasGangAccess({sessionToken:session,projectId:input.projectId,gangId:input.gangId,action:'READ'}));if(!grant.allowed)throw Error('R4_DOSSIER_UNAVAILABLE');const fresh=(await db.doc('pandillas/'+input.gangId).get()).data();if(fresh?.updatedAt!==gang?.updatedAt)throw Error('R4_DOSSIER_UNAVAILABLE');}
+ return result;
 }

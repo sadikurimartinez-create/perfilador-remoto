@@ -3,9 +3,9 @@ import React,{useEffect,useState} from 'react';
 import {memberGalleryKey,memberGalleryKinds,type MemberGalleryKind} from '../memberGallery';
 import {PandillasGangImageGallery} from './PandillasGangImageGallery';
 
-export function MemberImageGallery({gangId,member,enabled,readOnly=false}:{gangId:string;member:{nombre?:string;alias?:string;curp?:string};enabled:boolean;readOnly?:boolean}){
+export function MemberImageGallery({gangId,member,enabled,readOnly=false}:{gangId:string;member:{nombre?:string;alias?:string;curp?:string;memberRecordId?:string;galleryIdentityKey?:string};enabled:boolean;readOnly?:boolean}){
   const [resolved,setResolved]=useState<{scope:string;key:string}|null>(null);
-  const scope=JSON.stringify([gangId,member.nombre,member.alias,member.curp]);
+  const scope=JSON.stringify([gangId,member.memberRecordId,member.galleryIdentityKey,member.nombre,member.alias,member.curp]);
   useEffect(()=>{let current=true;void memberGalleryKey(member).then(key=>{if(current)setResolved({scope,key});}).catch(()=>{if(current)setResolved(null);});return()=>{current=false;};},[scope]);
   if(!resolved||resolved.scope!==scope)return <p role="status">Preparando galería del integrante…</p>;
   return <section aria-label="Imágenes del integrante" className="space-y-3">

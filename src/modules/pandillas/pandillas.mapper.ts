@@ -18,6 +18,11 @@ export interface MemberDomicile {
   georreferencia?: {lat:number;lng:number;confidence?:number;status?:string};
 }
 export interface GangMember {
+  sharedProfileId?: string;
+  sharedProfileVersion?: number;
+  gangMemberships?: import('./sharedMemberModel').GangMembership[];
+  /** Explicit link/role intent, stripped on the server. */
+  requestedGangMemberships?: import('./sharedMemberModel').RequestedGangMembership[];
   memberRecordId?: string;
   galleryIdentityKey?: string;
   /** Versioned edit intent; removed by server before persistence. */

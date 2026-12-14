@@ -1,4 +1,6 @@
 "use client";
+import {MemberGangLinksEditor} from './components/MemberGangLinksEditor';
+import {memberMembershipNote} from './sharedMemberModel';
 import {MemberSheetDialog} from './components/MemberSheetDialog';
 import {PandillasExecutivePanel} from './components/PandillasExecutivePanel';
 import {MapInfoWindow as InfoWindow} from "@/components/maps/MapInfoWindow";
@@ -1259,6 +1261,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
     tatuajes: "", complexion: "", estatura: "", vestimentaUsual: "", telefonoRedes: "", vehiculosAsociados: ""
   });
   // Merge into the latest draft; queued field edits must not replace one another.
+  const [memberLinkPending,setMemberLinkPending]=useState(false);
   const patchMemberDraft=(patch:Partial<GangMember>)=>setTempMember(previous=>({...previous,...patch}));
   // Declared custody is a locator only; the endpoint reconstructs and authorizes it.
   // No private reader or hydration source is connected here.
@@ -2119,6 +2122,10 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
       }
       const code = typeof e?.message === 'string' ? e.message : '';
       const message = /PANDILLAS_CREATE_MASTER_FIRST/.test(code)?'La nueva pandilla debe guardarse sin integrantes; agregue las fichas después de confirmar su alta.' : /PANDILLAS_CUSTODY_ACCESS_DENIED|PANDILLAS_CUSTODY_INVALID/.test(code)?'No se confirmó una custodia autorizada para el alta. Seleccione una custodia vigente y reintente.' : /PANDILLAS_CUSTODY_UNAVAILABLE/.test(code)?'No se pudo verificar la custodia. Sus datos siguen en el formulario; reintente cuando el servicio esté disponible.' : /PANDILLAS_OPERATION_CONFLICT|PANDILLAS_OPERATION_DIVERGENT/.test(code)?'Este intento de alta ya tiene otros datos registrados. Consulte el catálogo antes de iniciar otra captura.' : /INFLUENCE_GEOMETRY_UNAVAILABLE/.test(code)?'No se pudieron verificar los límites de la colonia seleccionada. No se confirmó el alta; conserve la captura y reintente.' : /MEMBER_BIRTHDATE_INVALID/.test(code)?'Capture una fecha de nacimiento real y no futura.' : /MEMBER_DOMICILES|MEMBER_MANUAL_ADDRESS/.test(code)?'Revise los domicilios: seleccione un municipio oficial, complete los datos y coordenadas e indique uno como principal.' : /MEMBER_PRIORITY/.test(code)?'Indique el motivo y la otra clasificación de Blanco Prioritario.' : /VERSION_CONFLICT/.test(code) ? 'Conflicto de concurrencia. Recargue el registro antes de reintentar; se conservan sus cambios provisionales.'
+        : /MEMBER_LINK_DENIED/.test(code) ? 'Se requiere permiso de lectura y edición en todas las pandillas vinculadas. No se guardó ningún cambio.'
+        : /MEMBER_LINK_COLLISION/.test(code) ? 'La pandilla seleccionada ya contiene una ficha coincidente. Revise los registros antes de vincular; no se fusionaron ni borraron datos.'
+        : /MEMBER_LINK_REMOVAL_BLOCKED/.test(code) ? 'Esta ficha está compartida. No se puede borrar ni trasladar mientras conserve vínculos con otras pandillas.'
+        : /MEMBER_LINK_/.test(code) ? 'No se pudo validar la vinculación. Revise los roles y la disponibilidad de las pandillas. Sus cambios siguen en el formulario.'
         : /GANG_DELETE_ADMIN_REQUIRED/.test(code) ? 'Solo un administrador puede eliminar registros del dossier. Se conservan sus cambios provisionales.'
         : /PANDILLAS_WRITE_UNCONFIRMED/.test(code) ? 'No se pudo confirmar el resultado del guardado. Se conservan los cambios; consulte el registro antes de reintentar.'
         : /PANDILLAS_CREATION_AUTHORITY_UNCERTAIN|PANDILLAS_CREATION_UNCONFIRMED/.test(code) ? 'Resultado de alta incierto. El registro puede haberse guardado; conserve los cambios y verifique antes de iniciar otra alta.'
@@ -2369,6 +2376,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
   const handleAddMember = async () => {
     const draftEpoch = gangDraftEpoch.current;
     if (savingMember) return;
+    if(memberLinkPending||tempMember.requestedGangMemberships?.some(row=>!row.rol.trim())){alert('Complete la pandilla y el rol, y pulse Agregar vínculo, o seleccione No antes de guardar.');return;}
     try{for(const item of pendingMemberFiles.MEMBER_FILE??[])validateMemberFileDetails(item.fileDetails);}catch{alert('Indique el tipo de contenido y el motivo de incorporación de cada archivo en Archivos varios.');return;}
     if (!memberAddressesValid) {alert('Revise o descarte la captura de domicilio pendiente antes de guardar. Los cambios del integrante siguen en el formulario.');return;}
     if (!memberWriteEnabled || (organizationIsolatedPorts && !masterSelection.reference?.())) { alert(PANDILLAS_LEGACY_EDIT_MESSAGE); return; }
@@ -2515,7 +2523,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
     changeConsultation("RESET");
   };
 
-  const memberDraftDirty=consultation.formOpen&&(
+  const memberDraftDirty=consultation.formOpen&&(memberLinkPending||
     JSON.stringify(tempMember)!==JSON.stringify(editingMemberIndex===null?{}:integrantes[editingMemberIndex]??{})
     ||tempGeoLat!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lat??''))
     ||tempGeoLng!==(editingMemberIndex===null?'':String(integrantes[editingMemberIndex]?.georreferencia?.lng??''))
@@ -3707,6 +3715,8 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
+                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} disabled={!memberWriteEnabled||savingMember||savingGang} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
+
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-[9px] font-bold text-slate-400 uppercase">CURP (Opcional)</label>
@@ -4021,7 +4031,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                             {m.alias ? `"${m.alias}"` : "Sin alias"}
                           </h4>
                           <span className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-900/40 text-[9px] text-sky-400 font-extrabold uppercase">
-                            {m.estatusPandilla}
+                            {m.estatusPandilla==='Otro'?m.rol:m.estatusPandilla||m.rol}
                           </span>
                         </div>
 
@@ -4035,6 +4045,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                           <p>Riesgo: <span className="text-slate-300 font-bold">{m.riesgoCriminogeno}</span></p>
                         </div>
 
+                        {memberMembershipNote(m)&&<p className="text-xs text-sky-200 whitespace-normal">{memberMembershipNote(m)}</p>}
                         {/* Extra indicators */}
                         <div className="flex flex-wrap gap-1 pt-1.5">
                           {m.tatuajes && <span className="text-[8px] bg-slate-900 px-1.5 py-0.5 rounded text-slate-400 border border-slate-800">🎨 Tatuajes</span>}
@@ -4053,7 +4064,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                           ✏️
                         </button>
                         <DeleteGangMemberButton memberName={m.nombre||m.alias||'Sin nombre'} gangName={nombre}
-                          disabled={!adminMemberDeleteEnabled} onDelete={async()=>{
+                          disabled={!adminMemberDeleteEnabled||!!m.sharedProfileId} onDelete={async()=>{
                             if(!adminMemberDeleteEnabled || integrantes[idx]!==m)return;
                             await handleSaveGangToCloud(integrantes.filter((_,memberIndex)=>memberIndex!==idx));
                           }}/>
@@ -5723,7 +5734,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                                 <p className="text-[10px] text-slate-500">Nombre: {m.nombre || "No ident."}</p>
                               </div>
                               <span className="px-2 py-0.5 rounded bg-red-950 text-red-400 text-[9px] font-black uppercase border border-red-800">
-                                {m.estatusPandilla}
+                                {m.estatusPandilla==='Otro'?m.rol:m.estatusPandilla||m.rol}
                               </span>
                             </div>
                           ))}
