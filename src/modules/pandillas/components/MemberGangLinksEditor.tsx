@@ -25,8 +25,11 @@ export function MemberGangLinksEditor({member,gangId,gangs,existingMemberships,d
   {requests.filter(row=>!linked.some(existing=>existing.gangId===row.gangId)).map(row=><div key={row.gangId} className="text-xs flex gap-2 justify-between"><span>{gangs.find(gang=>gang.id===row.gangId)?.nombre}: {row.rol} · pendiente de guardar</span><button type="button" disabled={disabled} onClick={()=>onChange(requests.filter(request=>request.gangId!==row.gangId))}>Quitar vínculo pendiente</button></div>)}
   <fieldset disabled={disabled} className="space-y-2">
    <legend className="text-sm">¿El integrante pertenece a otra pandilla?</legend>
-   <label className="mr-4"><input type="radio" name="member-other-gang" checked={answer==='no'} onChange={()=>{setAnswer('no');setTargetId('');setRole('');}}/> No</label>
-   <label><input type="radio" name="member-other-gang" checked={answer==='yes'} onChange={()=>setAnswer('yes')}/> Sí</label>
+   <div className="flex gap-3">
+    <button type="button" aria-pressed={answer==='no'} disabled={disabled} onClick={()=>{setAnswer('no');setTargetId('');setRole('');}} className={`min-h-11 min-w-20 rounded border px-4 py-2 text-sm font-bold disabled:opacity-50 ${answer==='no'?'border-sky-300 bg-sky-700 text-white':'border-slate-500 bg-slate-800 text-slate-100'}`}>No</button>
+    <button type="button" aria-pressed={answer==='yes'} disabled={disabled} onClick={()=>setAnswer('yes')} className={`min-h-11 min-w-20 rounded border px-4 py-2 text-sm font-bold disabled:opacity-50 ${answer==='yes'?'border-sky-300 bg-sky-700 text-white':'border-slate-500 bg-slate-800 text-slate-100'}`}>Sí</button>
+   </div>
+   {answer==='no'&&<p role="status" className="text-xs">Puede continuar con la captura del integrante.</p>}
    {answer==='yes'&&<div className="space-y-2">
     <label className="block text-xs">¿Cuál?<select aria-label="¿Cuál pandilla?" value={targetId} onChange={e=>setTargetId(e.target.value)} className="block w-full rounded border border-slate-700 bg-slate-950 p-2"><option value="">Seleccione una pandilla</option>{targets.map(row=><option key={row.id} value={row.id}>{row.nombre}</option>)}</select></label>
     {targetId&&<label className="block text-xs">Rol<input aria-label="Rol en la otra pandilla" value={role} maxLength={160} onChange={e=>setRole(e.target.value)} className="block w-full rounded border border-slate-700 bg-slate-950 p-2"/></label>}
@@ -34,6 +37,7 @@ export function MemberGangLinksEditor({member,gangId,gangs,existingMemberships,d
     <button type="button" onClick={add} disabled={!target||!role.trim()} className="rounded bg-sky-700 px-3 py-2 text-xs disabled:opacity-40">Agregar vínculo</button>
    </div>}
   </fieldset>
+  {disabled&&<p role="status" className="text-xs text-amber-300">La vinculación no está disponible durante el guardado o sin permiso de edición. Espere a que termine el guardado antes de continuar.</p>}
   <p className="text-xs text-slate-400">Los vínculos se aplican al guardar en la nube. La información y las fotografías se comparten; cada pandilla conserva su propio rol.</p>
  </section>;
 }

@@ -3723,7 +3723,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
-                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} existingMemberships={tempMember.requestedExistingMember&&selectedExistingMemberships?.key===tempMember.requestedExistingMember.sourceGangId+':'+tempMember.requestedExistingMember.memberFingerprint?selectedExistingMemberships.rows:undefined} disabled={!memberWriteEnabled||savingMember||savingGang} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
+                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} existingMemberships={tempMember.requestedExistingMember&&selectedExistingMemberships?.key===tempMember.requestedExistingMember.sourceGangId+':'+tempMember.requestedExistingMember.memberFingerprint?selectedExistingMemberships.rows:undefined} disabled={!memberWriteEnabled||savingMember||savingGang||savingModule} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">

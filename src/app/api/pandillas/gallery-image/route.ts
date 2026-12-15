@@ -26,5 +26,13 @@ export async function GET(request:Request){
   }
   const bytes=result.bytes.subarray(start,end+1);headers['Content-Length']=String(bytes.length);
   return new Response(new Uint8Array(bytes),{status,headers});
- }catch{return NextResponse.json({error:'GALLERY_IMAGE_UNAVAILABLE'},{status:404,headers});}
+ }catch(error){
+  // Storage billing outages are temporary infrastructure failures, not missing images.
+  // Log only a bounded reason; never storage paths, credentials or file contents.
+  if(error instanceof Error&&Number((error as Error&{code?:unknown}).code)===403&&/billing account.*disabled.*delinquent/i.test(error.message)){
+   console.error('PANDILLAS_GALLERY_STORAGE_UNAVAILABLE',{reason:'BILLING_DISABLED'});
+   return NextResponse.json({error:'GALLERY_STORAGE_UNAVAILABLE'},{status:503,headers});
+  }
+  return NextResponse.json({error:'GALLERY_IMAGE_UNAVAILABLE'},{status:404,headers});
+ }
 }
