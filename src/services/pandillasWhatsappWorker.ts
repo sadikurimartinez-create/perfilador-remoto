@@ -99,10 +99,11 @@ export function createPandillasWhatsappWorker(overrides:Partial<Dependencies>={}
    const names=catalog?.docs.filter(row=>!row.data().deleted).flatMap(row=>[row.data().nombre,row.data().aliasConocidos].filter(v=>typeof v==='string'))??[];
    const extracted=analyzable.length?await d.extract(analyzable,names,checkpoint):{findings:[],model:'NO_CONTENT_TO_EXTRACT'};
    await checkpoint();
-   const findings:WaFinding[]=extracted.findings.map(finding=>{
+   const candidates:WaFinding[]=extracted.findings.map(finding=>{
     const fingerprint=waDigest(finding),id=waDigest(['PANDILLAS_WA_FINDING_V1',fingerprint]);
     return {...finding,id,fingerprint,version:1,status:'PENDING',model:extracted.model,runId:run.id,createdAt:d.now().toISOString(),updatedAt:d.now().toISOString()};
    });
+   const findings=[...new Map(candidates.map(finding=>[finding.id,finding])).values()];
    await db.runTransaction(async tx=>{
     const current=(await tx.get(ref)).data();if(current?.leaseOwner!==run.leaseOwner||current.leaseUntil<=d.now().getTime())throw Error('WA_REVIEW_LEASE_LOST');
     const old=await Promise.all(receiptRefs.map(item=>tx.get(item))),existing=await Promise.all(findings.map(item=>tx.get(db.doc('pandillasWaFindings/'+item.id))));

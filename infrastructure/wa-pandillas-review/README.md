@@ -9,6 +9,7 @@ La incorporación se prepara y compara antes de confirmar. El guardado canónico
 Este directorio contiene las versiones revisables de los archivos que se instalan en `/opt/wa-operational-ingestor`:
 
 - `007_pandillas_review_feed.sql` → `migrations/007_pandillas_review_feed.sql`.
+- `008_pandillas_review_lookup.sql` → `migrations/008_pandillas_review_lookup.sql` (índice de búsqueda de ingresos, sin modificar mensajes).
 - `pandillas-feed.mjs` y `operations-bridge.mjs` → `src/wa4/`.
 - `pandillas-feed.test.mjs` → `test/` (usa las fixtures aisladas existentes).
 - `pandillas-review-trigger.mjs` → `scripts/`.

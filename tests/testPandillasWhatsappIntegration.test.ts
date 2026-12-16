@@ -115,8 +115,9 @@ integration('Pandillas WhatsApp on isolated Firestore with real transactions',()
   const s=source();let acked=false,fail=true;
   const operations=jest.fn(async(input:any)=>{if(input.action==='list')return {session:{connected:true}};if(input.action==='pandillas-feed')return {records:acked?[]:[s],pending:acked?0:1,from:'2026-12-15T11:00:00Z',through:clock.toISOString()};if(input.action==='pandillas-feed-ack'){if(fail){fail=false;throw Error('WA_OPERATIONS_UNAVAILABLE');}acked=true;return {ok:true};}throw Error('UNEXPECTED');});
   const extract=jest.fn(async()=>({model:'synthetic',findings:[{kind:'EVENTO' as const,subject:'Riña',gangNames:[],summary:'Reporte sintético',limitations:'No corroborado',fields:[{id:'title',path:'titulo',value:'Riña',quote:'Riña',sourceMessageId:s.id}],sources:[s]}]}));
-  const worker=createPandillasWhatsappWorker({database:()=>db,operations,extract,now:()=>clock});expect((await worker.tick(randomUUID())).status).toBe('RETRY');expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);
-  clock=new Date(clock.getTime()+61000);expect((await worker.tick(randomUUID())).status).toBe('SUCCEEDED');expect(extract).toHaveBeenCalledTimes(1);expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);expect((await db.doc('pandillasWaRuns/daily-2026-12-16').get()).data()!.messages).toBe(1);
+  const duplicateExtract=jest.fn(async()=>{const result=await extract();return {...result,findings:[...result.findings,...result.findings]};});
+  const worker=createPandillasWhatsappWorker({database:()=>db,operations,extract:duplicateExtract,now:()=>clock});expect((await worker.tick(randomUUID())).status).toBe('RETRY');expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);
+  clock=new Date(clock.getTime()+61000);expect((await worker.tick(randomUUID())).status).toBe('SUCCEEDED');expect(extract).toHaveBeenCalledTimes(1);expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);expect((await db.doc('pandillasWaRuns/daily-2026-12-16').get()).data()!.messages).toBe(1);expect((await db.doc('pandillasWaRuns/daily-2026-12-16').get()).data()!.findings).toBe(1);
  });
  test('worker replay and disconnected capture cannot masquerade as successful coverage',async()=>{
   let online=false;
