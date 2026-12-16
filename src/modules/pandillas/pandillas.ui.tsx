@@ -3723,7 +3723,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
-                <MemberGangLinksEditor key={`${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} existingMemberships={tempMember.requestedExistingMember&&selectedExistingMemberships?.key===tempMember.requestedExistingMember.sourceGangId+':'+tempMember.requestedExistingMember.memberFingerprint?selectedExistingMemberships.rows:undefined} disabled={!memberWriteEnabled||savingMember||savingGang||savingModule} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
+                <MemberGangLinksEditor key={`member-links:${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} gangs={storedGangs} existingMemberships={tempMember.requestedExistingMember&&selectedExistingMemberships?.key===tempMember.requestedExistingMember.sourceGangId+':'+tempMember.requestedExistingMember.memberFingerprint?selectedExistingMemberships.rows:undefined} disabled={!memberWriteEnabled||savingMember||savingGang||savingModule} onChange={rows=>patchMemberDraft({requestedGangMemberships:rows})} onPendingChange={setMemberLinkPending}/>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -3748,7 +3748,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </div>
                 </div>
 
-                <MemberAddressesEditor key={`${username}:${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} projectId={writeProjectId||undefined} mapsReady={isLoaded} disabled={savingMember} onValidityChange={setMemberAddressesValid} onChange={patch=>{
+                <MemberAddressesEditor key={`member-addresses:${username}:${selectedGangId}:${editingMemberIndex??'new'}`} member={tempMember} gangId={selectedGangId} projectId={writeProjectId||undefined} mapsReady={isLoaded} disabled={savingMember} onValidityChange={setMemberAddressesValid} onChange={patch=>{
                   setTempMember(previous=>({...previous,...patch}));
                   setTempGeoLat(patch.georreferencia?.lat===undefined?'':String(patch.georreferencia.lat));
                   setTempGeoLng(patch.georreferencia?.lng===undefined?'':String(patch.georreferencia.lng));
@@ -3889,7 +3889,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
                   </label>)}
                 </section>
                 {editingMemberIndex!==null&&integrantes[editingMemberIndex]&&selectedGangId
-                  ?<MemberImageGallery key={`${selectedGangId}:${editingMemberIndex}`} gangId={selectedGangId} member={integrantes[editingMemberIndex]} enabled={memberWriteEnabled}/>
+                  ?<MemberImageGallery key={`member-gallery:${selectedGangId}:${editingMemberIndex}`} gangId={selectedGangId} member={integrantes[editingMemberIndex]} enabled={memberWriteEnabled}/>
                   :<MemberDraftUploads files={pendingMemberFiles} onChange={setPendingMemberFiles} disabled={savingMember}/>}
                 <div className="flex gap-2">
                   <button
