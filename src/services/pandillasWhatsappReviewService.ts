@@ -73,7 +73,7 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
    warnings.push('Confirme la identidad y la pertenencia a la pandilla seleccionada. Los roles se conservan por pandilla; los demás datos de la ficha compartida se sincronizan.');
   }
   const fields=planWaFieldChanges(finding,choice,base),after=fields.after;
-  if((finding.kind==='PANDILLA'||finding.kind==='INTEGRANTE')&&!after.nombre?.trim()||finding.kind==='EVENTO'&&!after.titulo?.trim())throw Error('WA_REVIEW_NAME_REQUIRED');
+  if(finding.kind==='PANDILLA'&&!after.nombre?.trim()||finding.kind==='INTEGRANTE'&&!after.nombre?.trim()&&!after.alias?.trim()||finding.kind==='EVENTO'&&!after.titulo?.trim())throw Error('WA_REVIEW_NAME_REQUIRED');
   let data:any;
   if(finding.kind==='PANDILLA')data=after;
   else if(finding.kind==='EVENTO'){
@@ -163,9 +163,10 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
    await access(token,true,actor.institutionalUserId);
    return (document?:Record<string,any>)=>{
     const member=finding.kind==='INTEGRANTE'&&document?.integrantes?.[choice.target.memberMode==='EXISTING'?plan.memberIndex:document.integrantes.length-1];
+    const evidence=document?.whatsappEvidence?.find((row:any)=>row.findingId===finding.id);if(evidence)evidence.incorporatedAt=at;
     if(member){
      incorporation={...incorporation,memberRecordId:member.memberRecordId};
-     const evidence=document!.whatsappEvidence?.find((row:any)=>row.findingId===finding.id);if(evidence)evidence.memberRecordId=member.memberRecordId;
+     if(evidence)evidence.memberRecordId=member.memberRecordId;
     }
     tx.update(db.doc(findingPath(finding.id)),{status:'INCORPORATED',version:finding.version+1,updatedAt:at,incorporation,relatedGangIds:[...new Set([...(plan.targetGangId?[plan.targetGangId]:[]),...built.sharedMemberships,...(member?.gangMemberships??[]).map((row:any)=>row.gangId)])]});
     tx.update(planRef,{appliedAt:at});

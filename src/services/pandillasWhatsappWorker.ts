@@ -81,7 +81,7 @@ export function createPandillasWhatsappWorker(overrides:Partial<Dependencies>={}
    const coverage={from:feed.from,through:feed.through,pending:feed.pending};
    if(!sources.length){
     if(feed.pending)throw Error('WA_REVIEW_MEDIA_WAITING');
-    await finish({status:'SUCCEEDED',coverage,finishedAt:d.now().toISOString(),errorCode:null,failures:0},true);return {status:'SUCCEEDED' as const,runId:run.id};
+    await finish({status:'SUCCEEDED',coverage,finishedAt:d.now().toISOString(),errorCode:null,failures:0},true);return {status:'SUCCEEDED' as const,runId:run.id,messages:run.messages,findings:run.findings,pending:0};
    }
    const receiptRefs=sources.map(source=>db.doc('pandillasWaSources/'+source.id));
    const prior=await db.getAll(...receiptRefs);
@@ -117,7 +117,8 @@ export function createPandillasWhatsappWorker(overrides:Partial<Dependencies>={}
    await d.operations({action:'pandillas-feed-ack',actorId:'PANDILLAS_REVIEW_WORKER',receipts:receipts.map(row=>({messageId:row.id,rawSha256:row.data()!.rawSha256,receiptId:row.data()!.receiptId}))});
    const pending=Math.max(0,feed.pending-sources.length),complete=pending===0;
    await finish({status:complete?'SUCCEEDED':'QUEUED',coverage:{...coverage,pending},errorCode:null,failures:0,...(complete?{finishedAt:d.now().toISOString()}:{})},complete);
-   return {status:complete?'SUCCEEDED' as const:'CONTINUE' as const,runId:run.id};
+   const totals=(await ref.get()).data()!;
+   return {status:complete?'SUCCEEDED' as const:'CONTINUE' as const,runId:run.id,messages:totals.messages as number,findings:totals.findings as number,pending};
   }catch(error){
    const raw=error instanceof Error?error.message:'',code=/^(?:WA_REVIEW_|WA_EXTRACTION_|WHATSAPP_|WA_OPERATIONS_|GOOGLE_AI_|POLYGON_NARRATIVE_)[A-Z0-9_]{1,100}$/.test(raw)?raw:'WA_REVIEW_DEPENDENCY_UNAVAILABLE';
    if(raw==='WA_REVIEW_LEASE_LOST')return {status:'BUSY' as const,runId:run.id};

@@ -14,6 +14,7 @@ test('operational request signs its own route and preserves exact text/image tim
 });
 test('missing bridge configuration fails before network access',async()=>{delete process.env.WA5_HMAC_SECRET;const f=jest.spyOn(global,'fetch');await expect(whatsappOperations({action:'list'})).rejects.toThrow('WA_OPERATIONS_NOT_CONFIGURED');expect(f).not.toHaveBeenCalled();});
 test('HTTP collector errors never become empty successful results',async()=>{jest.spyOn(global,'fetch').mockResolvedValue(new Response('{}',{status:401}));await expect(whatsappOperations({action:'list'})).rejects.toThrow('WA_OPERATIONS_UNAVAILABLE');});
+test('transport outages remain retryable without exposing connection details',async()=>{jest.spyOn(global,'fetch').mockRejectedValue(new Error('private-network-detail'));await expect(whatsappOperations({action:'list'})).rejects.toThrow('WA_OPERATIONS_UNAVAILABLE');});
 
 test.each(['WHATSAPP_PAIRING_REQUIRED','WHATSAPP_CAPTURE_NOT_CONNECTED'])('capture error %s reaches the UI boundary without secrets',async code=>{
  jest.spyOn(global,'fetch').mockResolvedValue(new Response(JSON.stringify({code,message:'private-provider-details'}),{status:503}));

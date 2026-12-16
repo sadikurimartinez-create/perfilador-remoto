@@ -16,7 +16,7 @@ async function main(){
   const response=await fetch(url,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','x-pandillas-wa-timestamp':timestamp,'x-pandillas-wa-nonce':nonce,'x-pandillas-wa-signature':signature},body,signal:AbortSignal.timeout(700000)});
   const result=await response.json();
   if(!response.ok){emit({status:'PANDILLAS_REVIEW_TRIGGER_REJECTED',httpStatus:response.status,code:/^[A-Z0-9_]+$/.test(result.error??'')?result.error:'REVIEW_TRIGGER_UNAVAILABLE'});process.exitCode=1;return;}
-  emit({status:'PANDILLAS_REVIEW_TICK',result:result.status,...(result.runId?{runId:result.runId}:{}),...(result.errorCode?{code:result.errorCode}:{})});
+  emit({status:'PANDILLAS_REVIEW_TICK',result:result.status,...(result.runId?{runId:result.runId}:{}),...(result.errorCode?{code:result.errorCode}:{}),...Object.fromEntries(['messages','findings','pending'].filter(key=>Number.isSafeInteger(result[key])).map(key=>[key,result[key]]))});
   if(result.status!=='CONTINUE')return;
  }
 }
