@@ -16,7 +16,10 @@ export default function PandillasPage() {
           </Link>
         </p>
       </header>
-
+      <section className="rounded-xl border border-sky-300 bg-sky-50 p-4 text-slate-900 dark:border-sky-800 dark:bg-slate-900 dark:text-slate-100">
+        <Link href="/pandillas/whatsapp" className="font-bold text-sky-800 underline dark:text-sky-300">Hallazgos de WhatsApp · Pandillas</Link>
+        <p className="mt-1 text-sm">Barrido diario a las 5:00 a.m. Revisa propuestas sobre pandillas, integrantes y eventos; decide qué incorporar sin modificar automáticamente las fichas.</p>
+      </section>
       <PandillasOrganizationMount />
     </div>
   );

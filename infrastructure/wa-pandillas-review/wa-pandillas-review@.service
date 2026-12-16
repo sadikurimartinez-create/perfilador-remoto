@@ -1,0 +1,18 @@
+[Unit]
+Description=Pandillas WhatsApp review trigger (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=sadikurimartinez_gmail_com
+WorkingDirectory=/opt/wa-operational-ingestor
+Environment=WA1_ROOT_KEY_FILE=/var/lib/wa-operational-ingestor/keys/root.key
+ExecStart=/usr/bin/node scripts/pandillas-review-trigger.mjs --live --%i
+TimeoutStartSec=50min
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+

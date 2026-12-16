@@ -1,4 +1,5 @@
 "use client";
+import {PandillasWhatsappEvidencePanel} from './components/PandillasWhatsappEvidencePanel';
 import {MemberNameMatchPicker} from './components/MemberNameMatchPicker';
 import {selectedExistingMemberDraft} from './pandillasMemberNameMatch';
 import {MemberGangLinksEditor} from './components/MemberGangLinksEditor';
@@ -2885,6 +2886,7 @@ function PandillasUiCore({projectId,onSaveAnalysisToCloud,project,organizationLo
 
   return (
     <div className="pandillas-workspace w-full space-y-6">
+      {!organizationIsolatedPorts&&selectedGangId&&<PandillasWhatsappEvidencePanel key={'wa-evidence:'+selectedGangId} gangId={selectedGangId}/>}
 {(catalogRefreshPending||dossierBusy||custodyLoading||organizationLoading||savingGang||savingMember||savingModule||isGisAnalyzing||isAnalyzing||groupImagesBusy||p27Pending)&&<div className="pandillas-operation-banner"><PandillasPending label={savingGang||savingMember||savingModule?"Guardando cambios…":isGisAnalyzing||isAnalyzing?"Analizando información…":groupImagesBusy?"Procesando imágenes…":"Cargando información…"} /></div>}
       <div className="text-xs text-slate-300 flex flex-wrap items-center gap-3">
         <span>{caseEnabled ? 'Contexto de expediente' : 'Consulta institucional de Pandillas'}</span>

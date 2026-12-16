@@ -120,10 +120,20 @@ test('missing historical fields use creation attribution policy', async () => {
   expect(typeof fixture.get('pandillas/example-gang').createdAt).toBe('number');
 });
 test('ordinary manual edit ignores version check unless requested', async () => { await expect(save()).resolves.toBe('example-gang'); });
+test('ordinary edits preserve server evidence and cannot forge or remove its references',async()=>{
+ const evidence=[{findingId:'server-finding',kind:'EVENTO',mediaAssetIds:[],incorporatedAt:'2026-12-16T11:00:00Z',incorporatedBy:'analyst'}];
+ fixture.seed('pandillas/example-gang',{...gang(),updatedAt:20,whatsappEvidence:evidence});await save(strict(20));expect(fixture.get('pandillas/example-gang').whatsappEvidence).toEqual(evidence);
+ const current=fixture.get('pandillas/example-gang');await expect(mutateInstitutionalGang('fixture-session',{operation:'SAVE',projectId:'example-project',id:'example-gang',data:{...gang(),whatsappEvidence:[]},options:strict(current.updatedAt)})).rejects.toThrow('GANG_WHATSAPP_EVIDENCE_FORBIDDEN');expect(fixture.get('pandillas/example-gang').whatsappEvidence).toEqual(evidence);
+});
 test('DELETE semantics and audit preserved', async () => {
+  (authorizeInstitutionalProjectAccess as jest.Mock).mockResolvedValue({allowed:true,actor:{...actor,role:'ADMIN'}});
   await mutateInstitutionalGang('fixture-session', { operation: 'DELETE', projectId: 'example-project', id: 'example-gang' });
   expect(fixture.get('pandillas/example-gang')).toBeUndefined();
   expect(fixture.entries().find(([path]) => path.startsWith('audit_logs/'))![1].action).toBe('GANG_DELETE');
+});
+test('ordinary USER cannot delete a gang or create a deletion audit',async()=>{
+ await expect(mutateInstitutionalGang('fixture-session',{operation:'DELETE',projectId:'example-project',id:'example-gang'})).rejects.toThrow('GANG_DELETE_ADMIN_REQUIRED');
+ expect(fixture.get('pandillas/example-gang')).toBeDefined();expect(fixture.entries().some(([path])=>path.startsWith('audit_logs/'))).toBe(false);
 });
 test('WRITE denial prevents IO', async () => {
   (authorizeInstitutionalProjectAccess as jest.Mock).mockResolvedValue({ allowed: false });

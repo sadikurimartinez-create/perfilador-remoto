@@ -121,7 +121,7 @@ export interface TimelineEvent {
   titulo: string;
   descripcion: string;
   gravedad?: "Baja" | "Media" | "Alta" | "Crítica";
-  categoria?: "enfrentamiento" | "detencion" | "grafiti" | "expansion" | "otro";
+  categoria?: "enfrentamiento" | "detencion" | "grafiti" | "expansion" | "lesion" | "homicidio" | "otro";
   lugar?: string;
 }
 
@@ -134,6 +134,7 @@ export interface GraffitiImage {
 }
 
 export interface GangEntity extends PandillasPendingNominalAssociationsProjection {
+  whatsappEvidence?: Array<{findingId:string;kind:string;memberRecordId?:string;eventId?:string;mediaAssetIds:string[];incorporatedAt:string;incorporatedBy:string}>;
   informationReservation?: import('./informationReservation').InformationReservation|null;
   inegiInfluenceSelection?: {schemaVersion:string;cvegeo:string;municipalityCode:string;decisionReference:string;datasetVersionId:string;geometryFingerprint:string;sourcePackageSha256:string;colonyName:string;coverage:{center:{lat:number;lng:number};radiusMeters:number};selectedAt:string;selectedBy:string;executionMode:string};
   /** Explicit colony coverage for DENUE; no implicit fixed-radius fallback. */

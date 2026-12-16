@@ -1,0 +1,11 @@
+[Unit]
+Description=Resume queued Pandillas WhatsApp review work
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=wa-pandillas-review@worker.service
+
+[Install]
+WantedBy=timers.target

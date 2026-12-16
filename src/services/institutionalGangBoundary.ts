@@ -405,7 +405,10 @@ async function executeNominalTerritoryTransaction(
 export async function mutateInstitutionalGang(session:unknown,input:{operation:'SAVE'|'DELETE';projectId:string;id?:string;data?:Record<string,any>;options?:InstitutionalGangMutationOptions;territoryRequest?:NominalTerritoryRequest},overrides:{authorize?:typeof authorizeInstitutionalProjectAccess;database?:typeof getInstitutionalAdminDb;
  // Server test injection only. No action, request field or env variable supplies this dependency.
  nominalSimulation?:NonNullable<Parameters<typeof prepareAuthorizedNominalTerritory>[2]>;
- nominalTransactionSimulation?:NominalTransactionSimulation}={}) {
+ nominalTransactionSimulation?:NominalTransactionSimulation;
+ /** Trusted server composition only; HTTP/Server Action inputs cannot supply this callback. */
+ whatsappReview?: (tx:import('firebase-admin/firestore').Transaction,context:{gangId:string;projectId:string;actorId:string})=>Promise<(document?:Record<string,any>)=>void>}={}) {
+ if(overrides.whatsappReview&&input.operation!=='SAVE')throw Error('GANG_WHATSAPP_EVIDENCE_FORBIDDEN');
  if(input.operation==='SAVE') assertPrivateDossierWriteBlocked(input.data);
  if(!validAuthorizationId(input.projectId) || input.id!==undefined && !validAuthorizationId(input.id) || !['SAVE','DELETE'].includes(input.operation) || input.id?.startsWith('static-gang-'))throw new Error('GANG_INPUT_INVALID');
  if(input.operation==='SAVE' && (!input.data || input.data.projectId!==input.projectId || JSON.stringify(input.data).length>1000000))throw new Error('GANG_SOURCE_PROJECT_REQUIRED');
@@ -470,6 +473,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
   if(old.exists && old.data()?.projectId!==input.projectId)throw new Error('GANG_CROSS_PROJECT');
   if(input.operation==='DELETE' && !old.exists)throw new Error('GANG_NOT_FOUND');
   if(input.operation==='DELETE' && old.data()?.integrantes?.some((member:any)=>member.sharedProfileId))throw Error('MEMBER_LINK_REMOVAL_BLOCKED');
+  const finalizeWhatsappReview=overrides.whatsappReview?await overrides.whatsappReview(tx,{gangId:id,projectId:input.projectId,actorId:access.actor.institutionalUserId}):null;
   if(options?.requireAbsent) {
    for(const action of ['READ','WRITE'] as const) {
     const current=await authorize({sessionToken:session,projectId:input.projectId,action});
@@ -500,6 +504,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
     if(actualUpdatedAt!==options.expectedUpdatedAt)throw new Error('PANDILLAS_VERSION_CONFLICT');
    }
   }
+  if(!overrides.whatsappReview&&Object.hasOwn(input.data??{},'whatsappEvidence')&&canonicalSnapshot(input.data!.whatsappEvidence)!==canonicalSnapshot(oldData.whatsappEvidence))throw Error('GANG_WHATSAPP_EVIDENCE_FORBIDDEN');
   if(input.operation==='SAVE'&&Object.hasOwn(input.data!,'inegiInfluenceSelection')&&canonicalSnapshot(input.data!.inegiInfluenceSelection)!==canonicalSnapshot(oldData.inegiInfluenceSelection))throw Error('INFLUENCE_METADATA_FORBIDDEN');
   if(influence){for(const action of ['READ','WRITE'] as const){const fresh=await authorize({sessionToken:session,projectId:input.projectId,action});if(!fresh.allowed||fresh.actor.institutionalUserId!==access.actor.institutionalUserId)throw Error('GANG_ACCESS_DENIED');}}
   if(['EXPLICIT_PANDILLAS_CATALOG_GRANT','PLATFORM_OPERATOR_ROLE_GRANT'].includes(access.authorizationBasis)){
@@ -537,6 +542,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
     ...(Object.hasOwn(data,'informationReservation')?{informationReservation:parseInformationReservation(data.informationReservation)}:Object.hasOwn(oldData,'informationReservation')?{informationReservation:parseInformationReservation(oldData.informationReservation)}:{}),
     ...(Object.hasOwn(oldData,nominalField)?{[nominalField]:oldData[nominalField]}:{}),
     ...(oldData.pandillasCustody?{pandillasCustody:oldData.pandillasCustody}:{}),
+    ...(oldData.whatsappEvidence&&!overrides.whatsappReview?{whatsappEvidence:oldData.whatsappEvidence}:{}),
     ...(options?.requireAbsent?{pandillasCustody:{schema:'PANDILLAS_CUSTODY_V1',masterGangId:id,custodyProjectId:input.projectId},fechaRegistro:now}:{}),
     ...(influence?{zonaInfluencia:influence.name,coloniasAsociadas:[influence.name,...(Array.isArray(data.coloniasAsociadas)?data.coloniasAsociadas.filter((n:unknown)=>typeof n==='string'&&n!==influence!.name):[])],inegiInfluenceSelection:influence.selection}:oldData.inegiInfluenceSelection?{inegiInfluenceSelection:oldData.inegiInfluenceSelection,zonaInfluencia:oldData.inegiInfluenceSelection.colonyName,coloniasAsociadas:[oldData.inegiInfluenceSelection.colonyName,...(Array.isArray(data.coloniasAsociadas)?data.coloniasAsociadas.filter((n:unknown)=>n!==oldData.inegiInfluenceSelection.colonyName):[])]}:{}),
     projectId:input.projectId,
@@ -548,6 +554,7 @@ export async function mutateInstitutionalGang(session:unknown,input:{operation:'
       const {readExecutiveColonyGeometry}=await import('./executiveColonyMapService');const {validateExecutivePins}=await import('@/modules/pandillas/executivePins');
       const colony=await readExecutiveColonyGeometry({cvegeo:selected.cvegeo,municipalityCode:selected.municipalityCode},false);validateExecutivePins(document.geometrias,colony.geometry);
      }
+finalizeWhatsappReview?.(document);
 for(const [path,data] of sharedWrites)tx.set(db.doc(path),omitAbsentGangProperties(data));
 if(options?.requireAbsent)tx.create(ref,document);else tx.set(ref,document);
    for (const change of identityChanges) tx.update(db.doc(`projects/${input.projectId}/pandillasMemberIdentities/${change.identity.id}`), {
