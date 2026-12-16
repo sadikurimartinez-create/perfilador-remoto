@@ -13,4 +13,4 @@ export async function POST(req:Request){try{
  if(groupIds!==undefined&&(!Array.isArray(groupIds)||groupIds.length>50||groupIds.some((id:unknown)=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))))return reply({ok:false,error:'INVALID_GROUPS'},400);
  if(typeof body.requestId!=='string'||!/^[a-f0-9-]{36}$/.test(body.requestId))return reply({ok:false,error:'REQUEST_ID_REQUIRED'},400);
  return reply(await whatsappOperations({action:'sweep',actorId:actor.institutionalUserId,requestId:body.requestId,...(groupIds?{groupIds}:{})}),202);
- }catch(error){const code=error instanceof Error?error.message:'';return reply({ok:false,error:code==='PROJECT_ACCESS_UNAUTHENTICATED'?'AUTHENTICATION_REQUIRED':'WA_OPERATIONS_UNAVAILABLE'},code==='PROJECT_ACCESS_UNAUTHENTICATED'?401:503);}}
+ }catch(error){const code=error instanceof Error?error.message:'';return reply({ok:false,error:code==='PROJECT_ACCESS_UNAUTHENTICATED'?'AUTHENTICATION_REQUIRED':['WHATSAPP_PAIRING_REQUIRED','WHATSAPP_CAPTURE_NOT_CONNECTED'].includes(code)?code:'WA_OPERATIONS_UNAVAILABLE'},code==='PROJECT_ACCESS_UNAUTHENTICATED'?401:503);}}

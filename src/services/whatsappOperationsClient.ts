@@ -11,6 +11,10 @@ export async function whatsappOperations(input:Record<string,unknown>) {
   const body=wa5Canonical(input),timestamp=String(Date.now()),nonce=randomUUID();
   const signature=createHmac('sha256',WA5_HMAC_SECRET).update(wa5Canonical(['WA5_HTTP_V1','POST',route,WA5_ACCOUNT_ID,WA5_REQUESTED_BY,timestamp,nonce,createHash('sha256').update(body).digest('hex')])).digest('hex');
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-wa5-timestamp':timestamp,'x-wa5-nonce':nonce,'x-wa5-signature':signature},body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(!response.ok){await response.body?.cancel();throw Error('WA_OPERATIONS_UNAVAILABLE');}
+  if(!response.ok){
+    const failure=await response.json().catch(()=>null);
+    const code=failure?.code;
+    throw Error(['WHATSAPP_PAIRING_REQUIRED','WHATSAPP_CAPTURE_NOT_CONNECTED'].includes(code)?code:'WA_OPERATIONS_UNAVAILABLE');
+  }
   return response.json();
 }
