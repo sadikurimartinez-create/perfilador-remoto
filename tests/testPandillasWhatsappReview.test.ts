@@ -24,7 +24,8 @@ test('provider schema binds source IDs and retries a nonliteral response without
  const reply=(value:unknown)=>({response:new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(value)}]}}]})),model:'synthetic-model'});
  const model=jest.mocked(requestDiagnosticAi);model.mockReset();model.mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(output()));
  const result=await extractWaFindings([source],[],async()=>{});expect(result.findings).toHaveLength(1);expect(model).toHaveBeenCalledTimes(2);expect((model.mock.calls[1][0].body as any).systemInstruction.parts[0].text).toContain('WA_EXTRACTION_INVALID_CITATION');
- model.mockReset();model.mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(bad));await expect(extractWaFindings([source],[],async()=>{})).rejects.toThrow('WA_EXTRACTION_INVALID_CITATION');
+ model.mockReset();model.mockImplementation(async()=>reply(bad));await expect(extractWaFindings([source],[],async()=>{})).rejects.toThrow('WA_EXTRACTION_INVALID_CITATION');
+ model.mockReset();model.mockRejectedValueOnce(Error('POLYGON_NARRATIVE_HTTP_400')).mockResolvedValueOnce(reply(output()));expect((await extractWaFindings([source],[],async()=>{})).findings).toHaveLength(1);expect((model.mock.calls[0][0].body as any).generationConfig.responseSchema).toBeDefined();expect((model.mock.calls[1][0].body as any).generationConfig.responseSchema).toBeUndefined();
 });
 test('extracts cited literals without rewriting own source/arrival seconds',()=>{
  const result=validateWaExtraction(output(),[source]);expect(result[0].fields[0].value).toBe('31');expect(result[0].sources[0]).toEqual(source);

@@ -18,4 +18,5 @@ const original=Module._load;Module._load=function(id,...args){return id==='serve
  if(!result.diagnosticNarrative?.insights?.length)throw Error('AI_RESPONSE_EMPTY');console.log(JSON.stringify({status:'REAL_AI_PROBE_PASSED',inputCharacters:request.inputs.reduce((n,i)=>n+i.text.length,0),model:result.model,insights:result.diagnosticNarrative.insights.length,attempts}));
  console.log(JSON.stringify({status:'REAL_AI_AND_SATELLITE_PROBE_PASSED',model:result.model,insights:result.diagnosticNarrative.insights.length,exactSourceQuotesValidated:true,attempts,satelliteBytes:bytes.byteLength,institutionalRecordsRead:0,personalDataSent:false}));
  await require('./selective-sweep-synthetic-probe.cjs')();
+ await require('./pandillas-whatsapp-synthetic-probe.cjs')();
 })().catch(error=>{console.error(JSON.stringify({status:'REAL_AI_PROBE_FAILED',code:/^[A-Z][A-Z0-9_]+$/.test(error.message||'')?error.message:'PROVIDER_UNAVAILABLE',institutionalRecordsRead:0}));process.exitCode=1;});
