@@ -1,7 +1,10 @@
 jest.mock('server-only',()=>({}),{virtual:true});
+jest.mock('@/lib/googleWebRuntime',()=>({createGoogleWebRuntime:()=>({project:'synthetic-project',model:'synthetic-model',auth:{getAccessToken:async()=>'synthetic-token'}})}));
+jest.mock('@/lib/diagnosticAiTransport',()=>({requestDiagnosticAi:jest.fn()}));
 import {WA_CAPTURE_FIELDS,WA_MANUAL_FIELDS,waDailyDue,waLocalDay,waParseDate,type WaFinding,type WaReviewSource} from '../src/modules/pandillas/whatsappReview';
 import {planWaFieldChanges} from '../src/modules/pandillas/whatsappReviewPlan';
-import {validateWaExtraction,waDigest,WA_EXTRACTION_SYSTEM} from '../src/services/pandillasWhatsappExtraction';
+import {validateWaExtraction,waDigest,WA_EXTRACTION_SYSTEM,extractWaFindings,waExtractionSchema} from '../src/services/pandillasWhatsappExtraction';
+import {requestDiagnosticAi} from '../src/lib/diagnosticAiTransport';
 import {signWaWorkerRequest,verifyWaWorkerRequest} from '../src/services/pandillasWhatsappWorkerAuth';
 const source:WaReviewSource={id:'11111111-1111-4111-8111-111111111111',providerMessageId:'synthetic-source',groupId:'22222222-2222-4222-8222-222222222222',groupName:'Grupo sintético',groupRef:'12345@g.us',eventKind:'MESSAGE',sourceSentAt:'2026-12-16T10:00:01.000Z',receivedAt:'2026-12-16T10:00:05.123Z',ingestedAt:'2026-12-16T10:00:07.456Z',rawSha256:'a'.repeat(64),text:'La pandilla Ejemplo tiene alias Los Ejemplo. Persona Prueba tiene 31 años. Riña el 16/12/2026 en Calle Uno.',media:[]};
 const output=()=>({findings:[{kind:'INTEGRANTE',subject:'Persona Prueba',gangNames:[],summary:'El reporte menciona una persona; vínculo por confirmar.',limitations:'No se corroboró la identidad ni pertenencia.',fields:[{path:'edad',value:'31',quote:'Persona Prueba tiene 31 años.',sourceMessageId:source.id,assetId:''}]}],imageTranscripts:[]});
@@ -14,6 +17,15 @@ test('daily boundary is 05:00 Mexico City throughout the year, independent of ho
  expect(waLocalDay(new Date('2026-12-16T05:59:59Z'))).toBe('2026-12-15');
 });
 test('canonical fingerprints survive Firestore object key ordering',()=>{expect(waDigest({b:{z:1,a:2},a:[1,2]})).toBe(waDigest({a:[1,2],b:{a:2,z:1}}));});
+
+test('provider schema binds source IDs and retries a nonliteral response without relaxing validation',async()=>{
+ const schema=waExtractionSchema([source]);expect(schema.properties.findings.items.properties.fields.items.properties.sourceMessageId.enum).toEqual([source.id]);expect(schema.properties.findings.items.properties.fields.items.properties.value.type).toBe('STRING');
+ const bad=output();bad.findings[0].fields[0].quote='Fabricated citation';
+ const reply=(value:unknown)=>({response:new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(value)}]}}]})),model:'synthetic-model'});
+ const model=jest.mocked(requestDiagnosticAi);model.mockReset();model.mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(output()));
+ const result=await extractWaFindings([source],[],async()=>{});expect(result.findings).toHaveLength(1);expect(model).toHaveBeenCalledTimes(2);expect((model.mock.calls[1][0].body as any).systemInstruction.parts[0].text).toContain('WA_EXTRACTION_INVALID_CITATION');
+ model.mockReset();model.mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(bad));await expect(extractWaFindings([source],[],async()=>{})).rejects.toThrow('WA_EXTRACTION_INVALID_CITATION');
+});
 test('extracts cited literals without rewriting own source/arrival seconds',()=>{
  const result=validateWaExtraction(output(),[source]);expect(result[0].fields[0].value).toBe('31');expect(result[0].sources[0]).toEqual(source);
 });
