@@ -24,12 +24,12 @@ export function validateWaExtraction(raw:any,sources:WaReviewSource[]):Extracted
  const enriched=structuredClone(sources);
  for(const transcript of raw.imageTranscripts){
   const source=enriched.find(s=>s.id===transcript?.sourceMessageId);
-  if(!source||!source.media.some(m=>m.assetId===transcript.assetId)||typeof transcript.text!=='string'||transcript.text.length>12000)invalid();
-  source.imageTranscripts??=[];if(source.imageTranscripts.some(t=>t.assetId===transcript.assetId))invalid();
+  if(!source||!source.media.some(m=>m.assetId===transcript.assetId)||typeof transcript.text!=='string'||transcript.text.length>12000)invalid('TRANSCRIPT');
+  source.imageTranscripts??=[];if(source.imageTranscripts.some(t=>t.assetId===transcript.assetId))invalid('DUPLICATE_TRANSCRIPT');
   source.imageTranscripts.push({assetId:transcript.assetId,text:transcript.text});
  }
  return raw.findings.map((finding:any)=>{
-  if(!finding||!['PANDILLA','INTEGRANTE','EVENTO'].includes(finding.kind)||!bounded(finding.subject,240)||!bounded(finding.summary,2000)||!bounded(finding.limitations,2000)||!Array.isArray(finding.gangNames)||finding.gangNames.length>10||finding.gangNames.some((v:unknown)=>!bounded(v,240))||!Array.isArray(finding.fields)||!finding.fields.length||finding.fields.length>35)invalid();
+  if(!finding||!['PANDILLA','INTEGRANTE','EVENTO'].includes(finding.kind)||!bounded(finding.subject,240)||!bounded(finding.summary,2000)||!bounded(finding.limitations,2000)||!Array.isArray(finding.gangNames)||finding.gangNames.length>10||finding.gangNames.some((v:unknown)=>!bounded(v,240))||!Array.isArray(finding.fields)||!finding.fields.length||finding.fields.length>35)invalid('FINDING');
   const kind=finding.kind as WaFindingKind,ids=new Set<string>();
   const fields=finding.fields.map((field:any,index:number):WaProposedField=>{
    const spec=field&&Object.hasOwn(WA_CAPTURE_FIELDS[kind],field.path)?WA_CAPTURE_FIELDS[kind][field.path]:undefined,source=enriched.find(s=>s.id===field?.sourceMessageId);
@@ -39,19 +39,19 @@ export function validateWaExtraction(raw:any,sources:WaReviewSource[]):Extracted
    if(spec.type==='enum'){
     if(!spec.values?.includes(field.value))invalid('ENUM');
     const eventWords:Record<string,RegExp>={enfrentamiento:/riña|rina|enfrentamiento|pelea/i,detencion:/deten|detuv|arrest|aprehendi/i,grafiti:/grafit|graffit/i,expansion:/expansi/i,lesion:/lesion/i,homicidio:/homicid/i,otro:/./};
-    if(field.path==='categoria'){if(!eventWords[field.value]?.test(field.quote))invalid();}
-    else if(!waNormalize(field.quote).includes(waNormalize(field.value)))invalid();
+    if(field.path==='categoria'){if(!eventWords[field.value]?.test(field.quote))invalid('CATEGORY');}
+    else if(!waNormalize(field.quote).includes(waNormalize(field.value)))invalid('ENUM_CITATION');
    }else if(spec.type==='age'){
-    if(!/^\d{1,3}$/.test(field.value)||Number(field.value)>120||!new RegExp('(^|\\D)'+field.value+'(\\D|$)').test(field.quote))invalid();
+    if(!/^\d{1,3}$/.test(field.value)||Number(field.value)>120||!new RegExp('(^|\\D)'+field.value+'(\\D|$)').test(field.quote))invalid('AGE');
    }else if(spec.type==='date'){
-    const parsed=waParseDate(field.value);if(!parsed||!waNormalize(field.quote).includes(waNormalize(field.value)))invalid();
+    const parsed=waParseDate(field.value);if(!parsed||!waNormalize(field.quote).includes(waNormalize(field.value)))invalid('DATE');
    }else if(!waNormalize(field.quote).includes(waNormalize(field.value)))invalid('LITERAL');
-   const unique=[field.path,field.value,field.sourceMessageId,field.assetId].join('|');if(ids.has(unique))invalid();ids.add(unique);
+   const unique=[field.path,field.value,field.sourceMessageId,field.assetId].join('|');if(ids.has(unique))invalid('DUPLICATE_FIELD');ids.add(unique);
    return {id:'field-'+index,path:field.path,value:field.value,quote:field.quote,sourceMessageId:field.sourceMessageId,...(field.assetId?{assetId:field.assetId}:{})};
   });
   const used=enriched.filter(source=>fields.some((f:WaProposedField)=>f.sourceMessageId===source.id));
-  if(kind!=='EVENTO'&&!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(finding.subject))))invalid();
-  if(finding.gangNames.some((name:string)=>!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(name)))))invalid();
+  if(kind!=='EVENTO'&&!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(finding.subject))))invalid('SUBJECT');
+  if(finding.gangNames.some((name:string)=>!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(name)))))invalid('GANG_NAME');
   const item={kind,subject:finding.subject,gangNames:finding.gangNames,summary:finding.summary,limitations:finding.limitations,fields,sources:used};
   if(Buffer.byteLength(JSON.stringify(item))>850000)throw Error('WA_EXTRACTION_DOCUMENT_CAPACITY');
   return item;

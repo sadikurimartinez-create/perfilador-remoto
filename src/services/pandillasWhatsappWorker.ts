@@ -74,7 +74,9 @@ export function createPandillasWhatsappWorker(overrides:Partial<Dependencies>={}
   try{
    const health=await d.operations({action:'list',actorId:'PANDILLAS_REVIEW_WORKER'});
    if(!health.session?.connected)throw Error(health.session?.errorCode==='WHATSAPP_PAIRING_REQUIRED'?'WHATSAPP_PAIRING_REQUIRED':'WHATSAPP_CAPTURE_NOT_CONNECTED');
-   const feed=await d.operations({action:'pandillas-feed',actorId:'PANDILLAS_REVIEW_WORKER',through:run.createdAt,limit:run.failures?1:6});
+   // One original per extraction keeps identities, quotes and image transcripts
+   // scoped together, and bounds output size for long operational reports.
+   const feed=await d.operations({action:'pandillas-feed',actorId:'PANDILLAS_REVIEW_WORKER',through:run.createdAt,limit:1});
    if(!Array.isArray(feed.records)||feed.records.length>6||!Number.isSafeInteger(feed.pending)||feed.pending<feed.records.length)throw Error('WA_REVIEW_FEED_INVALID');
    const sources=feed.records as WaReviewSource[];
    for(const source of sources)if(!uuid(source.id)||!uuid(source.groupId)||typeof source.providerMessageId!=='string'||source.providerMessageId.length>512||!/^[a-f0-9]{64}$/.test(source.rawSha256)||typeof source.text!=='string'||source.text.length>100000||![source.receivedAt,source.sourceSentAt,source.ingestedAt].every(v=>typeof v==='string'&&Number.isFinite(Date.parse(v)))||!Array.isArray(source.media))throw Error('WA_REVIEW_FEED_INVALID');
