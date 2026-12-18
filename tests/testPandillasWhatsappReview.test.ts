@@ -1,7 +1,7 @@
 jest.mock('server-only',()=>({}),{virtual:true});
 jest.mock('@/lib/googleWebRuntime',()=>({createGoogleWebRuntime:()=>({project:'synthetic-project',model:'synthetic-model',auth:{getAccessToken:async()=>'synthetic-token'}})}));
 jest.mock('@/lib/diagnosticAiTransport',()=>({requestDiagnosticAi:jest.fn()}));
-import {WA_CAPTURE_FIELDS,WA_MANUAL_FIELDS,waDailyDue,waLocalDay,waParseDate,type WaFinding,type WaReviewSource} from '../src/modules/pandillas/whatsappReview';
+import {WA_CAPTURE_FIELDS,WA_MANUAL_FIELDS,waDailyDue,waLocalDay,waParseDate,waDateIsCited,type WaFinding,type WaReviewSource} from '../src/modules/pandillas/whatsappReview';
 import {planWaFieldChanges} from '../src/modules/pandillas/whatsappReviewPlan';
 import {validateWaExtraction,waDigest,WA_EXTRACTION_SYSTEM,extractWaFindings,waExtractionSchema} from '../src/services/pandillasWhatsappExtraction';
 import {requestDiagnosticAi} from '../src/lib/diagnosticAiTransport';
@@ -54,6 +54,21 @@ test('append plan preserves every unrelated field and requires explicit scalar r
 });
 test('dates require real explicit calendar values, not a substituted receipt date',()=>{
  expect(waParseDate('16/12/2026')).toBe('2026-12-16');expect(waParseDate('31/02/2026')).toBeNull();expect(waParseDate('2026-12-16T05:00:00Z')).toBeNull();
+ expect(waParseDate('viernes, 18 de diciembre de 2026')).toBe('2026-12-18');expect(waParseDate('18 dic. 2026')).toBe('2026-12-18');expect(waParseDate('31 de febrero de 2026')).toBeNull();expect(waParseDate('18 de diciembre')).toBeNull();
+ expect(waDateIsCited('2026-12-18','El hecho se reportó el 18 de diciembre de 2026.')).toBe(true);expect(waDateIsCited('2026-12-18','El hecho se reportó el 18 de diciembre.')).toBe(false);expect(waDateIsCited('2026-12-18','Se recibió un reporte sin fecha.')).toBe(false);
+});
+
+test('a rejected field does not discard grounded fields or the original, and cannot be incorporated',()=>{
+ const raw:any=output();raw.findings[0].fields.push({path:'blancoPrioritario',value:'Sí',quote:'31 años',sourceMessageId:source.id,assetId:''});
+ const result=validateWaExtraction(raw,[source])[0];expect(result.fields.map(field=>field.path)).toEqual(['edad']);expect(result.limitations).toContain('captura manual');expect(result.sources).toEqual([source]);
+ const age:any=output();age.findings[0].fields[0]={...age.findings[0].fields[0],value:31,sourceMessageId:'message-0',assetId:null};expect(validateWaExtraction(age,[source])[0].fields[0]).toMatchObject({value:'31',sourceMessageId:source.id});
+ age.findings[0].fields[0].path='INTEGRANTE.edad';expect(validateWaExtraction(age,[source])[0].fields[0].path).toBe('edad');
+});
+
+test('an explicitly cited Spanish date is normalized without substituting source timestamps',()=>{
+ const original={...source,text:source.text+' Nació el 18 de diciembre de 2000.'},raw:any=output();raw.findings[0].fields=[{path:'fechaNacimiento',value:'2000-12-18',quote:'Nació el 18 de diciembre de 2000.',sourceMessageId:source.id,assetId:''}];
+ const result=validateWaExtraction(raw,[original])[0];expect(result.fields[0].value).toBe('2000-12-18');expect(result.sources[0]).toEqual(original);
+ raw.findings[0].fields[0].value='2001-12-18';expect(()=>validateWaExtraction(raw,[original])).toThrow('WA_EXTRACTION_INVALID_DATE');
 });
 test('reported addresses become real additional domiciles and cannot be silently overwritten by the primary-address normalizer',()=>{
  const f=finding();f.fields=[{id:'address',path:'domicilioConocido',value:'Calle Dos 22',quote:'Calle Dos 22',sourceMessageId:source.id}];
@@ -68,5 +83,7 @@ test('machine signature is short lived and separated from WhatsApp export signat
  expect(verifyWaWorkerRequest(headers,{mode:'TICK'},now,{WA5_HMAC_SECRET:secret,WA5_ACCOUNT_ID:account})).toBe(nonce);
  expect(()=>verifyWaWorkerRequest(headers,{mode:'TICK'},now+120001,{WA5_HMAC_SECRET:secret,WA5_ACCOUNT_ID:account})).toThrow('WA_REVIEW_WORKER_UNAUTHENTICATED');
  expect(()=>verifyWaWorkerRequest(headers,{mode:'TICK',action:'APPLY'},now,{WA5_HMAC_SECRET:secret,WA5_ACCOUNT_ID:account})).toThrow('WA_REVIEW_WORKER_UNAUTHENTICATED');
+ expect(()=>verifyWaWorkerRequest(headers,{mode:'RUN'},now,{WA5_HMAC_SECRET:secret,WA5_ACCOUNT_ID:account})).toThrow('WA_REVIEW_WORKER_UNAUTHENTICATED');
+ const runHeaders=new Headers(headers);runHeaders.set('x-pandillas-wa-signature',signWaWorkerRequest(secret,account,timestamp,nonce,'RUN'));expect(verifyWaWorkerRequest(runHeaders,{mode:'RUN'},now,{WA5_HMAC_SECRET:secret,WA5_ACCOUNT_ID:account})).toBe(nonce);
  expect(()=>verifyWaWorkerRequest(headers,{mode:'TICK'},now,{WA5_HMAC_SECRET:'x'.repeat(43),WA5_ACCOUNT_ID:account})).toThrow();
 });

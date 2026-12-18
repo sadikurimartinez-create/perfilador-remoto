@@ -27,6 +27,8 @@ Instalar la plantilla `wa-pandillas-review@.service` y ambos timers en `/etc/sys
 
 Activar los timers después de publicar la ruta nueva. El proceso solo llama al endpoint firmado; no tiene credenciales de Firestore ni del modelo. Reutiliza la clave HMAC existente con un dominio de firma exclusivo, caducidad de dos minutos y protección contra repetición. No crea fichas ni modifica permisos. Los fallos y periodos pendientes se muestran al analista.
 
+Para comprobar o recuperar una ejecución después de corregir una validación, iniciar `wa-pandillas-review@manual.service`. El argumento `--manual` encola una revisión privada con una petición HMAC `RUN` y continúa con `TICK`; los temporizadores conservan su funcionamiento habitual. La firma incluye el modo y no acepta incorporación de fichas. Las fechas explícitas en español se validan como fechas de calendario; los campos sin respaldo se excluyen de la propuesta con advertencia de captura manual, conservando el original y los campos válidos.
+
 `INCIDENCE_RELEASE_MIGRATIONS` permanece en `0`: esta migración aditiva del colector se aplica expresamente y no activa migraciones de Incidencia.
 
 ## Pruebas

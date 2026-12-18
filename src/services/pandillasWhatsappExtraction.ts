@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import {createGoogleWebRuntime} from '@/lib/googleWebRuntime';
 import {requestDiagnosticAi} from '@/lib/diagnosticAiTransport';
 import {whatsappOperations} from './whatsappOperationsClient';
-import {WA_CAPTURE_FIELDS,waNormalize,waParseDate,type WaReviewSource,type WaFindingKind,type WaProposedField} from '@/modules/pandillas/whatsappReview';
+import {WA_CAPTURE_FIELDS,waNormalize,waDateIsCited,type WaReviewSource,type WaFindingKind,type WaProposedField} from '@/modules/pandillas/whatsappReview';
 
 export const waDigest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item)).digest('hex');
 export const waSourceKey=(source:WaReviewSource)=>waDigest([source.groupId,source.providerMessageId]);
@@ -30,13 +30,17 @@ export function validateWaExtraction(raw:any,sources:WaReviewSource[]):Extracted
  }
  return raw.findings.map((finding:any)=>{
   if(!finding||!['PANDILLA','INTEGRANTE','EVENTO'].includes(finding.kind)||!bounded(finding.subject,240)||!bounded(finding.summary,2000)||!bounded(finding.limitations,2000)||!Array.isArray(finding.gangNames)||finding.gangNames.length>10||finding.gangNames.some((v:unknown)=>!bounded(v,240))||!Array.isArray(finding.fields)||!finding.fields.length||finding.fields.length>35)invalid('FINDING');
-  const kind=finding.kind as WaFindingKind,ids=new Set<string>();
-  const fields=finding.fields.map((field:any,index:number):WaProposedField=>{
-   const spec=field&&Object.hasOwn(WA_CAPTURE_FIELDS[kind],field.path)?WA_CAPTURE_FIELDS[kind][field.path]:undefined,source=enriched.find(s=>s.id===field?.sourceMessageId);
+  const kind=finding.kind as WaFindingKind,ids=new Set<string>(),rejected:string[]=[];let firstError='';
+  const fields:WaProposedField[]=finding.fields.flatMap((input:any,index:number)=>{try{
+   const field=input&&typeof input==='object'?{...input,assetId:input.assetId??''}:input;
+   if(typeof field?.path==='string'&&field.path.startsWith(kind+'.'))field.path=field.path.slice(kind.length+1);
+   const spec=field&&Object.hasOwn(WA_CAPTURE_FIELDS[kind],field.path)?WA_CAPTURE_FIELDS[kind][field.path]:undefined,source=enriched.find(s=>s.id===field?.sourceMessageId)??(enriched.length===1?enriched[0]:undefined);
+   if(spec?.type==='age'&&typeof field.value==='number'&&Number.isSafeInteger(field.value))field.value=String(field.value);
    if(!spec||!source||!bounded(field.value,8000)||!bounded(field.quote,10000)||typeof field.assetId!=='string')invalid('FIELD');
    const original=field.assetId?source!.imageTranscripts?.find(t=>t.assetId===field.assetId)?.text:source!.text;
    if(!original||!waNormalize(original).includes(waNormalize(field.quote)))invalid('CITATION');
    if(spec.type==='enum'){
+    field.value=spec.values?.find(value=>waNormalize(value)===waNormalize(field.value))??field.value;
     if(!spec.values?.includes(field.value))invalid('ENUM');
     const eventWords:Record<string,RegExp>={enfrentamiento:/riña|rina|enfrentamiento|pelea/i,detencion:/deten|detuv|arrest|aprehendi/i,grafiti:/grafit|graffit/i,expansion:/expansi/i,lesion:/lesion/i,homicidio:/homicid/i,otro:/./};
     if(field.path==='categoria'){if(!eventWords[field.value]?.test(field.quote))invalid('CATEGORY');}
@@ -44,15 +48,21 @@ export function validateWaExtraction(raw:any,sources:WaReviewSource[]):Extracted
    }else if(spec.type==='age'){
     if(!/^\d{1,3}$/.test(field.value)||Number(field.value)>120||!new RegExp('(^|\\D)'+field.value+'(\\D|$)').test(field.quote))invalid('AGE');
    }else if(spec.type==='date'){
-    const parsed=waParseDate(field.value);if(!parsed||!waNormalize(field.quote).includes(waNormalize(field.value)))invalid('DATE');
+    if(!waDateIsCited(field.value,field.quote))invalid('DATE');
    }else if(!waNormalize(field.quote).includes(waNormalize(field.value)))invalid('LITERAL');
-   const unique=[field.path,field.value,field.sourceMessageId,field.assetId].join('|');if(ids.has(unique))invalid('DUPLICATE_FIELD');ids.add(unique);
-   return {id:'field-'+index,path:field.path,value:field.value,quote:field.quote,sourceMessageId:field.sourceMessageId,...(field.assetId?{assetId:field.assetId}:{})};
+   const unique=[field.path,field.value,source.id,field.assetId].join('|');if(ids.has(unique))return [];ids.add(unique);
+   return [{id:'field-'+index,path:field.path,value:field.value,quote:field.quote,sourceMessageId:source.id,...(field.assetId?{assetId:field.assetId}:{})}];
+  }catch(error){
+   const code=error instanceof Error?error.message:'';if(!/^WA_EXTRACTION_INVALID_[A-Z_]+$/.test(code))throw error;
+   firstError||=code;const label=input&&Object.hasOwn(WA_CAPTURE_FIELDS[kind],input.path)?WA_CAPTURE_FIELDS[kind][input.path].label:'Campo no admitido';rejected.push(label);return [];
+  }
   });
+  if(!fields.length)throw Error(firstError||'WA_EXTRACTION_INVALID_FIELD');
   const used=enriched.filter(source=>fields.some((f:WaProposedField)=>f.sourceMessageId===source.id));
   if(kind!=='EVENTO'&&!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(finding.subject))))invalid('SUBJECT');
   if(finding.gangNames.some((name:string)=>!used.some(source=>waNormalize(source.text+' '+(source.imageTranscripts??[]).map(t=>t.text).join(' ')).includes(waNormalize(name)))))invalid('GANG_NAME');
-  const item={kind,subject:finding.subject,gangNames:finding.gangNames,summary:finding.summary,limitations:finding.limitations,fields,sources:used};
+  const limitations=finding.limitations+(rejected.length?'\nCampos que requieren revisión y captura manual por falta de respaldo válido: '+[...new Set(rejected)].join(', ')+'. Consulte la fuente original; esos valores no se proponen para incorporar.':'');
+  const item={kind,subject:finding.subject,gangNames:finding.gangNames,summary:finding.summary,limitations,fields,sources:used};
   if(Buffer.byteLength(JSON.stringify(item))>850000)throw Error('WA_EXTRACTION_DOCUMENT_CAPACITY');
   return item;
  });

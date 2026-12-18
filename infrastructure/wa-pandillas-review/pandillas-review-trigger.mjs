@@ -8,9 +8,10 @@ async function main(){
  if(!process.argv.includes('--live'))throw Error('EXPLICIT_LIVE_REQUIRED');
  const config=loadRuntimeConfig(loadPrivateKeys()),bridge=config.wa5;
  if(!bridge?.hmacSecret||!bridge.accountId)throw Error('REVIEW_TRIGGER_NOT_CONFIGURED');
- const route='/api/pandillas/whatsapp-review/worker',url='https://perfilador-remoto.vercel.app'+route,body=JSON.stringify({mode:'TICK'});
+ const route='/api/pandillas/whatsapp-review/worker',url='https://perfilador-remoto.vercel.app'+route;
  const once=process.argv.includes('--daily');
  for(let i=0;i<(once?1:20);i++){
+  const body=JSON.stringify({mode:process.argv.includes('--manual')&&i===0?'RUN':'TICK'});
   const timestamp=String(Date.now()),nonce=randomUUID();
   const signature=createHmac('sha256',bridge.hmacSecret).update(JSON.stringify(['PANDILLAS_WA_DAILY_V1','POST',route,bridge.accountId,timestamp,nonce,createHash('sha256').update(body).digest('hex')])).digest('hex');
   const response=await fetch(url,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','x-pandillas-wa-timestamp':timestamp,'x-pandillas-wa-nonce':nonce,'x-pandillas-wa-signature':signature},body,signal:AbortSignal.timeout(700000)});

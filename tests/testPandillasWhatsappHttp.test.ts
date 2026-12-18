@@ -34,3 +34,10 @@ test('only the bounded HMAC domain can wake the worker, and replay is rejected',
  const make=()=>new Request('https://offline.test/api/pandillas/whatsapp-review/worker',{method:'POST',headers:{'Content-Type':'application/json','x-pandillas-wa-timestamp':timestamp,'x-pandillas-wa-nonce':nonce,'x-pandillas-wa-signature':signWaWorkerRequest('s'.repeat(43),'synthetic-account',timestamp,nonce)},body:JSON.stringify({mode:'TICK'})});
  expect((await worker(make())).status).toBe(200);expect(mockTick).toHaveBeenCalledWith(nonce);mockTick.mockRejectedValue(new Error('WA_REVIEW_REPLAY'));expect((await worker(make())).status).toBe(409);
 });
+
+test('a signed recovery run enqueues only private review work and ordinary cookies cannot trigger it',async()=>{
+ expect((await worker(request({mode:'RUN'}))).status).toBe(401);expect(mockEnqueue).not.toHaveBeenCalled();
+ const nonce='33333333-3333-4333-8333-333333333333',timestamp=String(Date.now());
+ const signed=new Request('https://offline.test/api/pandillas/whatsapp-review/worker',{method:'POST',headers:{'Content-Type':'application/json','x-pandillas-wa-timestamp':timestamp,'x-pandillas-wa-nonce':nonce,'x-pandillas-wa-signature':signWaWorkerRequest('s'.repeat(43),'synthetic-account',timestamp,nonce,'RUN')},body:JSON.stringify({mode:'RUN'})});
+ expect((await worker(signed)).status).toBe(200);expect(mockEnqueue).toHaveBeenCalledWith('SYSTEM_HMAC_CONNECTION_CHECK',nonce);expect(mockTick).toHaveBeenCalledWith(nonce);expect(mockApply).not.toHaveBeenCalled();
+});

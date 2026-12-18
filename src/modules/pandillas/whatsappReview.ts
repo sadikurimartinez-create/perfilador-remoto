@@ -29,7 +29,19 @@ export function waLocalDay(now:Date){const parts=new Intl.DateTimeFormat('en-CA'
 export function waDailyDue(now:Date){return Number(new Intl.DateTimeFormat('en-US',{timeZone:WA_REVIEW_TIME_ZONE,hour:'2-digit',hourCycle:'h23'}).format(now))>=5;}
 export const waTime=(value?:string)=>value?new Intl.DateTimeFormat('es-MX',{timeZone:WA_REVIEW_TIME_ZONE,dateStyle:'short',timeStyle:'medium',hourCycle:'h23'}).format(new Date(value)):'Pendiente';
 export function waParseDate(value:string):string|null{
- const match=value.match(/^(\d{4})-(\d{2})-(\d{2})$/)??value.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
- if(!match)return null;const iso=match[1].length===4?`${match[1]}-${match[2]}-${match[3]}`:`${match[3]}-${match[2]}-${match[1]}`;
+ const literal=waNormalize(value).replace(/^(lunes|martes|miercoles|jueves|viernes|sabado|domingo)[,\s]+/,'');
+ const numeric=literal.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)??literal.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+ const months:Record<string,number>={enero:1,ene:1,febrero:2,feb:2,marzo:3,mar:3,abril:4,abr:4,mayo:5,may:5,junio:6,jun:6,julio:7,jul:7,agosto:8,ago:8,septiembre:9,setiembre:9,sept:9,sep:9,octubre:10,oct:10,noviembre:11,nov:11,diciembre:12,dic:12};
+ const written=literal.match(/^(\d{1,2})\s+(?:de\s+)?([a-z]+)\.?\s+(?:(?:de|del)\s+)?(\d{4})$/);
+ let year:string,month:string,day:string;
+ if(numeric){[year,month,day]=numeric[1].length===4?[numeric[1],numeric[2],numeric[3]]:[numeric[3],numeric[2],numeric[1]];}
+ else if(written&&months[written[2]]){[year,month,day]=[written[3],String(months[written[2]]),written[1]];}
+ else return null;
+ const iso=`${year}-${month.padStart(2,'0')}-${day.padStart(2,'0')}`;
  const time=Date.parse(iso+'T00:00:00Z');return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===iso?iso:null;
+}
+export function waDateIsCited(value:string,quote:string){
+ const date=waParseDate(value);if(!date)return false;
+ const dates=quote.match(/\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+(?:de\s+)?(?:enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|setiembre|sept|sep|octubre|oct|noviembre|nov|diciembre|dic)\.?\s+(?:(?:de|del)\s+)?\d{4})\b/gi)??[];
+ return dates.some(literal=>waParseDate(literal)===date);
 }

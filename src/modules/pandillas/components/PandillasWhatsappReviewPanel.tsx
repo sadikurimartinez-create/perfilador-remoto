@@ -1,6 +1,7 @@
 'use client';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
+import type {WaReviewNavigation} from '../whatsappReviewNavigation';
 import {WA_CAPTURE_FIELDS,waTime,type WaFinding,type WaFindingState,type WaReviewChoice,type WaReviewPreview,type WaReviewTarget,type WaSweepRun} from '../whatsappReview';
 
 const endpoint='/api/pandillas/whatsapp-review';
@@ -30,21 +31,29 @@ const button='rounded-lg border border-slate-400 px-3 py-2 text-sm disabled:opac
 const input='mt-1 w-full rounded-lg border border-slate-400 bg-transparent p-2 text-sm';
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Sin dato':typeof value==='string'?value:JSON.stringify(value);
 const initialChoice=(kind:string):WaReviewChoice=>({fieldIds:[],mediaAssetIds:[],replacements:[],target:{mode:kind==='EVENTO'?'EVENT_ONLY':'EXISTING',...(kind==='INTEGRANTE'?{memberMode:'NEW' as const}:{})}});
-export function PandillasWhatsappReviewPanel({active=true,onClose}:{active?:boolean;onClose?:()=>void}={}){
+export function PandillasWhatsappReviewPanel({active=true,onClose,navigation}:{active?:boolean;onClose?:()=>void;navigation?:WaReviewNavigation}={}){
  const [status,setStatus]=useState<WaFindingState>('PENDING'),[listing,setListing]=useState<Listing>({items:[],next:null,runs:[],lastSuccessAt:null}),[kind,setKind]=useState('ALL'),[gangFilter,setGangFilter]=useState('');
  const [finding,setFinding]=useState<WaFinding|null>(null),[context,setContext]=useState<Context|null>(null),[choice,setChoice]=useState<WaReviewChoice>(initialChoice('PANDILLA'));
  const [preview,setPreview]=useState<WaReviewPreview|null>(null),[confirmed,setConfirmed]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const epoch=useRef(0),listEpoch=useRef(0),runRequest=useRef<string|null>(null),cursor=useRef<string|undefined>(undefined);
  const load=useCallback(async()=>{const sequence=++listEpoch.current;const data=await api<Listing>('?'+new URLSearchParams({status,...(gangFilter?{gangId:gangFilter}:{}),...(cursor.current?{cursor:cursor.current}:{})}));if(sequence!==listEpoch.current)return;setListing(data);setLoading(false);},[status,gangFilter]);
- useEffect(()=>{if(!active)return;cursor.current=undefined;let mounted=true;const refresh=()=>load().catch(e=>{if(mounted){setError(e.message);setLoading(false);}});void refresh();const timer=setInterval(()=>void refresh(),15000);return()=>{mounted=false;clearInterval(timer);};},[load,active]);
  function change(next:WaReviewChoice){setChoice(next);setPreview(null);setConfirmed(false);}
  async function open(id:string){
   const same=finding?.id===id,sequence=++epoch.current;setBusy(true);setError('');setPreview(null);setConfirmed(false);
-  try{const [detail,options]=await Promise.all([api<WaFinding>('?findingId='+id),api<Context>('?'+new URLSearchParams({findingId:id,context:'true',...(same&&choice.target.gangId?{gangId:choice.target.gangId}:{})}))]);if(sequence!==epoch.current)return;setFinding(detail);setContext(options);setChoice(previous=>same?{...previous,fieldIds:previous.fieldIds.filter(fieldId=>detail.fields.some(field=>field.id===fieldId)),mediaAssetIds:previous.mediaAssetIds.filter(assetId=>detail.sources.some(source=>source.media.some(media=>media.assetId===assetId)))}:initialChoice(detail.kind));if(!same)setNote('');}
+  try{const detail=await api<WaFinding>('?findingId='+id);if(sequence!==epoch.current)return;const options=['PENDING','DEFERRED'].includes(detail.status)?await api<Context>('?'+new URLSearchParams({findingId:id,context:'true',...(same&&choice.target.gangId?{gangId:choice.target.gangId}:{})})):null;if(sequence!==epoch.current)return;setFinding(detail);setContext(options);setChoice(previous=>same?{...previous,fieldIds:previous.fieldIds.filter(fieldId=>detail.fields.some(field=>field.id===fieldId)),mediaAssetIds:previous.mediaAssetIds.filter(assetId=>detail.sources.some(source=>source.media.some(media=>media.assetId===assetId)))}:initialChoice(detail.kind));if(!same)setNote('');}
   catch(e){if(sequence===epoch.current)setError(e instanceof Error?e.message:'No se pudo abrir la propuesta.');}
   finally{if(sequence===epoch.current)setBusy(false);}
  }
- useEffect(()=>{const query=new URLSearchParams(window.location.search),id=query.get('findingId'),value=query.get('status'),gangId=query.get('gangId');if(['PENDING','DEFERRED','DISCARDED','INCORPORATED'].includes(value??''))setStatus(value as WaFindingState);if(gangId&&/^[A-Za-z0-9_-]{1,128}$/.test(gangId)){setGangFilter(gangId);setStatus('INCORPORATED');}if(id&&/^[a-f0-9]{64}$/.test(id))void open(id);return()=>{epoch.current++;listEpoch.current++;};},[]);
+ useEffect(()=>{
+  const query=new URLSearchParams(window.location.search),id=navigation?navigation.findingId:query.get('findingId'),value=navigation?navigation.status:query.get('status'),gangId=navigation?navigation.gangId:query.get('gangId');
+  if(navigation){epoch.current++;listEpoch.current++;cursor.current=undefined;setKind('ALL');setFinding(null);setContext(null);setPreview(null);setConfirmed(false);setError('');setNotice('');setNote('');}
+  if(['PENDING','DEFERRED','DISCARDED','INCORPORATED'].includes(value??''))setStatus(value as WaFindingState);
+  setGangFilter(gangId&&/^[A-Za-z0-9_-]{1,128}$/.test(gangId)?gangId:'');
+  if(gangId)setStatus('INCORPORATED');
+  if(id&&/^[a-f0-9]{64}$/.test(id))void open(id);
+  return()=>{epoch.current++;listEpoch.current++;};
+ },[navigation?.requestId]);
+ useEffect(()=>{if(!active)return;cursor.current=undefined;let mounted=true;const refresh=()=>load().catch(e=>{if(mounted){setError(e.message);setLoading(false);}});void refresh();const timer=setInterval(()=>void refresh(),15000);return()=>{mounted=false;clearInterval(timer);};},[load,active,navigation?.requestId]);
  async function target(next:WaReviewTarget){
   change({...choice,target:next});if(!finding)return;
   const sequence=++epoch.current;setBusy(true);setError('');
