@@ -30,13 +30,13 @@ const button='rounded-lg border border-slate-400 px-3 py-2 text-sm disabled:opac
 const input='mt-1 w-full rounded-lg border border-slate-400 bg-transparent p-2 text-sm';
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Sin dato':typeof value==='string'?value:JSON.stringify(value);
 const initialChoice=(kind:string):WaReviewChoice=>({fieldIds:[],mediaAssetIds:[],replacements:[],target:{mode:kind==='EVENTO'?'EVENT_ONLY':'EXISTING',...(kind==='INTEGRANTE'?{memberMode:'NEW' as const}:{})}});
-export function PandillasWhatsappReviewPanel(){
+export function PandillasWhatsappReviewPanel({active=true,onClose}:{active?:boolean;onClose?:()=>void}={}){
  const [status,setStatus]=useState<WaFindingState>('PENDING'),[listing,setListing]=useState<Listing>({items:[],next:null,runs:[],lastSuccessAt:null}),[kind,setKind]=useState('ALL'),[gangFilter,setGangFilter]=useState('');
  const [finding,setFinding]=useState<WaFinding|null>(null),[context,setContext]=useState<Context|null>(null),[choice,setChoice]=useState<WaReviewChoice>(initialChoice('PANDILLA'));
  const [preview,setPreview]=useState<WaReviewPreview|null>(null),[confirmed,setConfirmed]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const epoch=useRef(0),listEpoch=useRef(0),runRequest=useRef<string|null>(null),cursor=useRef<string|undefined>(undefined);
  const load=useCallback(async()=>{const sequence=++listEpoch.current;const data=await api<Listing>('?'+new URLSearchParams({status,...(gangFilter?{gangId:gangFilter}:{}),...(cursor.current?{cursor:cursor.current}:{})}));if(sequence!==listEpoch.current)return;setListing(data);setLoading(false);},[status,gangFilter]);
- useEffect(()=>{cursor.current=undefined;let active=true;const refresh=()=>load().catch(e=>{if(active){setError(e.message);setLoading(false);}});void refresh();const timer=setInterval(()=>void refresh(),15000);return()=>{active=false;clearInterval(timer);};},[load]);
+ useEffect(()=>{if(!active)return;cursor.current=undefined;let mounted=true;const refresh=()=>load().catch(e=>{if(mounted){setError(e.message);setLoading(false);}});void refresh();const timer=setInterval(()=>void refresh(),15000);return()=>{mounted=false;clearInterval(timer);};},[load,active]);
  function change(next:WaReviewChoice){setChoice(next);setPreview(null);setConfirmed(false);}
  async function open(id:string){
   const same=finding?.id===id,sequence=++epoch.current;setBusy(true);setError('');setPreview(null);setConfirmed(false);
@@ -55,8 +55,9 @@ export function PandillasWhatsappReviewPanel(){
  async function perform(task:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await task();}catch(e){setError(e instanceof Error?e.message:'No se pudo completar la acción.');}finally{setBusy(false);}}
  const toggle=(values:string[],id:string)=>values.includes(id)?values.filter(value=>value!==id):[...values,id];
  const editable=finding&&['PENDING','DEFERRED'].includes(finding.status);
- return <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 text-slate-900 dark:text-slate-100">
-  <Link href="/pandillas" className="text-sm text-sky-700 underline dark:text-sky-300">← Volver a Pandillas</Link>
+ const Container=onClose?'section':'main';
+ return <Container className="mx-auto max-w-7xl space-y-5 px-4 py-6 text-slate-900 dark:text-slate-100">
+  {onClose?<button type="button" onClick={onClose} className="text-sm text-sky-700 underline dark:text-sky-300">← Volver a la captura de Pandillas</button>:<Link href="/pandillas" className="text-sm text-sky-700 underline dark:text-sky-300">← Volver a Pandillas</Link>}
   {gangFilter&&<p className="text-sm">Evidencia de la pandilla seleccionada. <button className="underline" onClick={()=>{setGangFilter('');cursor.current=undefined;}}>Consultar toda la bandeja</button></p>}
   <section className={card}><div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-xl font-bold">Hallazgos de WhatsApp · Pandillas</h1><p className="mt-2 text-sm">Barrido diario a las <strong>5:00 a.m.</strong> · America/Mexico_City</p><p className="mt-1 text-sm">La IA prepara propuestas. Solo el analista decide qué incorporar a las fichas.</p></div><div className="flex gap-2"><button className={button} disabled={busy} onClick={()=>void perform(load)}>Actualizar</button><button className={button+' bg-sky-700 text-white'} disabled={busy} onClick={()=>void perform(async()=>{runRequest.current??=crypto.randomUUID();const result=await api<{runId:string;coalesced:boolean}>('',{action:'RUN',requestId:runRequest.current});runRequest.current=null;setNotice(result.coalesced?'Ya hay un barrido pendiente. Se conserva el trabajo existente.':'Barrido encolado. El analista podrá revisar los hallazgos cuando termine.');await load();})}>Ejecutar barrido ahora</button></div></div>
    <p className="mt-3 text-xs">Último barrido completado: {waTime(listing.lastSuccessAt??undefined)}. La cobertura exacta aparece en cada ejecución; un barrido fallido no avanza los mensajes pendientes.</p>
@@ -93,5 +94,5 @@ export function PandillasWhatsappReviewPanel(){
     </fieldset>}
    </>}
   </section></div>
- </main>;
+ </Container>;
 }
