@@ -132,7 +132,7 @@ function renderCover(documentModel: ExecutiveGeointReportDocumentModel, visibleN
       options.institutionalLogos,
       !!cover
     ),
-    paragraph(`Número de expediente: ${visibleNumeroExpediente}`, { bold: true, align: AlignmentType.CENTER, spacingAfter: cover ? 40 : 120 }),
+    paragraph(`Número de expediente: ${visibleNumeroExpediente}`, { bold: true, align: AlignmentType.CENTER, spacingAfter: cover ? 40 : 120,preserveText:true }),
     paragraph(`Clasificación: ${documentModel.identity.clasificacion}`, { align: AlignmentType.CENTER, spacingAfter: cover ? 40 : 120 }),
     paragraph(`Fecha de emisión: ${formatInstitutionalDate(documentModel.identity.fechaEmision)}`, { align: AlignmentType.CENTER, spacingAfter: cover ? 40 : 120 }),
   ];

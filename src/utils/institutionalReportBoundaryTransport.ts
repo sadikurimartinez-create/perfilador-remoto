@@ -1,3 +1,4 @@
+import {institutionalReportFailure} from './institutionalReportFailure';
 function binaryBase64(bytes:Uint8Array):string {
  if(bytes.byteLength>20*1024*1024)throw new Error('REPORT_BOUNDARY_BINARY_LIMIT');
  const chunks:string[]=[];for(let offset=0;offset<bytes.length;offset+=32768)chunks.push(String.fromCharCode(...bytes.subarray(offset,offset+32768)));return btoa(chunks.join(''));
@@ -58,7 +59,7 @@ export async function invokeInstitutionalReportBoundary(operation: string, input
   const response = await fetch("/api/institutional/reports", { method: "POST", credentials: "same-origin",
     cache: "no-store", headers: { "Content-Type": "application/json" }, body });
   assertGenerationScope();
-  if (!response.ok){const failure=await response.json().catch(()=>({}));if(typeof failure.error==='string'&&/^CLASSIFICATION_|^MULTIMODAL_IMAGE_CHANGED/.test(failure.error))throw Error('Cambió la información o la revisión de clasificación. Vuelve a preparar el informe.');throw new Error('REPORT_BOUNDARY_DENIED');}
+  if (!response.ok){const failure=await response.json().catch(()=>({}));const code=failure.error&&failure.error!=='REPORT_BOUNDARY_DENIED'?failure.error:response.headers.get('X-Report-Error-Code')||'REPORT_BOUNDARY_DENIED';throw institutionalReportFailure(typeof code==='string'?code:'REPORT_BOUNDARY_DENIED',response.status,response.headers.get('X-Report-Correlation-Id')??undefined);}
   const result=decodeReportBoundaryValue(await response.json());assertGenerationScope();
   if(operation==='GENERATE'&&result?.downloadStrategy==='STORED_PACKAGE'){
     const request=input as {projectId:string;format?:string},manifest=result.manifest;

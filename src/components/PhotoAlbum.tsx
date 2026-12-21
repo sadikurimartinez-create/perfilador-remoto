@@ -7,6 +7,8 @@ import {registeredSweepProgress} from '@/utils/perfiladorWorkflow';
 import {ReplacedPhotoHistory} from "./ReplacedPhotoHistory";
 import {storedInstitutionalReportDownloadUrl,downloadStoredInstitutionalReport} from '@/utils/downloadStoredInstitutionalReport';
 import {InstitutionalReportDownloads} from './InstitutionalReportDownloads';
+import {ReportReadinessIssues} from './ReportReadinessIssues';
+import {focusValidationTarget} from './FieldValidation';
 import {beginProcess} from '@/utils/processClock';
 import { CollapsibleWorkspaceModule } from "@/components/CollapsibleWorkspaceModule";
 // @ts-nocheck
@@ -1273,6 +1275,9 @@ export function PhotoAlbum({
   const pendingEvidenceCount=pendingEvidenceState.count;
   const workflow=usePerfiladorWorkflow();
   const localContextPending=Boolean(workflow?.localPending.album);
+  const localPlanningPending=Boolean(workflow?.localPending.objective);
+  const [photoContextVisited,setPhotoContextVisited]=useState<string[]>([]);
+  const [reportFailureTarget,setReportFailureTarget]=useState('');
   const ingestionPending=pendingEvidenceCount===undefined||pendingEvidenceCount>0||docFiles.length>0||isUploadingDoc||localContextPending;
   const setWorkflowLocalPending=workflow?.setLocalPending;
   useEffect(()=>{if(!setWorkflowLocalPending)return;const pending=pendingEvidenceCount===undefined||pendingEvidenceCount>0||docFiles.length>0||isUploadingDoc;setWorkflowLocalPending(previous=>{const next={...previous};if(pending)next.capture='Hay archivos seleccionados o capturas pendientes de guardar.';else delete next.capture;return previous.capture===next.capture?previous:next;});},[pendingEvidenceCount,docFiles.length,isUploadingDoc,setWorkflowLocalPending]);
@@ -1593,16 +1598,20 @@ export function PhotoAlbum({
   ]);
 
   const handleInstitutionalProductExport = useCallback(async (reportKind: InstitutionalReportKind,selectedFormat:'PDF'|'WORD'='PDF') => {
+    if(localPlanningPending){setReportExportError('Hay cambios de planeación sin guardar. Revisa el objetivo y confirma el encargo antes de generar el informe.');setReportFailureTarget('report-readiness-hypothesis');focusValidationTarget('report-readiness-hypothesis');return;}
+    if(workflow?.status?.steps.find(step=>step.step==='objective')?.pending.length){setReportExportError('La planeación requiere atención. Abre Objetivo y planeación para revisar los campos y confirmar el encargo vigente.');setReportFailureTarget('report-readiness-hypothesis');focusValidationTarget('report-readiness-hypothesis');return;}
     if(sweepBusyRef.current){setToast({type:"warning",message:"Espera a que terminen las consultas y los barridos antes de generar el informe."});return;}
     if(ingestionPending){setToast({type:"warning",message:"Guarda los contextos y completa o retira las imágenes pendientes antes de generar el informe."});return;}
     if (institutionalGenerationInFlightRef.current) return;
     if (!institutionalProducts.readyForInstitutionalReport) {
+      setReportReadinessGuidanceActive(true);
       setShowReportPreflightModal(true);
       return;
     }
     institutionalGenerationInFlightRef.current = true;
     setReportGenerationBusy(true);setRequestedReportFormat(selectedFormat);
     setReportExportError(null);
+    setReportFailureTarget('');
     console.info(`[REPORT PRODUCT] ${reportKind}`);
     setIsSavingAnalysis(true);
     setError(null);
@@ -1640,6 +1649,7 @@ export function PhotoAlbum({
         code: diagnostic.code,
       });
       setReportExportError(diagnosticLabel || "No fue posible generar el producto institucional.");
+      setReportFailureTarget(typeof err?.targetId==='string'?err.targetId:'institutional-report-downloads');
       setError(diagnosticLabel || "No fue posible generar el producto institucional.");
       setToast({ type: "error", message: diagnosticLabel || "No fue posible generar el producto institucional." });
     } finally {
@@ -1647,7 +1657,7 @@ export function PhotoAlbum({
       setReportGenerationBusy(false);setRequestedReportFormat(null);
       setIsSavingAnalysis(false);
     }
-  }, [institutionalProducts, project, projectId, user, editableProfile, aiProfile, reportSummary, reportReadyAssessment, album, documents, mapSnapshots, analysisResult, analysisRadius, ingestionPending]);
+  }, [institutionalProducts, project, projectId, user, editableProfile, aiProfile, reportSummary, reportReadyAssessment, album, documents, mapSnapshots, analysisResult, analysisRadius, ingestionPending,localPlanningPending,workflow?.status]);
 
   const handleConsultarHistorialInstitucional = useCallback(async () => {
     const currentProjectId = project?.id || projectId;
@@ -2477,6 +2487,7 @@ return (
               {group.photos.map((p) => (
           <div
             key={p.id}
+            id={`evidence-${p.id}`}
             data-resource-id={p.sourceDocumentId || p.id}
             data-geographic-role={geographicEvidenceRole(p)}
             className={`rounded-lg border overflow-hidden bg-slate-900/80 ${
@@ -2563,6 +2574,10 @@ return (
                     <label htmlFor={`photo-context-${p.id}`} className="mb-2 block text-sm font-semibold">Contexto de la imagen</label>
                     <textarea
                       id={`photo-context-${p.id}`}
+                      aria-invalid={(photoContextVisited.includes(p.id)||reportReadinessGuidanceActive)&&(p.comentario||'').trim().length<10}
+                      aria-describedby={(photoContextVisited.includes(p.id)||reportReadinessGuidanceActive)&&(p.comentario||'').trim().length<10?`photo-context-${p.id}-error`:undefined}
+                      style={(photoContextVisited.includes(p.id)||reportReadinessGuidanceActive)&&(p.comentario||'').trim().length<10?{borderColor:'#ef4444',borderWidth:2}:undefined}
+                      onBlur={()=>setPhotoContextVisited(previous=>previous.includes(p.id)?previous:[...previous,p.id])}
                       spellCheck={true}
                       placeholder="Describe qué se observa, dónde y por qué es relevante para el expediente."
                       value={p.comentario || ""}
@@ -2570,6 +2585,7 @@ return (
                       onChange={(e) => updatePhotoMeta(p.id, { tipo: p.tipo, comentario: e.target.value })}
                       className={`w-full bg-slate-800 text-slate-200 border rounded-md p-2 pr-14 text-sm outline-none focus:border-sky-500 disabled:opacity-50 resize-y min-h-[120px] ${!p.comentario?.trim() ? 'border-amber-500/70 bg-amber-900/10' : 'border-slate-700'}`}
                     />
+                    {(photoContextVisited.includes(p.id)||reportReadinessGuidanceActive)&&(p.comentario||'').trim().length<10&&<p id={`photo-context-${p.id}-error`} role="alert" className="mt-1 text-sm text-red-300">Completa el contexto de esta imagen; se requieren al menos 10 caracteres.</p>}
                     {!isReadOnly && (
                       <>
                         <button
@@ -4018,7 +4034,8 @@ return (
                   </div>
                 </div>
               )}
-              {reportExportError&&<div role="alert" aria-label="Error al generar el informe" className="rounded-lg border border-red-500 bg-red-950/60 p-4 text-sm text-red-100"><p className="font-bold">No se pudo completar el informe.</p><p className="break-words">{reportExportError}</p><p>El expediente conserva sus datos. Este aviso permanecerá visible hasta que lo cierres o vuelvas a generar.</p><button type="button" className="mt-2 underline" onClick={()=>setReportExportError(null)}>Cerrar aviso del informe</button></div>}
+              <ReportReadinessIssues reasons={[...reportReadyAssessment.blockingReasons,...reportReadyAssessment.unresolvedItems]}/>
+              {reportExportError&&<div role="alert" aria-label="Error al generar el informe" className="rounded-lg border border-red-500 bg-red-950/60 p-4 text-sm text-red-100"><p className="font-bold">No se pudo completar el informe.</p><p className="break-words">{reportExportError}</p>{reportFailureTarget&&<button type="button" className="mt-2 mr-3 underline" onClick={()=>focusValidationTarget(reportFailureTarget)}>Revisar el requisito o módulo señalado</button>}<p>El expediente conserva sus datos. Este aviso permanecerá visible hasta que lo cierres o vuelvas a generar.</p><button type="button" className="mt-2 underline" onClick={()=>setReportExportError(null)}>Cerrar aviso del informe</button></div>}
               {activeReportProcesses.length>0&&<p role="status" className="rounded border border-amber-500 p-3 text-sm">Procesos en curso antes de emitir el informe: {activeReportProcesses.join(', ')}.</p>}
               {ingestionPending&&<div role="status" className="rounded-lg border border-amber-600/50 p-3 text-sm text-amber-200">
                 {pendingEvidenceState.status==='ERROR'?"No se pudo comprobar la cola local de archivos. Permite el almacenamiento del navegador y pulsa Reintentar.":pendingEvidenceCount===undefined?"Comprobando las imágenes del expediente…":`${pendingEvidenceCount} archivos o capturas pendientes de integrar${docFiles.length?`; ${docFiles.length} anexos seleccionados sin guardar`:''}. Completa la carga o retira los pendientes en Capturar y agregar fotografías o Anexos.`}

@@ -12,6 +12,7 @@ if(process.env.MINING_VERIFY_ANALYSIS_ID){const exact=spawnSync(process.execPath
 const maps=spawnSync(process.execPath,['scripts/probe-mining-google-maps.cjs'],{stdio:'inherit',env:process.env});if(maps.status!==0)throw Error('MINING_GOOGLE_MAP_LIVE_PROBE_FAILED');
 const planProvider=spawnSync(process.execPath,['scripts/probe-incidence-plan-provider.cjs'],{stdio:'inherit',env:process.env});if(planProvider.status!==0)throw Error('INCIDENCE_REAL_PLAN_PROVIDER_PROBE_FAILED');
 const built=spawnSync(process.execPath,['scripts/build-with-diagnostic-ai-check.cjs'],{stdio:'inherit',env:process.env});if(built.status!==0)throw Error('INCIDENCE_BUILD_FAILED');
+const perfiladorAssets=spawnSync(process.execPath,['scripts/verify-perfilador-report-runtime.cjs'],{stdio:'inherit',env:process.env});if(perfiladorAssets.status!==0)throw Error('PERFILADOR_REPORT_RUNTIME_NOT_READY');
 const tracePath=path.resolve('.next/server/app/api/incidencia/analyses/[id]/plan/route.js.nft.json'),trace=JSON.parse(fs.readFileSync(tracePath));
 for(const suffix of ['pdfjs-dist/legacy/build/pdf.mjs','pdfjs-dist/legacy/build/pdf.worker.mjs'])if(!trace.files.some(f=>f.replace(/\\/g,'/').endsWith(suffix)))throw Error('INCIDENCE_PDF_TRACE_MISSING');
 const runTrace=JSON.parse(fs.readFileSync('.next/server/app/api/incidencia/analyses/[id]/runs/route.js.nft.json'));for(const suffix of ['LiberationSans-Regular.ttf','LiberationSans-Bold.ttf'])if(!runTrace.files.some(f=>f.endsWith(suffix)))throw Error('MINING_REPORT_FONT_TRACE_MISSING');

@@ -31,7 +31,10 @@ export function PerfiladorWorkflowStatusMonitor(){
   setConfirm(()=>confirm);
   const schedule=(event?:Event)=>{if(event&&event.type!=='focus'&&(event as CustomEvent).detail?.projectId!==projectId)return;setStatus(null);clearTimeout(timer);timer=setTimeout(()=>void refresh(),500);};
   const names=['focus','perfilador:workflow-changed','perfilador:ordered-source-ready','perfilador:ordered-analysis-ready'];names.forEach(name=>window.addEventListener(name,schedule));schedule();
-  return()=>{controller.abort();clearTimeout(timer);names.forEach(name=>window.removeEventListener(name,schedule));setConfirm(null);setStatus(null);};
+  const planningDrafts=new Set<string>();
+  const planning=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.projectId!==projectId||!['objective','tasking'].includes(detail.source))return;if(detail.pending)planningDrafts.add(detail.source);else planningDrafts.delete(detail.source);setLocalPending(previous=>{const next={...previous};if(planningDrafts.size)next.objective='Hay cambios de planeación sin guardar. Revisa el objetivo y confirma el encargo antes de generar el informe.';else delete next.objective;return next;});};
+  window.addEventListener('perfilador:planning-draft',planning);
+  return()=>{controller.abort();clearTimeout(timer);names.forEach(name=>window.removeEventListener(name,schedule));window.removeEventListener('perfilador:planning-draft',planning);setConfirm(null);setStatus(null);};
  },[projectId,scope,user?.id,setConfirm,setStatus,setLocalPending]);
  useEffect(()=>{
   if(!flow?.status||!setLocalPending||project?.id!==projectId)return;

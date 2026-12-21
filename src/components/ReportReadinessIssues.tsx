@@ -1,0 +1,21 @@
+'use client';
+import {useEffect,useState} from 'react';
+import type {ReportReadyReason} from '@/utils/reportReadyGovernance';
+import {focusValidationTarget} from './FieldValidation';
+const labels:Record<string,string>={HYPOTHESIS_NOT_FORMULATED:'Guarda el objetivo revisado.',CANONICAL_GEOGRAPHY_NOT_VALID:'Confirma la geografía del expediente.',VALID_EVIDENCE_MISSING:'Carga y contextualiza al menos una evidencia utilizable.',VALID_FINDING_MISSING:'Revisa e incorpora una observación para el informe.',SUPPORTED_ANALYSIS_MISSING:'Confirma las evidencias y observaciones que sustentarán el análisis.',AI_ANALYSIS_PENDING_HUMAN_REVIEW:'Falta revisar el análisis utilizado en el informe.',MANDATORY_HUMAN_REVIEW_PENDING:'Falta confirmar la revisión de este elemento.',FINDING_UNSUPPORTED_OR_UNTRACEABLE:'Revisa el vínculo de esta observación con su evidencia de origen.',ANALYSIS_UNSUPPORTED_OR_UNTRACEABLE:'El análisis necesita vínculos verificables con sus fuentes.',REPORT_LINEAGE_UNRESOLVED:'Revisa la trazabilidad de este elemento antes de incorporarlo.',CRITICAL_EVIDENCE_INTEGRITY_FAILURE:'No se pudo verificar la integridad de este archivo. Revisa su origen; no edites la evidencia para superar el control.'};
+const domainLabels:Record<string,string>={SOURCE_INTEGRITY:'integridad de la fuente',SWEEP_LIFECYCLE:'estado del barrido',GEOGRAPHY:'geografía',ANALYSIS:'análisis'};
+Object.assign(labels,{GEOGRAPHY_INVALID_OR_MISSING:'Falta una geografía válida y confirmada para el expediente.',SOURCE_NOT_AUTHORITATIVE_FOR_INSTITUTIONAL_REQUIREMENT:'Este insumo no satisface la autoridad de fuente requerida. Revisa su origen y admisión.',UNTRUSTED_SOURCE_USED_AS_AUTHORITATIVE:'Un insumo sin autoridad acreditada está utilizado como soporte institucional. Revisa su incorporación y conserva el original.',FAILED_SWEEP_USED_AS_REPORT_SUPPORT:'Un barrido fallido, cancelado o vencido está utilizado como soporte. Revisa su resultado antes de incorporarlo al informe.'});
+export function reportIssueTarget(reason:ReportReadyReason):string{
+ if(reason.domain==='GEOGRAPHY')return 'report-readiness-geography';if(reason.domain==='HYPOTHESIS')return 'objective-text';
+ if(reason.itemId&&typeof document!=='undefined'){const node=Array.from(document.querySelectorAll<HTMLElement>('[data-resource-id]')).find(node=>node.dataset.resourceId===reason.itemId);if(node?.id)return node.id;}
+ if(reason.domain==='ANALYSIS'||reason.domain==='LINEAGE')return 'report-readiness-analysis';
+ if(['HUMAN_VALIDATION','FINDING','FORENSIC_INTEGRITY','EVIDENCE','SOURCE_INTEGRITY'].includes(reason.domain))return 'perfilador-step-album';
+ return reason.domain==='SWEEP_LIFECYCLE'?'report-readiness-sweeps':'institutional-report-downloads';
+}
+export function ReportReadinessIssues({reasons}:{reasons:ReportReadyReason[]}){
+ const unique=reasons.filter((r,i)=>reasons.findIndex(v=>v.code===r.code&&v.itemId===r.itemId)===i);
+ const [highlight,setHighlight]=useState<ReportReadyReason|null>(null),signature=unique.map(r=>r.code+':'+r.itemId).join('|');
+ useEffect(()=>{if(!highlight||!reasons.some(r=>r.code===highlight.code&&r.itemId===highlight.itemId))return;const node=document.getElementById(reportIssueTarget(highlight));if(!node?.dataset.resourceId)return;const border=node.style.borderColor,outline=node.style.outline,label=node.getAttribute('aria-label');node.style.borderColor='#ef4444';node.style.outline='2px solid #ef4444';node.setAttribute('aria-label',labels[highlight.code]??'Elemento pendiente de revisión para el informe');return()=>{node.style.borderColor=border;node.style.outline=outline;if(label===null)node.removeAttribute('aria-label');else node.setAttribute('aria-label',label);};},[highlight,signature]);
+ if(!unique.length)return null;
+ return <div role="alert" className="rounded border border-red-500 p-3 text-sm"><p className="font-semibold">Pendientes concretos para el informe</p><ul className="mt-2 space-y-2">{unique.map((r,i)=><li key={r.code+':'+r.itemId+':'+i}><button type="button" className="text-left underline" onClick={()=>{const id=reportIssueTarget(r);focusValidationTarget(id);setHighlight(r);}}>{labels[r.code]??'Revisa este requisito de '+(domainLabels[r.domain]??'revisión institucional')+'.'}{r.itemId?' · Elemento '+r.itemId:''}</button></li>)}</ul></div>;
+}

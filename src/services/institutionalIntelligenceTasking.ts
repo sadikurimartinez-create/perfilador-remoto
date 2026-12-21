@@ -8,6 +8,7 @@ import { canonicalSemanticValue } from '@/utils/institutionalDocumentSemanticInt
 import { perfiladorAnalysisArea } from '@/utils/perfiladorAnalysisArea';
 import { TASKING_PROFILE, type IntelligenceTasking, type TaskingBindings, type TaskingState } from '@/types/intelligenceTasking';
 import { isIntelligenceTasking, taskingCanonical, validateTaskingPayload, validTaskingBindings } from '@/utils/intelligenceTasking';
+import {validateTaskingWithFields} from '@/utils/taskingFieldValidation';
 const digest = (v: unknown) => createHash('sha256').update(taskingCanonical(v)).digest('hex');
 type Reader = (ref: any) => Promise<any>;
 type Dependencies = { database: () => Firestore; authorize: typeof authorizeInstitutionalProjectAccess; now: () => Date };
@@ -69,7 +70,7 @@ export async function executeInstitutionalTasking(input: { session: unknown; pro
     if (input.confirm !== true) throw Error('TASKING_CONFIRMATION_REQUIRED');
     if (!validTaskingBindings(input.expectedBindings) || !state.expected_bindings || taskingCanonical(input.expectedBindings) !== taskingCanonical(state.expected_bindings)) throw Error('TASKING_SOURCE_CHANGED');
     if (!Number.isSafeInteger(input.expectedVersion) || Number(input.expectedVersion) < 0) throw Error('TASKING_INPUT_INVALID');
-    const payload = validateTaskingPayload(input.payload, deps.now()), actor = 'user:' + access.actor.institutionalUserId;
+    const payload = validateTaskingWithFields(input.payload, deps.now()), actor = 'user:' + access.actor.institutionalUserId;
     const confirmation_sha256 = digest({ payload, bindings: state.expected_bindings, actor });
     const retry = state.status === 'CURRENT' && state.current?.confirmation_sha256 === confirmation_sha256 && (input.expectedVersion === state.head_version || input.expectedVersion === state.head_version - 1);
     if (!retry && input.expectedVersion !== state.head_version) throw Error('TASKING_VERSION_CONFLICT');

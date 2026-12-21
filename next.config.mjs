@@ -11,7 +11,7 @@ const nextConfig = {
   serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist"],
   outputFileTracingIncludes: {
       '/api/pandillas/executive-panel': ['public/logos/*.png','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf'],
-      '/api/institutional/**': ['public/logos/*.png'],
+      '/api/institutional/**': ['public/logos/*.png','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf','node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf'],
       '/api/internal/mining-media-probe': ['node_modules/.cache/mining-media-runtime/linux/**/runtime/**'],
       '/api/incidencia/analyses/*/media': ['node_modules/.cache/mining-media-runtime/linux/**/runtime/bin/*','node_modules/.cache/mining-media-runtime/linux/**/runtime/lib/*','node_modules/.cache/mining-media-runtime/linux/**/runtime/etc/*','node_modules/.cache/mining-media-runtime/linux/**/runtime/NOTICE.txt'],
       '/api/incidencia/analyses/*/documents': ['node_modules/pdfjs-dist/legacy/build/pdf.mjs','node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','node_modules/pdfjs-dist/standard_fonts/**','node_modules/pdfjs-dist/cmaps/**'],

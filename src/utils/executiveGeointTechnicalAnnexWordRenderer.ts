@@ -246,7 +246,7 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
   const children = [
     ...(options.integrated?[]:[...(options.exportMode==='DRAFT'?[para('BORRADOR — NO ES PAQUETE INSTITUCIONAL')]:[]),
     ...InstitutionalBrandManager.createCoverIdentity(TECHNICAL_ANNEX_OFFICIAL_TITLE,options.institutionalLogos),
-    para('Número de expediente: '+annexModel.identity.numeroExpediente,{bold:true,align:AlignmentType.CENTER}),
+    para('Número de expediente: '+annexModel.identity.numeroExpediente,{bold:true,align:AlignmentType.CENTER,preserveSource:true}),
     para('Nombre del expediente: '+annexModel.identity.nombreExpediente,{align:AlignmentType.CENTER}),
     para('Clasificación: '+annexModel.identity.clasificacion,{align:AlignmentType.CENTER}),
     para('Fecha de emisión: '+formatInstitutionalDate(annexModel.identity.fecha),{align:AlignmentType.CENTER}),new Paragraph({children:[new PageBreak()]})]),

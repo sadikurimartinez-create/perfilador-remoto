@@ -1,0 +1,53 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os'),ts=require('typescript');
+const options={module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true};
+const compile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:options}).outputText;
+test('actual planning controls retain focus and drafts, locate errors in closed sections, and preserve version conflicts',{timeout:180000},async()=>{
+ const puppeteer=require('puppeteer-core'),profile=fs.mkdtempSync(path.join(os.tmpdir(),'perfilador-planning-test-'));
+ const browser=await puppeteer.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',userDataDir:profile,headless:true,args:['--no-sandbox','--disable-gpu']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.setRequestInterception(true);page.on('request',request=>request.abort());
+  const modules=Object.fromEntries([['react','react','react.development.js'],['react-dom','react-dom','react-dom.development.js'],['react-dom/client','react-dom','react-dom-client.development.js'],['scheduler','scheduler','scheduler.development.js']].map(([id,pkg,file])=>[id,fs.readFileSync(path.join(path.dirname(require.resolve(pkg+'/package.json')),'cjs',file),'utf8')]));
+  await page.evaluate(modules=>{window.process={env:{NODE_ENV:'test'}};const cache={};const load=id=>{if(cache[id])return cache[id].exports;const module={exports:{}};cache[id]=module;new Function('require','module','exports',modules[id])(load,module,module.exports);return module.exports;};window.React=load('react');window.ReactDOM=load('react-dom/client');},modules);
+  const testSource=ts.createSourceFile('fixture.ts',fs.readFileSync('tests/testPerfiladorPlanningValidation.test.ts','utf8'),ts.ScriptTarget.Latest,true);
+  const fixtureNode=testSource.statements.find(node=>ts.isVariableStatement(node)&&node.declarationList.declarations.some(declaration=>declaration.name.getText(testSource)==='fixture'));
+  assert(fixtureNode);
+  await page.evaluate(({codes,fixture})=>{
+   const load=(code,dependencies={})=>{const module={exports:{}};new Function('require','module','exports',code)(id=>{if(id==='react')return window.React;if(id in dependencies)return dependencies[id];throw Error('UNEXPECTED_IMPORT:'+id);},module,module.exports);return module.exports;};
+   const types=load(codes.types),canonical=load(codes.canonical,{'@/types/intelligenceTasking':types,'@/utils/visibleDocumentSanitizer':{sanitizeVisibleDocumentText:value=>value}}),fields=load(codes.fields,{'@/types/intelligenceTasking':types,'./intelligenceTasking':canonical}),validation=load(codes.validation);
+   const factory=load(fixture).fixture,initial=factory();
+   window.api={confirmed:0,failConflict:false,stored:structuredClone(initial)};
+   const state=()=>({project_id:'fixture',status:'CURRENT',head_version:1,expected_bindings:{},writable:true,current:{payload:structuredClone(window.api.stored),confirmed_at:'2026-02-03T15:00:00Z'},objective_text:'Objetivo previamente guardado.'});
+   const panel=load(codes.panel,{'@/context/ProjectContext':{useProject:()=>({project:{id:'fixture',analysisObjective:{contentSha256:'fixture'}},isReadOnly:false})},'@/context/AuthContext':{useAuth:()=>({user:{id:'synthetic'}})},'@/types/intelligenceTasking':types,'@/utils/intelligenceTasking':canonical,'@/utils/taskingFieldValidation':fields,'./FieldValidation':validation,'@/services/intelligenceTaskingClient':{readIntelligenceTasking:async()=>state(),confirmIntelligenceTasking:async(_id,payload)=>{window.api.confirmed++;if(window.api.failConflict){window.api.failConflict=false;throw Error('TASKING_VERSION_CONFLICT');}window.api.stored=structuredClone(payload);return state();},suggestIntelligenceTasking:async()=>{throw Error('UNREQUESTED_AI');}}}).IntelligenceTaskingPanel;
+   window.ReactDOM.createRoot(document.body.appendChild(document.createElement('main'))).render(window.React.createElement(panel));
+  },{codes:{types:compile('src/types/intelligenceTasking.ts'),canonical:compile('src/utils/intelligenceTasking.ts'),fields:compile('src/utils/taskingFieldValidation.ts'),validation:compile('src/components/FieldValidation.tsx'),panel:compile('src/components/IntelligenceTaskingPanel.tsx')},fixture:ts.transpileModule(fixtureNode.getText(testSource),{compilerOptions:options}).outputText});
+  await page.waitForFunction(()=>document.querySelector('#planning-question')&&!document.querySelector('#planning-question').disabled);
+  await page.evaluate(()=>{window.originalControl=document.querySelector('#planning-question');});
+  await page.click('#planning-question');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.type('#planning-question','Pregunta revisada con datos sintéticos de prueba.');
+  assert(await page.evaluate(()=>window.originalControl===document.querySelector('#planning-question')),'typing must not remount the controlled input');
+  await page.evaluate(()=>[...document.querySelectorAll('label')].find(label=>label.textContent.includes('No aplica un horario crítico')).querySelector('input').click());
+  await page.waitForFunction(()=>!document.querySelector('#planning-critical_window-intervals-0-start'));
+  await page.evaluate(()=>[...document.querySelectorAll('label')].find(label=>label.textContent.includes('No aplica un horario crítico')).querySelector('input').click());
+  await page.waitForFunction(()=>document.querySelector('#planning-critical_window-intervals-0-start')?.value==='22:00');
+  const closeB=()=>page.evaluate(()=>{const group=[...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith('B.'));group.open=false;});
+  await closeB();assert.equal(await page.$eval('#planning-question',el=>el.value),'Pregunta revisada con datos sintéticos de prueba.');
+  await page.click('#planning-question');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.press('Backspace');await page.keyboard.press('Tab');
+  await page.waitForFunction(()=>document.querySelector('#planning-question').getAttribute('aria-invalid')==='true');
+  await page.evaluate(()=>{const group=[...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith('C.'));group.open=true;});
+  await page.click('#planning-audience_destination-profiles input:checked');
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click());
+  await page.waitForFunction(()=>document.querySelector('#planning-audience_destination-profiles-error'));
+  assert.equal(await page.evaluate(()=>window.api.confirmed),0,'invalid input never reaches confirmation');
+  await page.evaluate(()=>{const group=[...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith('C.'));group.open=false;document.querySelector('a[href="#planning-audience_destination-profiles"]').click();});
+  await page.waitForFunction(()=>[...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith('C.')).open&&document.activeElement?.type==='checkbox');
+  await page.click('#planning-audience_destination-profiles input:nth-of-type(1)');
+  await page.click('#planning-question');await page.type('#planning-question','Pregunta corregida con datos sintéticos de prueba.');await page.keyboard.press('Tab');
+  await page.waitForFunction(()=>document.querySelector('#planning-question').getAttribute('aria-invalid')==='false');
+  await page.evaluate(()=>{window.api.failConflict=true;[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click();});
+  await page.waitForFunction(()=>document.body.textContent.includes('Cambió el encargo'));
+  assert.equal(await page.$eval('#planning-question',el=>el.value),'Pregunta corregida con datos sintéticos de prueba.');
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click());
+  await page.waitForFunction(()=>document.body.textContent.includes('Planeación confirmada y guardada'));
+  assert.equal(await page.evaluate(()=>window.api.stored.question),'Pregunta corregida con datos sintéticos de prueba.');assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});

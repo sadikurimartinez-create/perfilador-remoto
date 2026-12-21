@@ -16,6 +16,12 @@ export const PERFILADOR_FLOW_STEPS=[
  {id:'saved',label:'Dictámenes oficiales guardados'},
 ] as const;
 export type PerfiladorFlowStep=typeof PERFILADOR_FLOW_STEPS[number]['id'];
+export const PERFILADOR_FLOW_AREAS=[
+ {id:'evidence',label:'Expediente y evidencias',steps:['geography','clock','capture','album']},
+ {id:'planning',label:'Objetivo y planeación',steps:['objective']},
+ {id:'sources',label:'Fuentes y análisis',steps:['scince','denue','map','multimodal','incidence','gangs','cifa']},
+ {id:'delivery',label:'Revisión e informe',steps:['report','saved']},
+] as const;
 const titles:Record<string,PerfiladorFlowStep>={
  'Imágenes de la geografía y Reloj':'geography','Capturar y agregar fotografías':'capture',
  'Evidencia adicional':'capture','Hipótesis del expediente':'objective','Objetivo del Análisis':'objective','Contexto territorial INEGI':'scince',

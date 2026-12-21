@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   let correlationId='diagnostic-unavailable';
   try{correlationId=randomUUID();}catch{/* Constant fallback; correlation failure cannot affect the request. */}
   let stage:ReportDiagnosticStage='REQUEST_VALIDATION';
-  const headers = { "Cache-Control": "no-store" };
+  const headers:Record<string,string> = { "Cache-Control": "no-store",'X-Report-Correlation-Id':correlationId };
   if (request.headers.get("origin") !== new URL(request.url).origin || request.headers.get("sec-fetch-site") === "cross-site") return NextResponse.json({ error: "INVALID_ORIGIN" }, { status: 403, headers });
   try {
     const reader = request.body?.getReader();
@@ -135,9 +135,11 @@ export async function POST(request: Request) {
         source=bound.source;revalidate=bound.revalidate;
         await revalidate();
       }
+      stage='REPORT_DOCUMENT_ASSETS';
+      const documentEmblems=await serverDocumentEmblems(source.project.documentGovernance.module,source.project.documentGovernance.classification);
       stage='MODELS';
       reportMemoryDiagnostic('PACKAGE_REBUILD_START');
-      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{charts:materializeReservedDescriptiveCharts,admit,documentEmblems:await serverDocumentEmblems(source.project.documentGovernance.module,source.project.documentGovernance.classification),diagnosticStage:reportMemoryDiagnostic,releaseMemory:releaseInstitutionalReportWorkingMemory,visuals:async(models,generatedAt)=>{
+      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{charts:materializeReservedDescriptiveCharts,admit,documentEmblems,diagnosticStage:reportMemoryDiagnostic,releaseMemory:releaseInstitutionalReportWorkingMemory,visuals:async(models,generatedAt)=>{
         stage='VISUALS';const visual=await materializeAuthorizedVisualSnapshot(source,generatedAt,{models:async()=>models});
         stage='DOCX_PDF';return visual;
       }});
@@ -164,6 +166,8 @@ export async function POST(request: Request) {
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
+    const exactCode=error instanceof Error?error.message:'';
+    if(['TASKING_CONFIRMED_CURRENT_REQUIRED','TASKING_NOT_CONFIRMED','TASKING_ACCESS_DENIED','DOCUMENT_CLASSIFICATION_REQUIRED','DOCUMENT_IDENTITY_INVALID','DOCUMENT_REQUEST_CONFLICT','DOCUMENT_MODULE_CONFLICT','CLASSIFICATION_INPUT_CHANGED','CLASSIFICATION_DECISION_REQUIRED','CLASSIFICATION_AUDIT_INVALID','MULTIMODAL_IMAGE_CHANGED'].includes(exactCode))headers['X-Report-Error-Code']=exactCode;
     // Report only actionable, known WA/tasking states. Unknown failures keep the closed boundary.
     if(error instanceof Error&&['TASKING_CONFIRMED_CURRENT_REQUIRED','TASKING_NOT_CONFIRMED','TASKING_ACCESS_DENIED'].includes(error.message))
       return NextResponse.json({error:error.message,artifactsGenerated:false},{status:error.message==='TASKING_ACCESS_DENIED'?403:409,headers});
@@ -200,6 +204,7 @@ export async function POST(request: Request) {
             ? ` leftSource=${safeReportInputSource(originalError.leftSource)} rightSource=${safeReportInputSource(originalError.rightSource)}` : ""}`);
       } catch { /* Diagnostic transport must not affect the public response. */ }
     } else logReportDiagnostic(correlationId,stage,code);
+    headers['X-Report-Error-Code']=stage==='REPORT_DOCUMENT_ASSETS'?'REPORT_DOCUMENT_ASSETS_UNAVAILABLE':directCode??code;
     return NextResponse.json({ error: "REPORT_BOUNDARY_DENIED" }, { status: 403, headers });
   }
 }
