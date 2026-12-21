@@ -4,6 +4,7 @@ const fs=require('fs'),path=require('path'),{spawnSync}=require('child_process')
 async function main(){
 const mediaRuntime=spawnSync(process.execPath,['scripts/prepare-mining-media-runtime.cjs'],{stdio:'inherit',env:process.env});if(mediaRuntime.status!==0)throw Error('MINING_MEDIA_RUNTIME_UNAVAILABLE');
 const field=spawnSync(process.execPath,["scripts/probe-field-creation-policy.cjs"],{stdio:"inherit",env:process.env});if(field.status!==0)throw Error("FIELD_OPERATOR_POLICY_PROBE_FAILED");
+const executive=spawnSync(process.execPath,['scripts/probe-pandillas-executive-programs.cjs'],{stdio:'inherit',env:process.env});if(executive.status!==0)throw Error('PANDILLAS_EXECUTIVE_EXACT_PROBE_FAILED');
 console.log(JSON.stringify({status:'INCIDENCE_SHARED_CORPUS_TEMPORAL_POLICY',policy:'VERIFIED_SOURCE_REGISTRY_INTERSECTION',legacyGlobalEnvelopeApplied:false}));
 const perfilador=spawnSync(process.execPath,['scripts/probe-perfilador-runtime.cjs'],{stdio:'inherit',env:process.env});if(perfilador.status!==0)throw Error('PERFILADOR_RUNTIME_PROBE_FAILED');
 if(process.env.PERFILADOR_VERIFY_PROJECT_ID){const exact=spawnSync(process.execPath,['scripts/probe-perfilador-project-flow.cjs'],{stdio:'inherit',env:process.env});if(exact.status!==0)throw Error('PERFILADOR_EXACT_PROJECT_FLOW_FAILED');}
