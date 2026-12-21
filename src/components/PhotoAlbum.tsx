@@ -2,7 +2,7 @@
 import {PerfiladorMultimodalPanel} from "./PerfiladorMultimodalPanel";
 import {OrderedFlowAnalysisPanel} from '@/components/OrderedFlowAnalysisPanel';
 import {AnalysisObjectivePanel} from "./AnalysisObjectivePanel";
-import {PerfiladorFlowSection,usePerfiladorWorkflow} from './PerfiladorWorkflow';
+import {PerfiladorFlowSection,PerfiladorReportActions,usePerfiladorWorkflow} from './PerfiladorWorkflow';
 import {registeredSweepProgress} from '@/utils/perfiladorWorkflow';
 import {ReplacedPhotoHistory} from "./ReplacedPhotoHistory";
 import {storedInstitutionalReportDownloadUrl,downloadStoredInstitutionalReport} from '@/utils/downloadStoredInstitutionalReport';
@@ -4042,7 +4042,8 @@ return (
                 {pendingEvidenceState.status==='ERROR'&&<button type="button" onClick={pendingEvidenceState.retry} className="ml-2 underline">Reintentar comprobación</button>}
               </div>}
 
-      <InstitutionalReportDownloads busy={reportGenerationBusy} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} />
+      <PerfiladorReportActions><InstitutionalReportDownloads busy={reportGenerationBusy} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} /></PerfiladorReportActions>
+      <button type="button" className="rounded border border-cyan-600 px-4 py-2" onClick={()=>focusValidationTarget('institutional-report-downloads')}>Ir a los botones PDF y Word</button>
               <PerfiladorFlowSection step="album"><div id="report-readiness-analysis">{!institutionalProducts.readyForInstitutionalReport && (
                 ((reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly) || showInstitutionalAnalysisCreationTrigger) && (
                   <div className="space-y-3">

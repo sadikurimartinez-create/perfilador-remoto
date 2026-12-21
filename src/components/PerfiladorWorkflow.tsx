@@ -5,13 +5,14 @@ import {PERFILADOR_FLOW_STEPS,PERFILADOR_FLOW_AREAS,type PerfiladorFlowStep} fro
 import {focusValidationTarget} from './FieldValidation';
 import {processClockStore} from '@/utils/processClock';
 import type {WorkflowReadiness} from '@/utils/perfiladorWorkflowReadiness';
-type Slots=Partial<Record<PerfiladorFlowStep,HTMLDivElement>>;
-const Workflow=createContext<{projectId:string;slots:Slots;register:(id:PerfiladorFlowStep,node:HTMLDivElement|null)=>void;status:WorkflowReadiness|null;setStatus:React.Dispatch<React.SetStateAction<WorkflowReadiness|null>>;localPending:Partial<Record<PerfiladorFlowStep,string>>;setLocalPending:React.Dispatch<React.SetStateAction<Partial<Record<PerfiladorFlowStep,string>>>>;confirm:((step:PerfiladorFlowStep)=>Promise<void>)|null;setConfirm:React.Dispatch<React.SetStateAction<((step:PerfiladorFlowStep)=>Promise<void>)|null>>}|null>(null);
+type WorkflowSlot=PerfiladorFlowStep|'report-actions';
+type Slots=Partial<Record<WorkflowSlot,HTMLDivElement>>;
+const Workflow=createContext<{projectId:string;slots:Slots;register:(id:WorkflowSlot,node:HTMLDivElement|null)=>void;status:WorkflowReadiness|null;setStatus:React.Dispatch<React.SetStateAction<WorkflowReadiness|null>>;localPending:Partial<Record<PerfiladorFlowStep,string>>;setLocalPending:React.Dispatch<React.SetStateAction<Partial<Record<PerfiladorFlowStep,string>>>>;confirm:((step:PerfiladorFlowStep)=>Promise<void>)|null;setConfirm:React.Dispatch<React.SetStateAction<((step:PerfiladorFlowStep)=>Promise<void>)|null>>}|null>(null);
 const CurrentStep=createContext<PerfiladorFlowStep|null>(null);
 const emptyProcesses:ReturnType<typeof processClockStore.getSnapshot>=[];
 export function PerfiladorWorkflow({projectId,children}:{projectId:string;children:ReactNode}){
  const [slots,setSlots]=useState<Slots>({}),[status,setStatus]=useState<WorkflowReadiness|null>(null),[localPending,setLocalPending]=useState<Partial<Record<PerfiladorFlowStep,string>>>({}),[confirm,setConfirm]=useState<((step:PerfiladorFlowStep)=>Promise<void>)|null>(null);
- const register=useCallback((id:PerfiladorFlowStep,node:HTMLDivElement|null)=>setSlots(previous=>{
+ const register=useCallback((id:WorkflowSlot,node:HTMLDivElement|null)=>setSlots(previous=>{
   if(previous[id]===(node??undefined))return previous;
   const next={...previous};if(node)next[id]=node;else delete next[id];return next;
  }),[]);
@@ -20,6 +21,11 @@ export function PerfiladorWorkflow({projectId,children}:{projectId:string;childr
 }
 export function usePerfiladorWorkflow(){return useContext(Workflow);}
 export function usePerfiladorFlowStep(){return useContext(CurrentStep);}
+/** Move the existing controls into the visible navigation; generation remains in PhotoAlbum. */
+export function PerfiladorReportActions({children}:{children:ReactNode}){
+ const flow=usePerfiladorWorkflow();if(!flow)return <>{children}</>;
+ const target=flow.slots['report-actions'];return target?createPortal(children,target):null;
+}
 export function PerfiladorFlowSection({step,children}:{step:PerfiladorFlowStep;children:ReactNode}){
  const flow=usePerfiladorWorkflow();
  if(!flow)return <>{children}</>;
@@ -27,7 +33,7 @@ export function PerfiladorFlowSection({step,children}:{step:PerfiladorFlowStep;c
  return target?createPortal(<CurrentStep.Provider value={step}>{children}</CurrentStep.Provider>,target):null;
 }
 function StepHost({step,number}:{step:typeof PERFILADOR_FLOW_STEPS[number];number:number}){
- const flow=usePerfiladorWorkflow()!,[open,setOpen]=useState(number===1||step.id==='objective'),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ const flow=usePerfiladorWorkflow()!,[open,setOpen]=useState(number===1||step.id==='objective'||step.id==='report'),[saving,setSaving]=useState(false),[error,setError]=useState('');
  const state=flow.status?.steps.find(v=>v.step===step.id),local=flow.localPending[step.id],messages=[...(state?.pending??[]),...(local?[local]:[])],complete=state?.confirmed===true&&messages.length===0;
  const confirm=async()=>{if(!flow.confirm||saving)return;setSaving(true);setError('');try{await flow.confirm(step.id);}catch(e){setError(e instanceof Error?e.message:'No se confirmó el bloque.');}finally{setSaving(false);}};
  const ref=useCallback((node:HTMLDivElement|null)=>flow.register(step.id,node),[flow.register,step.id]);
@@ -45,8 +51,10 @@ function StepHost({step,number}:{step:typeof PERFILADOR_FLOW_STEPS[number];numbe
 }
 export function PerfiladorFlowNavigation(){
  const flow=usePerfiladorWorkflow();
+ const register=flow?.register;
+ const reportActionsRef=useCallback((node:HTMLDivElement|null)=>register?.('report-actions',node),[register]);
  const next=PERFILADOR_FLOW_STEPS.find(step=>flow?.localPending[step.id]||flow?.status?.steps.find(s=>s.step===step.id)?.pending.length);
- return <nav aria-label="Flujo ordenado del expediente" className="print:hidden rounded-xl border border-slate-600 bg-slate-900 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-100">Flujo del análisis</p>{next&&<button type="button" className="rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>focusValidationTarget('perfilador-step-'+next.id)}>Ir al siguiente pendiente</button>}</div><ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PERFILADOR_FLOW_AREAS.map((area,i)=><li key={area.id} className="rounded-lg border border-slate-600 p-3"><a className="font-semibold" href={'#perfilador-area-'+area.id}>{i+1}. {area.label}</a><ul className="mt-2 space-y-1">{area.steps.map(id=>{const step=PERFILADOR_FLOW_STEPS.find(s=>s.id===id)!,state=flow?.status?.steps.find(v=>v.step===id),pending=Boolean(flow?.localPending[id]||state?.pending.length),complete=state?.confirmed===true&&!pending;return <li key={id}><a className={'block rounded p-2 text-xs '+(pending?'text-red-200':complete?'text-green-300':'text-slate-200')} href={'#perfilador-step-'+id} onClick={event=>{event.preventDefault();focusValidationTarget('perfilador-step-'+id);}}>{step.label}{pending?' · Pendiente':complete?' · Completo':''}</a></li>;})}</ul></li>)}</ol></nav>;
+ return <nav aria-label="Flujo ordenado del expediente" className="print:hidden rounded-xl border border-slate-600 bg-slate-900 p-4"><div ref={reportActionsRef} className="mb-4"/><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-100">Flujo del análisis</p>{next&&<button type="button" className="rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>focusValidationTarget('perfilador-step-'+next.id)}>Ir al siguiente pendiente</button>}</div><ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PERFILADOR_FLOW_AREAS.map((area,i)=><li key={area.id} className="rounded-lg border border-slate-600 p-3"><a className="font-semibold" href={'#perfilador-area-'+area.id}>{i+1}. {area.label}</a><ul className="mt-2 space-y-1">{area.steps.map(id=>{const step=PERFILADOR_FLOW_STEPS.find(s=>s.id===id)!,state=flow?.status?.steps.find(v=>v.step===id),pending=Boolean(flow?.localPending[id]||state?.pending.length),complete=state?.confirmed===true&&!pending;return <li key={id}><a className={'block rounded p-2 text-xs '+(pending?'text-red-200':complete?'text-green-300':'text-slate-200')} href={'#perfilador-step-'+id} onClick={event=>{event.preventDefault();focusValidationTarget('perfilador-step-'+id);}}>{step.label}{pending?' · Pendiente':complete?' · Completo':''}</a></li>;})}</ul></li>)}</ol></nav>;
 }
 export function PerfiladorFlowHosts(){
  const active=useSyncExternalStore(processClockStore.subscribe,processClockStore.getSnapshot,()=>emptyProcesses);
