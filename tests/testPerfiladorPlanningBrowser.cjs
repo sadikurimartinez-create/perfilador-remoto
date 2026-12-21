@@ -18,11 +18,12 @@ test('actual planning controls retain focus and drafts, locate errors in closed 
    const factory=load(fixture).fixture,initial=factory();
    window.api={confirmed:0,failConflict:false,stored:structuredClone(initial)};
    const state=()=>({project_id:'fixture',status:'CURRENT',head_version:1,expected_bindings:{},writable:true,current:{payload:structuredClone(window.api.stored),confirmed_at:'2026-02-03T15:00:00Z'},objective_text:'Objetivo previamente guardado.'});
-   const panel=load(codes.panel,{'@/context/ProjectContext':{useProject:()=>({project:{id:'fixture',analysisObjective:{contentSha256:'fixture'}},isReadOnly:false})},'@/context/AuthContext':{useAuth:()=>({user:{id:'synthetic'}})},'@/types/intelligenceTasking':types,'@/utils/intelligenceTasking':canonical,'@/utils/taskingFieldValidation':fields,'./FieldValidation':validation,'@/services/intelligenceTaskingClient':{readIntelligenceTasking:async()=>state(),confirmIntelligenceTasking:async(_id,payload)=>{window.api.confirmed++;if(window.api.failConflict){window.api.failConflict=false;throw Error('TASKING_VERSION_CONFLICT');}window.api.stored=structuredClone(payload);return state();},suggestIntelligenceTasking:async()=>{throw Error('UNREQUESTED_AI');}}}).IntelligenceTaskingPanel;
+   const panel=load(codes.panel,{'@/context/ProjectContext':{useProject:()=>({project:{id:'fixture',analysisObjective:{contentSha256:'fixture'}},isReadOnly:false})},'@/context/AuthContext':{useAuth:()=>({user:{id:'synthetic'}})},'@/types/intelligenceTasking':types,'@/utils/intelligenceTasking':canonical,'@/utils/taskingFieldValidation':fields,'./FieldValidation':validation,'./IncidencePlanningSummary':{IncidencePlanningSummary:()=>null},'@/services/intelligenceTaskingClient':{readIntelligenceTasking:async()=>state(),confirmIntelligenceTasking:async(_id,payload)=>{window.api.confirmed++;if(window.api.failConflict){window.api.failConflict=false;throw Error('TASKING_VERSION_CONFLICT');}window.api.stored=structuredClone(payload);return state();},suggestIntelligenceTasking:async()=>{throw Error('UNREQUESTED_AI');}}}).IntelligenceTaskingPanel;
    window.ReactDOM.createRoot(document.body.appendChild(document.createElement('main'))).render(window.React.createElement(panel));
   },{codes:{types:compile('src/types/intelligenceTasking.ts'),canonical:compile('src/utils/intelligenceTasking.ts'),fields:compile('src/utils/taskingFieldValidation.ts'),validation:compile('src/components/FieldValidation.tsx'),panel:compile('src/components/IntelligenceTaskingPanel.tsx')},fixture:ts.transpileModule(fixtureNode.getText(testSource),{compilerOptions:options}).outputText});
   await page.waitForFunction(()=>document.querySelector('#planning-question')&&!document.querySelector('#planning-question').disabled);
   await page.evaluate(()=>{window.originalControl=document.querySelector('#planning-question');});
+  await page.evaluate(()=>{document.querySelector('#planning-question').closest('details').open=true;});
   await page.click('#planning-question');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.type('#planning-question','Pregunta revisada con datos sintéticos de prueba.');
   assert(await page.evaluate(()=>window.originalControl===document.querySelector('#planning-question')),'typing must not remount the controlled input');
   await page.evaluate(()=>[...document.querySelectorAll('label')].find(label=>label.textContent.includes('No aplica un horario crítico')).querySelector('input').click());
@@ -44,10 +45,24 @@ test('actual planning controls retain focus and drafts, locate errors in closed 
   await page.click('#planning-question');await page.type('#planning-question','Pregunta corregida con datos sintéticos de prueba.');await page.keyboard.press('Tab');
   await page.waitForFunction(()=>document.querySelector('#planning-question').getAttribute('aria-invalid')==='false');
   await page.evaluate(()=>{window.api.failConflict=true;[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click();});
-  await page.waitForFunction(()=>document.body.textContent.includes('Cambió el encargo'));
+  await page.waitForFunction(()=>document.body.textContent.includes('Cambió el encargo')).catch(async error=>{throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>({api:window.api,alerts:[...document.querySelectorAll('[role=alert]')].map(el=>el.textContent)}))));});
   assert.equal(await page.$eval('#planning-question',el=>el.value),'Pregunta corregida con datos sintéticos de prueba.');
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click());
   await page.waitForFunction(()=>document.body.textContent.includes('Planeación confirmada y guardada'));
-  assert.equal(await page.evaluate(()=>window.api.stored.question),'Pregunta corregida con datos sintéticos de prueba.');assert.deepEqual(errors,[]);
+  assert.equal(await page.evaluate(()=>window.api.stored.question),'Pregunta corregida con datos sintéticos de prueba.');await page.evaluate(()=>{[...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.startsWith('D.')).open=true;});
+  const originalHypothesis=await page.$eval('#planning-initial_hypotheses-0-text',el=>el.value);
+  await page.evaluate(()=>document.querySelector('input[name="hypotheses-fixture"]').click());
+  await page.waitForFunction(()=>!document.querySelector('#planning-initial_hypotheses-0-text'));
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Confirmar planeación revisada').click());
+  await page.waitForFunction(()=>window.api.stored.initial_hypotheses.length===0);
+  await page.evaluate(()=>document.querySelectorAll('input[name="hypotheses-fixture"]')[1].click());
+  await page.waitForSelector('#planning-initial_hypotheses-0-text');
+  // A committed new version starts without hypotheses; enabling them requests a new draft.
+  assert.equal(await page.$eval('#planning-initial_hypotheses-0-text',el=>el.value),'');
+  await page.type('#planning-initial_hypotheses-0-text',originalHypothesis);
+  await page.evaluate(()=>document.querySelector('input[name="hypotheses-fixture"]').click());
+  await page.evaluate(()=>document.querySelectorAll('input[name="hypotheses-fixture"]')[1].click());
+  assert.equal(await page.$eval('#planning-initial_hypotheses-0-text',el=>el.value),originalHypothesis);
+  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

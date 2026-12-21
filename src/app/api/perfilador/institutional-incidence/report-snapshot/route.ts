@@ -3,6 +3,12 @@ import {cookies} from 'next/headers';
 import {createSharedIncidenceReportSnapshotService} from '@/services/sharedIncidenceReportSnapshotService';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=90;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie','X-Content-Type-Options':'nosniff'}});
+export async function GET(req:Request){
+  if(req.headers.get('sec-fetch-site')==='cross-site')return reply({error:'SHARED_INCIDENCE_DENIED'},403);
+  const token=(await cookies()).get('ceipol_session')?.value;if(!token)return reply({error:'SHARED_INCIDENCE_UNAUTHENTICATED'},401);
+  try{return reply(await createSharedIncidenceReportSnapshotService().read(token,new URL(req.url).searchParams.get('projectId')));}
+  catch(e){const code=e instanceof Error?e.message:'';return reply({error:code==='SHARED_INCIDENCE_DENIED'?code:code==='SHARED_INCIDENCE_INVALID'?code:'SHARED_INCIDENCE_SNAPSHOT_UNAVAILABLE'},code==='SHARED_INCIDENCE_DENIED'?403:code==='SHARED_INCIDENCE_INVALID'?400:503);}
+}
 export async function POST(req:Request){
   if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('sec-fetch-site')==='cross-site')return reply({error:'SHARED_INCIDENCE_DENIED'},403);
   const token=(await cookies()).get('ceipol_session')?.value;if(!token)return reply({error:'SHARED_INCIDENCE_UNAUTHENTICATED'},401);

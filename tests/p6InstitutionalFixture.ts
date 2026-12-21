@@ -83,7 +83,7 @@ function observed(geo: any): any {
 }
 
 
-export function p6Fixture(type: "INDIVIDUAL" | "CORRIDOR" | "POLYGON" = "INDIVIDUAL") {
+export function p6Fixture(type: "INDIVIDUAL" | "CORRIDOR" | "POLYGON" = "INDIVIDUAL", options: {objectiveOnly?:boolean} = {}) {
  const geo = buildCanonicalProjectGeography({ projectId:"exp", geographyId:"geo", type, now:1, points: type === "INDIVIDUAL" ? [{lat:21.881,lng:-102.291}] : type === "CORRIDOR" ? [{lat:21.881,lng:-102.291},{lat:21.9,lng:-102.28},{lat:21.92,lng:-102.27}] : [{lat:21.88,lng:-102.30},{lat:21.88,lng:-102.28},{lat:21.90,lng:-102.28},{lat:21.90,lng:-102.30}] });
  const data=incidenceInput(); data.geography=geo;
  data.visualProducts.forEach((v:any)=>v.visualType="STATISTICAL_CHART");
@@ -111,6 +111,9 @@ export function p6Fixture(type: "INDIVIDUAL" | "CORRIDOR" | "POLYGON" = "INDIVID
  data.denuePois=[{...native("denue","DENUE"),source:"DENUE",provider:"INEGI_DENUE",territorialStatus:"INSTITUTIONAL",id:"denue",name:"Comercio observado",nombre:"Comercio observado",lat:21.881,lng:-102.291,activityCode:"461110",scian:"461110",activity:"Comercio"}];
  data.scinceContext=type==="INDIVIDUAL" ? {publicationStatus:"PUBLISHABLE",territorialFreshness:"CURRENT",snapshot:buildScinceCanonicalSnapshot({...observed(geo), projectId:"exp"}),reason:null} : {publicationStatus:"NOT_PUBLISHABLE_MISSING",territorialFreshness:"MISSING",snapshot:null,reason:"SCINCE: cobertura topológica no disponible para este ámbito; ausente declarado."};
  data.disclosures=[{message:"Fixture offline: ninguna adquisición real ni certificación."}];
+ if(options.objectiveOnly){
+  data.hypothesis=buildReportChapter0Hypothesis({id:"exp",analysisObjective:{schema:"ANALYSIS_OBJECTIVE_V1",origin:"HUMAN_CONFIRMED",id:"analysis-objective-v1",projectId:"exp",geographyId:"geo",text:"Describir condiciones del entorno para orientar verificaciones preventivas.",version:1,authorId:"user:PPC-fixture",authorUsername:"PPC-fixture",createdAt:time,previousId:null,contentSha256:"a".repeat(64)}});
+ }
  const executive=buildExecutiveGeointReportModel(data,{documentIdentity:{numeroExpediente:`01102026-P6-${type}`,projectId:"exp"},nombreExpediente:`QA offline ${type}`,personaPerfiladora:"PPC fixture",fecha:time});
  const composition=buildExecutiveVisualComposition(executive,data,{canonicalPrincipalOnly:true,principalMapSpec:buildExecutiveCanonicalTerritorialMapSpec(geo),citedVisualIds:data.visualProducts.map((x:any)=>x.visualId).concat(["photo","street-view"])});
  const document=buildExecutiveGeointReportDocumentModel(executive,composition,data,{enforceSemanticIntegrity:true});

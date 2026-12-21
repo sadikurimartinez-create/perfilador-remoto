@@ -1,4 +1,6 @@
-export const TASKING_PROFILE = 'INTELLIGENCE_TASKING_PROFILE_V1' as const;
+export const LEGACY_TASKING_PROFILE = 'INTELLIGENCE_TASKING_PROFILE_V1' as const;
+export const TASKING_PROFILE = 'INTELLIGENCE_TASKING_PROFILE_V2' as const;
+export type TaskingProfile=typeof TASKING_PROFILE|typeof LEGACY_TASKING_PROFILE;
 export const TASKING_AUDIENCES = ['POLICE_OPERATIONS', 'PREVENTION', 'MUNICIPAL_SERVICES', 'STRATEGIC_DIRECTION'] as const;
 export const TASKING_SOURCES = ['C5I', 'SCINCE', 'DENUE', 'OSINT', 'FIELD', 'STREET_VIEW', 'PANDILLAS', 'WA5'] as const;
 export type TaskingPayload = {
@@ -16,7 +18,7 @@ export type TaskingPayload = {
 };
 export type TaskingBindings = { objective_id: string; objective_version: number; objective_sha256: string; geography_id: string; geography_revision: string; contextual_area_ref: string };
 export type IntelligenceTasking = {
-  schema: typeof TASKING_PROFILE; project_id: string; id: string; tasking_id: string; version: number; previous_version_ref: string | null;
+  schema: TaskingProfile; project_id: string; id: string; tasking_id: string; version: number; previous_version_ref: string | null;
   authored_by: string; confirmed_by: string; confirmed_at: string; review_status: 'HUMAN_CONFIRMED';
   bindings: TaskingBindings; payload: TaskingPayload; confirmation_sha256: string; content_sha256: string;
 };

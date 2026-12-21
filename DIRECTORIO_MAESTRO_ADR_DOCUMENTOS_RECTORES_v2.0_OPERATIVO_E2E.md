@@ -18,6 +18,8 @@ Base actualizada: 08/09/2026 · main · HEAD 8622a4d · origin/main 94c3f78 · 2
 
 
 # 0. HOJA DE RUTA OPERATIVA PARA MAÑANA
+Actualización funcional: la [adenda de objetivo y explicaciones opcionales V2](docs/ADR-020.31-ADDENDUM-OBJECTIVE-OPTIONAL-HYPOTHESES-V2.md) gobierna los estudios nuevos. Donde este directorio histórico exige una hipótesis inicial, V2 exige objetivo humano guardado y planeación confirmada; las explicaciones son opcionales. Los registros V1 y los productos históricos mantienen su contrato original. No se relajan revisión humana, procedencia, permisos ni condiciones de evidencia.
+
 Esta sección es el punto de entrada obligatorio antes de cualquier intervención durante el E2E. No sustituye los ADR; indica cuál debe consultarse y en qué orden.
 
 | Fase | Qué debe ocurrir | Documento/ADR rector | Gate antes de avanzar | Prohibición |

@@ -1,4 +1,4 @@
-import { TASKING_PROFILE, TASKING_AUDIENCES, TASKING_SOURCES, type IntelligenceTasking, type TaskingBindings, type TaskingPayload } from '@/types/intelligenceTasking';
+import { TASKING_PROFILE, LEGACY_TASKING_PROFILE, TASKING_AUDIENCES, TASKING_SOURCES, type TaskingProfile, type IntelligenceTasking, type TaskingBindings, type TaskingPayload } from '@/types/intelligenceTasking';
 import { sanitizeVisibleDocumentText } from '@/utils/visibleDocumentSanitizer';
 const fail = (): never => { throw Error('TASKING_INPUT_INVALID'); };
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -41,7 +41,10 @@ export function criticalTaskingSegments(window: TaskingPayload['critical_window'
   for (let i = 1; i < segments.length; i++) if (segments[i].iso_day === segments[i - 1].iso_day && segments[i].start_minute < segments[i - 1].end_minute) fail();
   return segments;
 }
-export function validateTaskingPayload(value: unknown, now = new Date()): TaskingPayload {
+export function isTaskingProfile(value:unknown):value is TaskingProfile{return value===TASKING_PROFILE||value===LEGACY_TASKING_PROFILE;}
+export function validateTaskingPayload(value: unknown, now = new Date(), profile:TaskingProfile=TASKING_PROFILE): TaskingPayload {
+  if(!isTaskingProfile(profile))fail();
+  const legacy=profile===LEGACY_TASKING_PROFILE;
   keys(value, ['question', 'decision_to_support', 'observation_period', 'cutoff_date', 'timezone', 'timezone_reason', 'critical_window', 'audience_destination', 'product_level', 'scope_tags', 'municipio_key', 'colonia', 'territorial_filter_origin', 'event_keywords', 'theme_not_applicable_reason', 'collection_plan', 'initial_hypotheses']);
   const v = value as unknown as TaskingPayload;
   const question = text(v.question, 10), decision_to_support = text(v.decision_to_support, 10);
@@ -62,11 +65,11 @@ export function validateTaskingPayload(value: unknown, now = new Date()): Taskin
   const municipio_key = nullable(v.municipio_key), colonia = nullable(v.colonia);
   if (!['ANALYST_DECLARED', 'UNKNOWN'].includes(v.territorial_filter_origin) || v.territorial_filter_origin === 'UNKNOWN' && (municipio_key !== null || colonia !== null)) fail();
   const theme_not_applicable_reason = v.theme_not_applicable_reason === null ? null : text(v.theme_not_applicable_reason, 10, 1000); if (!event_keywords.length && !theme_not_applicable_reason) fail();
-  if (!Array.isArray(v.collection_plan) || !v.collection_plan.length || v.collection_plan.length > 8) fail();
+  if (!Array.isArray(v.collection_plan) || legacy&&!v.collection_plan.length || v.collection_plan.length > 8) fail();
   const collection_plan = v.collection_plan.map(row => { keys(row, ['source', 'priority', 'question', 'expected_evidence', 'limitations', 'uses_confirmed_tasking_filters']); if (!TASKING_SOURCES.includes(row.source) || !Number.isInteger(row.priority) || row.priority < 1 || row.priority > 3 || row.uses_confirmed_tasking_filters !== true) fail(); return { source: row.source, priority: row.priority, question: text(row.question, 10), expected_evidence: text(row.expected_evidence, 10), limitations: text(row.limitations, 10), uses_confirmed_tasking_filters: true as const }; });
-  if (!Array.isArray(v.initial_hypotheses) || v.initial_hypotheses.length < 2 || v.initial_hypotheses.length > 3) fail();
+  if (!Array.isArray(v.initial_hypotheses) || legacy&&v.initial_hypotheses.length < 2 || v.initial_hypotheses.length > 3) fail();
   const initial_hypotheses = v.initial_hypotheses.map(h => { keys(h, ['kind', 'text', 'review_status']); if (!['MAIN', 'ALTERNATIVE', 'NULL'].includes(h.kind) || h.review_status !== 'PENDING_HUMAN_REVIEW') fail(); return { kind: h.kind, text: text(h.text, 10), review_status: 'PENDING_HUMAN_REVIEW' as const }; });
-  if (!initial_hypotheses.some(h => h.kind === 'MAIN') || !initial_hypotheses.some(h => h.kind !== 'MAIN') || new Set(initial_hypotheses.map(h => h.text.toLowerCase())).size !== initial_hypotheses.length) fail();
+  if ((initial_hypotheses.length>0&&!initial_hypotheses.some(h => h.kind === 'MAIN')) || legacy&&!initial_hypotheses.some(h => h.kind !== 'MAIN') || new Set(initial_hypotheses.map(h => h.text.toLowerCase())).size !== initial_hypotheses.length) fail();
   return { question, decision_to_support, observation_period: { ...v.observation_period }, cutoff_date: v.cutoff_date, timezone, timezone_reason, critical_window: v.critical_window.state === 'NOT_APPLICABLE' ? { state: 'NOT_APPLICABLE', reason: v.critical_window.reason.trim() } : { state: 'APPLIES', days: [...v.critical_window.days].sort(), intervals: v.critical_window.intervals.map(i => ({ ...i })) }, audience_destination: { profiles: [...profiles], unit: text(v.audience_destination.unit), purpose: text(v.audience_destination.purpose, 10) }, product_level: v.product_level, scope_tags, municipio_key, colonia, territorial_filter_origin: v.territorial_filter_origin, event_keywords, theme_not_applicable_reason, collection_plan, initial_hypotheses };
 }
 export function validTaskingBindings(v: unknown): v is TaskingBindings {
@@ -74,12 +77,12 @@ export function validTaskingBindings(v: unknown): v is TaskingBindings {
   return typeof v.objective_id === 'string' && /^analysis-objective-v[1-9]\d*$/.test(v.objective_id) && Number.isInteger(v.objective_version) && Number(v.objective_version) > 0 && v.objective_id === 'analysis-objective-v' + v.objective_version && typeof v.geography_id === 'string' && !!v.geography_id && ['objective_sha256', 'geography_revision', 'contextual_area_ref'].every(k => typeof v[k] === 'string' && /^[a-f0-9]{64}$/.test(v[k] as string));
 }
 export function isIntelligenceTasking(v: unknown): v is IntelligenceTasking {
-  const r = v as IntelligenceTasking; return !!r && r.schema === TASKING_PROFILE && r.review_status === 'HUMAN_CONFIRMED' && typeof r.project_id === 'string' && !!r.project_id && Number.isSafeInteger(r.version) && r.version > 0 && r.id === 'tasking-v' + r.version && typeof r.tasking_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(r.tasking_id) && (r.version === 1 ? r.previous_version_ref === null : r.previous_version_ref === 'tasking-v' + (r.version - 1)) && typeof r.authored_by === 'string' && r.authored_by.startsWith('user:') && r.authored_by.length > 5 && r.authored_by === r.confirmed_by && Number.isFinite(Date.parse(r.confirmed_at)) && validTaskingBindings(r.bindings) && [r.confirmation_sha256, r.content_sha256].every(x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x));
+  const r = v as IntelligenceTasking; return !!r && isTaskingProfile(r.schema) && r.review_status === 'HUMAN_CONFIRMED' && typeof r.project_id === 'string' && !!r.project_id && Number.isSafeInteger(r.version) && r.version > 0 && r.id === 'tasking-v' + r.version && typeof r.tasking_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(r.tasking_id) && (r.version === 1 ? r.previous_version_ref === null : r.previous_version_ref === 'tasking-v' + (r.version - 1)) && typeof r.authored_by === 'string' && r.authored_by.startsWith('user:') && r.authored_by.length > 5 && r.authored_by === r.confirmed_by && Number.isFinite(Date.parse(r.confirmed_at)) && validTaskingBindings(r.bindings) && [r.confirmation_sha256, r.content_sha256].every(x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x));
 }
 /** Projection only, never a network call or an implicit confirmation. */
 export function projectTaskingToWa(record: IntelligenceTasking) {
   if (!isIntelligenceTasking(record)) throw Error('TASKING_NOT_CONFIRMED');
-  const p = validateTaskingPayload(record.payload);
+  const p = validateTaskingPayload(record.payload,new Date(),record.schema);
   return { schema: 'INTELLIGENCE_TASKING_V1' as const, tasking_id: record.tasking_id, scope_tags: p.scope_tags, date_from: p.observation_period.date_from, date_to: p.observation_period.date_to, municipio_key: p.municipio_key, colonia: p.colonia, event_keywords: p.event_keywords, include_pending: false as const };
 }
 /** Analytical copy only; immutable original prose and private bindings stay in server storage. */

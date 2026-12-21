@@ -4,7 +4,7 @@ import {getInstitutionalAdminDb} from '@/lib/firebaseAdmin';
 import {authorizeInstitutionalProjectAccess} from './institutionalProjectAccessService';
 import {createPerfiladorInstitutionalIncidenceService,parsePerfiladorIncidenceInput} from './perfiladorInstitutionalIncidenceService';
 import {deserializeCanonicalGeographyFromFirestore} from '@/utils/canonicalProjectGeography';
-import {assertSharedIncidenceReportSnapshot,buildSharedIncidenceReportSnapshot,canonicalSharedIncidenceValue,type SharedIncidenceReportSnapshot} from '@/utils/sharedIncidenceReportSnapshot';
+import {assertSharedIncidenceReportSnapshot,buildSharedIncidenceReportSnapshot,canonicalSharedIncidenceValue,sharedIncidenceScopeMatches,type SharedIncidenceReportSnapshot} from '@/utils/sharedIncidenceReportSnapshot';
 const fingerprint=(v:unknown)=>createHash('sha256').update(canonicalSharedIncidenceValue(v)).digest('hex');
 const available=(v:any)=>v&&(v.deleted===undefined||v.deleted===false)&&v.status!=='ARCHIVADO'&&v.estado!=='ARCHIVADO';
 export function createSharedIncidenceSnapshotStore(db=getInstitutionalAdminDb()){
@@ -32,11 +32,30 @@ export function createSharedIncidenceReportSnapshotService(overrides:Partial<{
   authorize:typeof authorizeInstitutionalProjectAccess;
   query:ReturnType<typeof createPerfiladorInstitutionalIncidenceService>['query'];
   replace:(snapshot:SharedIncidenceReportSnapshot,actorId:string,revalidate:()=>Promise<void>)=>Promise<void>;
+  readProject:(projectId:string)=>Promise<Record<string,unknown>|null>;
   id:()=>string;
 }>={}){
   const d={authorize:authorizeInstitutionalProjectAccess,query:createPerfiladorInstitutionalIncidenceService().query,
+    readProject:async(projectId:string)=>{const snapshot=await getInstitutionalAdminDb().doc('projects/'+projectId).get();return snapshot.exists?snapshot.data()??null:null;},
     replace:(snapshot:SharedIncidenceReportSnapshot,actorId:string,revalidate:()=>Promise<void>)=>createSharedIncidenceSnapshotStore().replace(snapshot,actorId,revalidate),id:randomUUID,...overrides};
-  return {async save(token:unknown,input:unknown){
+  return {async read(token:unknown,projectId:unknown){
+    if(typeof projectId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(projectId))throw Error('SHARED_INCIDENCE_INVALID');
+    const access=await d.authorize({sessionToken:token,projectId,action:'READ'});
+    if(!access.allowed||access.projectId!==projectId)throw Error('SHARED_INCIDENCE_DENIED');
+    const project=await d.readProject(projectId);
+    if(!available(project)||project?.lifecycleDeletionPending)throw Error('SHARED_INCIDENCE_SNAPSHOT_PROJECT_UNAVAILABLE');
+    const fresh=await d.authorize({sessionToken:token,projectId,action:'READ'});
+    if(!fresh.allowed||fresh.projectId!==projectId||fresh.actor.institutionalUserId!==access.actor.institutionalUserId||fresh.actor.role!==access.actor.role)throw Error('SHARED_INCIDENCE_DENIED');
+    const snapshot=project!.crimeIncidenceExportContract??(project!.iaAnalysis as Record<string,unknown>|undefined)?.crimeIncidenceExportContract;
+    if(!snapshot)return {status:'MISSING' as const,projectId,result:null};
+    // Legacy products remain untouched; only a verified shared snapshot supports this summary.
+    if(!(snapshot as any).sharedInstitutionalSources)return {status:'HISTORICAL' as const,projectId,result:null};
+    assertSharedIncidenceReportSnapshot(snapshot);
+    if(snapshot.expedienteId!==projectId||snapshot.sharedInstitutionalSources.projectId!==projectId)throw Error('SHARED_INCIDENCE_REPORT_INVALID');
+    const geography=deserializeCanonicalGeographyFromFirestore(project!.canonicalGeography as Parameters<typeof deserializeCanonicalGeographyFromFirestore>[0]);
+    const current=sharedIncidenceScopeMatches(snapshot.sharedInstitutionalSources,geography)&&geography&&snapshot.sharedInstitutionalSources.geographyFingerprint===fingerprint({geographyId:geography.geographyId,geometry:geography.geometry});
+    return {status:current?'CURRENT' as const:'STALE' as const,projectId,result:snapshot.sharedInstitutionalSources};
+  },async save(token:unknown,input:unknown){
     const request=parsePerfiladorIncidenceInput(input);
     const access=await d.authorize({sessionToken:token,projectId:request.projectId,action:'WRITE'});
     if(!access.allowed)throw Error('SHARED_INCIDENCE_DENIED');

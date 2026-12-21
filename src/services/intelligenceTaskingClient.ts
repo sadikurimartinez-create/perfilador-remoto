@@ -9,7 +9,7 @@ async function request(projectId: string, method: string, body?: unknown, signal
 }
 function checkedState(value: TaskingState, id: string): TaskingState {
   if (!value || value.project_id !== id || !['CURRENT', 'MISSING', 'STALE'].includes(value.status) || typeof value.writable !== 'boolean' || typeof value.objective_text !== 'string' || !Array.isArray(value.reasons) || !Number.isSafeInteger(value.head_version) || value.head_version < 0 || (value.expected_bindings !== null && !validTaskingBindings(value.expected_bindings)) || (value.current !== null && (!isIntelligenceTasking(value.current) || value.current.project_id !== id || value.current.version !== value.head_version)) || (value.status === 'CURRENT' && !value.current) || (value.current === null && value.head_version !== 0)) throw Error('TASKING_RESPONSE_INVALID');
-  if (value.current) validateTaskingPayload(value.current.payload);
+  if (value.current) validateTaskingPayload(value.current.payload,new Date(),value.current.schema);
   return value;
 }
 export async function readIntelligenceTasking(id: string, signal?: AbortSignal) { return checkedState(await request(id, 'GET', undefined, signal), id); }

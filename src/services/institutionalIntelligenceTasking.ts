@@ -22,7 +22,7 @@ export function taskingSourceBindings(project: Record<string, any>, objective: A
 export function checkedTasking(record: unknown, projectId: string, now = new Date()): IntelligenceTasking {
   if (!isIntelligenceTasking(record) || record.project_id !== projectId) throw Error('TASKING_RECORD_INVALID');
   const { content_sha256, ...body } = record;
-  if (Date.parse(record.confirmed_at) > +now || digest(body) !== content_sha256 || taskingCanonical(validateTaskingPayload(record.payload, now)) !== taskingCanonical(record.payload) || digest({ payload: record.payload, bindings: record.bindings, actor: record.confirmed_by }) !== record.confirmation_sha256) throw Error('TASKING_INTEGRITY_FAILED');
+  if (Date.parse(record.confirmed_at) > +now || digest(body) !== content_sha256 || taskingCanonical(validateTaskingPayload(record.payload, now,record.schema)) !== taskingCanonical(record.payload) || digest({ payload: record.payload, bindings: record.bindings, actor: record.confirmed_by }) !== record.confirmation_sha256) throw Error('TASKING_INTEGRITY_FAILED');
   return record;
 }
 /** Internal only: caller authorizes first; an optional reader keeps all reads in one transaction. */
@@ -72,7 +72,7 @@ export async function executeInstitutionalTasking(input: { session: unknown; pro
     if (!Number.isSafeInteger(input.expectedVersion) || Number(input.expectedVersion) < 0) throw Error('TASKING_INPUT_INVALID');
     const payload = validateTaskingWithFields(input.payload, deps.now()), actor = 'user:' + access.actor.institutionalUserId;
     const confirmation_sha256 = digest({ payload, bindings: state.expected_bindings, actor });
-    const retry = state.status === 'CURRENT' && state.current?.confirmation_sha256 === confirmation_sha256 && (input.expectedVersion === state.head_version || input.expectedVersion === state.head_version - 1);
+    const retry = state.status === 'CURRENT' && state.current?.schema===TASKING_PROFILE && state.current.confirmation_sha256 === confirmation_sha256 && (input.expectedVersion === state.head_version || input.expectedVersion === state.head_version - 1);
     if (!retry && input.expectedVersion !== state.head_version) throw Error('TASKING_VERSION_CONFLICT');
     const version = state.head_version + 1, ref = db.doc('projects/' + id), recordRef = ref.collection('intelligence_tasking_versions').doc('tasking-v' + version), auditRef = db.collection('audit_logs').doc(digest({ tasking: id, version }));
     if (!retry) {

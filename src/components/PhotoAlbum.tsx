@@ -2319,7 +2319,7 @@ const hasMinimumPhotos =
     sweepBusyRef.current=isCheckingIncidencia||isCheckingTelegram||isCheckingDenue||isCheckingRss||isCheckingGeo||isCheckingStreetViewSweep||isRetrievingAnalysisData;
 return (
     <>
-      <section className="bg-slate-900/60 backdrop-blur-md border border-slate-700/50 shadow-2xl rounded-xl p-4 md:p-6 space-y-4 col-span-full w-full">
+      <section className={workflow?"contents":"bg-slate-900/60 backdrop-blur-md border border-slate-700/50 shadow-2xl rounded-xl p-4 md:p-6 space-y-4 col-span-full w-full"}>
       {error && (
         <div className="bg-red-900/40 border border-red-500 text-red-200 px-4 py-3 rounded-lg text-xs font-semibold relative mb-4 flex justify-between items-center gap-2">
           <span>{error}</span>

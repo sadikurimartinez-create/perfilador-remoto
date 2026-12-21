@@ -1,9 +1,10 @@
 "use client";
 import {PerfiladorFlowSection,usePerfiladorFlowStep,usePerfiladorWorkflow} from './PerfiladorWorkflow';
 import {workflowStepForTitle} from '@/utils/perfiladorWorkflow';
+import type {PerfiladorFlowStep} from '@/utils/perfiladorWorkflow';
 import { useId, useState, useRef, useEffect, type ReactNode } from 'react';
-export function CollapsibleWorkspaceModule({title,children,id}: {title:string;children:ReactNode;id?:string}) {
-  const flow=usePerfiladorWorkflow(),currentStep=usePerfiladorFlowStep(),route=workflowStepForTitle(title);
+export function CollapsibleWorkspaceModule({title,children,id,step}: {title:string;children:ReactNode;id?:string;step?:PerfiladorFlowStep}) {
+  const flow=usePerfiladorWorkflow(),currentStep=usePerfiladorFlowStep(),route=step??workflowStepForTitle(title);
   const generated=useId(),contentId=generated+'-content';
   const [open,setOpen]=useState(true),section=useRef<HTMLElement>(null);
   useEffect(()=>{const reveal=()=>{const id=decodeURIComponent(window.location.hash.slice(1)),target=id&&document.getElementById(id);if(target&&section.current&&(section.current.contains(target)||target.contains(section.current))){setOpen(true);setTimeout(()=>target.scrollIntoView({behavior:'smooth',block:'start'}),50);}};window.addEventListener('hashchange',reveal);reveal();return()=>window.removeEventListener('hashchange',reveal);},[]);

@@ -21,10 +21,15 @@ export function PerfiladorWorkflow({projectId,children}:{projectId:string;childr
 }
 export function usePerfiladorWorkflow(){return useContext(Workflow);}
 export function usePerfiladorFlowStep(){return useContext(CurrentStep);}
-/** Move the existing controls into the visible navigation; generation remains in PhotoAlbum. */
+/** Move the existing controls into the final host; generation remains in PhotoAlbum. */
 export function PerfiladorReportActions({children}:{children:ReactNode}){
  const flow=usePerfiladorWorkflow();if(!flow)return <>{children}</>;
  const target=flow.slots['report-actions'];return target?createPortal(children,target):null;
+}
+export function PerfiladorReportActionsHost(){
+ const register=usePerfiladorWorkflow()?.register;
+ const ref=useCallback((node:HTMLDivElement|null)=>register?.('report-actions',node),[register]);
+ return <div ref={ref} className="scroll-mt-28 print:hidden" data-perfilador-final-report/>;
 }
 export function PerfiladorFlowSection({step,children}:{step:PerfiladorFlowStep;children:ReactNode}){
  const flow=usePerfiladorWorkflow();
@@ -51,10 +56,8 @@ function StepHost({step,number}:{step:typeof PERFILADOR_FLOW_STEPS[number];numbe
 }
 export function PerfiladorFlowNavigation(){
  const flow=usePerfiladorWorkflow();
- const register=flow?.register;
- const reportActionsRef=useCallback((node:HTMLDivElement|null)=>register?.('report-actions',node),[register]);
  const next=PERFILADOR_FLOW_STEPS.find(step=>flow?.localPending[step.id]||flow?.status?.steps.find(s=>s.step===step.id)?.pending.length);
- return <nav aria-label="Flujo ordenado del expediente" className="print:hidden rounded-xl border border-slate-600 bg-slate-900 p-4"><div ref={reportActionsRef} className="mb-4"/><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-100">Flujo del análisis</p>{next&&<button type="button" className="rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>focusValidationTarget('perfilador-step-'+next.id)}>Ir al siguiente pendiente</button>}</div><ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PERFILADOR_FLOW_AREAS.map((area,i)=><li key={area.id} className="rounded-lg border border-slate-600 p-3"><a className="font-semibold" href={'#perfilador-area-'+area.id}>{i+1}. {area.label}</a><ul className="mt-2 space-y-1">{area.steps.map(id=>{const step=PERFILADOR_FLOW_STEPS.find(s=>s.id===id)!,state=flow?.status?.steps.find(v=>v.step===id),pending=Boolean(flow?.localPending[id]||state?.pending.length),complete=state?.confirmed===true&&!pending;return <li key={id}><a className={'block rounded p-2 text-xs '+(pending?'text-red-200':complete?'text-green-300':'text-slate-200')} href={'#perfilador-step-'+id} onClick={event=>{event.preventDefault();focusValidationTarget('perfilador-step-'+id);}}>{step.label}{pending?' · Pendiente':complete?' · Completo':''}</a></li>;})}</ul></li>)}</ol></nav>;
+ return <nav aria-label="Flujo ordenado del expediente" className="print:hidden rounded-xl border border-slate-600 bg-slate-900 p-4"><button type="button" className="mb-3 rounded border border-cyan-500 px-4 py-2 font-semibold" onClick={()=>focusValidationTarget('institutional-report-downloads')}>Ir a generar PDF o Word</button><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-100">Flujo del análisis</p>{next&&<button type="button" className="rounded border border-red-400 px-3 py-2 text-sm" onClick={()=>focusValidationTarget('perfilador-step-'+next.id)}>Ir al siguiente pendiente</button>}</div><ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PERFILADOR_FLOW_AREAS.map((area,i)=><li key={area.id} className="rounded-lg border border-slate-600 p-3"><a className="font-semibold" href={'#perfilador-area-'+area.id}>{i+1}. {area.label}</a><ul className="mt-2 space-y-1">{area.steps.map(id=>{const step=PERFILADOR_FLOW_STEPS.find(s=>s.id===id)!,state=flow?.status?.steps.find(v=>v.step===id),pending=Boolean(flow?.localPending[id]||state?.pending.length),complete=state?.confirmed===true&&!pending;return <li key={id}><a className={'block rounded p-2 text-xs '+(pending?'text-red-200':complete?'text-green-300':'text-slate-200')} href={'#perfilador-step-'+id} onClick={event=>{event.preventDefault();focusValidationTarget('perfilador-step-'+id);}}>{step.label}{pending?' · Pendiente':complete?' · Completo':''}</a></li>;})}</ul></li>)}</ol></nav>;
 }
 export function PerfiladorFlowHosts(){
  const active=useSyncExternalStore(processClockStore.subscribe,processClockStore.getSnapshot,()=>emptyProcesses);

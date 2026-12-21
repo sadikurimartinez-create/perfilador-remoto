@@ -1,6 +1,6 @@
 ﻿"use client";
 import {PerfiladorWorkflowStatusMonitor} from '@/components/PerfiladorWorkflowStatusMonitor';
-import {PerfiladorWorkflow,PerfiladorFlowNavigation,PerfiladorFlowHosts,PerfiladorFlowSection} from '@/components/PerfiladorWorkflow';
+import {PerfiladorWorkflow,PerfiladorFlowNavigation,PerfiladorFlowHosts,PerfiladorFlowSection,PerfiladorReportActionsHost} from '@/components/PerfiladorWorkflow';
 import { CollapsibleWorkspaceModule } from "@/components/CollapsibleWorkspaceModule";
 
 import { InitialExpedienteEvidence } from "@/components/InitialExpedienteEvidence";
@@ -452,8 +452,8 @@ function InstitutionalProjectWorkspacePage() {
                   </p>
                 </div>
               )}
-              <CollapsibleWorkspaceModule title="ImÃ¡genes de la geografÃ­a y Reloj"><InitialExpedienteEvidence key={project.id} projectId={project.id} /></CollapsibleWorkspaceModule>
-              <div className="mt-4"><CollapsibleWorkspaceModule title="Capturar y agregar fotografÃ­as"><CaptureAndAddPhoto /></CollapsibleWorkspaceModule></div>
+              <CollapsibleWorkspaceModule step="geography" title="Imágenes de la geografía y Reloj"><InitialExpedienteEvidence key={project.id} projectId={project.id} /></CollapsibleWorkspaceModule>
+              <div className="mt-4"><CollapsibleWorkspaceModule step="capture" title="Capturar y agregar fotografías"><CaptureAndAddPhoto /></CollapsibleWorkspaceModule></div>
             </div>
             
             <PhotoAlbum
@@ -471,7 +471,7 @@ function InstitutionalProjectWorkspacePage() {
                   </p>
                 </div>
               )}
-              <CollapsibleWorkspaceModule title="GeografÃ­a y revisiÃ³n de hallazgos"><GeographicWorkspace
+              <CollapsibleWorkspaceModule step="map" title="Geografía y revisión de hallazgos"><GeographicWorkspace
                 showReportReadinessFindingGuidance={false}
               /></CollapsibleWorkspaceModule>
             </div>
@@ -576,6 +576,8 @@ function InstitutionalProjectWorkspacePage() {
           )}
         </section></PerfiladorFlowSection>
       </div>
+
+      <PerfiladorReportActionsHost/>
 
       <a
         href="#c4-right-column"

@@ -1,7 +1,7 @@
 import { CLEAN_SCHEMA, CURATION_SOURCES, type CleanAnalyticalProfile, type CleanEvidence, type SiftingResult, type SourceEvaluation } from '@/types/sourceCuration';
 import type { IntelligenceTasking } from '@/types/intelligenceTasking';
 import { contractError, exact, reference, text, object } from './collectionCaptureContract';
-import { projectTaskingToWa, taskingAnalyticalProjection, taskingCanonical, validTaskingDate, validateTaskingPayload } from './intelligenceTasking';
+import { isTaskingProfile, projectTaskingToWa, taskingAnalyticalProjection, taskingCanonical, validTaskingDate, validateTaskingPayload } from './intelligenceTasking';
 import { curationGap } from './sourceCurationPipeline';
 import { analyticalSiftingGate } from './analyticalSiftingGate';
 
@@ -31,8 +31,8 @@ export function assertCleanAnalyticalBundle(value: unknown): asserts value is Cl
   exact(value, ['schema', 'tasking', 'quantitative_summaries', 'curated_evidence', 'intelligence_gaps', 'technical_annex_ref']);
   if (value.schema !== CLEAN_SCHEMA || typeof value.technical_annex_ref !== 'string' || !/^analytical-annex:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.technical_annex_ref)) contractError();
   const t = value.tasking; exact(t, ['schema', 'tasking_id', 'version', 'question', 'decision_to_support', 'observation_period', 'cutoff_date', 'timezone', 'timezone_reason', 'critical_window', 'audience_destination', 'product_level', 'scope_tags', 'municipio_key', 'colonia', 'territorial_filter_origin', 'event_keywords', 'theme_not_applicable_reason', 'collection_plan', 'initial_hypotheses']);
-  if (t.schema !== 'INTELLIGENCE_TASKING_PROFILE_V1' || !Number.isSafeInteger(t.version) || t.version < 1) contractError(); reference(t.tasking_id);
-  const payload = Object.fromEntries(Object.entries(t).filter(([key]) => !['schema', 'tasking_id', 'version'].includes(key))); validateTaskingPayload(payload);
+  if (!isTaskingProfile(t.schema) || !Number.isSafeInteger(t.version) || t.version < 1) contractError(); reference(t.tasking_id);
+  const payload = Object.fromEntries(Object.entries(t).filter(([key]) => !['schema', 'tasking_id', 'version'].includes(key))); validateTaskingPayload(payload,new Date(),t.schema);
   if (!Array.isArray(value.quantitative_summaries) || value.quantitative_summaries.length > 8 || !Array.isArray(value.curated_evidence) || value.curated_evidence.length > 5000 || !Array.isArray(value.intelligence_gaps) || value.intelligence_gaps.length > 10000) contractError();
   const sources = new Set<string>();
   for (const s of value.quantitative_summaries) {
