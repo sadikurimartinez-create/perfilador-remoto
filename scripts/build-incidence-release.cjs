@@ -7,6 +7,7 @@ const field=spawnSync(process.execPath,["scripts/probe-field-creation-policy.cjs
 const executive=spawnSync(process.execPath,['scripts/probe-pandillas-executive-programs.cjs'],{stdio:'inherit',env:process.env});if(executive.status!==0)throw Error('PANDILLAS_EXECUTIVE_EXACT_PROBE_FAILED');
 console.log(JSON.stringify({status:'INCIDENCE_SHARED_CORPUS_TEMPORAL_POLICY',policy:'VERIFIED_SOURCE_REGISTRY_INTERSECTION',legacyGlobalEnvelopeApplied:false}));
 const perfilador=spawnSync(process.execPath,['scripts/probe-perfilador-runtime.cjs'],{stdio:'inherit',env:process.env});if(perfilador.status!==0)throw Error('PERFILADOR_RUNTIME_PROBE_FAILED');
+if(process.env.PERFILADOR_VERIFY_GEOINT_PROJECT_ID){const geoint=spawnSync(process.execPath,['scripts/probe-perfilador-geoint-product.cjs'],{stdio:'inherit',env:process.env});if(geoint.status!==0)throw Error('PERFILADOR_GEOINT_REAL_CASE_PRODUCT_FAILED');}
 if(process.env.PERFILADOR_VERIFY_PROJECT_ID){const exact=spawnSync(process.execPath,['scripts/probe-perfilador-project-flow.cjs'],{stdio:'inherit',env:process.env});if(exact.status!==0)throw Error('PERFILADOR_EXACT_PROJECT_FLOW_FAILED');}
 if(process.env.MINING_VERIFY_ANALYSIS_ID){const exact=spawnSync(process.execPath,['scripts/probe-mining-complete-context.cjs'],{stdio:'inherit',env:process.env});if(exact.status!==0)throw Error('MINING_EXACT_ANALYSIS_COMPLETE_CONTEXT_FAILED');}
 const maps=spawnSync(process.execPath,['scripts/probe-mining-google-maps.cjs'],{stdio:'inherit',env:process.env});if(maps.status!==0)throw Error('MINING_GOOGLE_MAP_LIVE_PROBE_FAILED');

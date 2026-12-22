@@ -1,0 +1,41 @@
+'use strict';
+// Explicit release QA only. Uses the configured server identity, reads one
+// authorized case, and never approves a proposal or changes case records.
+const fs=require('fs'),ts=require('typescript'),Module=require('module'),crypto=require('crypto');
+const original=Module._load;
+Module._load=function(id,...args){return id==='server-only'?{}:original.call(this,id,...args);};
+require('tsconfig-paths/register');
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{target:9,module:1,esModuleInterop:true}}).outputText,f);
+async function main(){
+ const projectId=process.env.PERFILADOR_VERIFY_GEOINT_PROJECT_ID;
+ if(!projectId)return;
+ if(!/^[a-f0-9-]{36}$/i.test(projectId))throw Error('GEOINT_PROBE_PROJECT_ID_INVALID');
+ const {getInstitutionalAdminDb,getInstitutionalAdminBucket}=require('../src/lib/firebaseAdmin.ts');
+ const ref=getInstitutionalAdminDb().doc('projects/'+projectId),parent=await ref.get(),project=parent.data();
+ if(!project||project.deleted||project.lifecycleDeletionPending||['ARCHIVADO','CERRADO','EN REVISIÓN'].includes(project.estado)||project.status==='ARCHIVADO')throw Error('GEOINT_PROBE_PROJECT_UNAVAILABLE');
+ const before=crypto.createHash('sha256').update(JSON.stringify(project)).digest('hex');
+ const context=await require('../src/services/perfiladorDirectMultimodalContext.ts').readDirectMultimodalContext(projectId,undefined,'report');
+ const {readStoredSweepImage,assertStoredSweepImagesCurrent}=require('../src/services/perfiladorStoredSweepImage.ts');
+ const photos=(await ref.collection('photos').get()).docs.map(d=>({...d.data(),id:d.id})).filter(p=>!p.deleted&&!p.lifecycleDeletionPending&&!p.replacedByInitialPhotoId&&p.isGeometry===true).sort((a,b)=>(a.territorialRef?.order??0)-(b.territorialRef?.order??0)).slice(0,8);
+ if(!photos.length)throw Error('GEOINT_PROBE_PHOTOS_REQUIRED');
+ const bindings=[],queries=[];
+ for(const p of photos){
+  const image=await readStoredSweepImage(projectId,p.id,'photos');bindings.push(image.binding);
+  queries.push({subject:'Contraste territorial del punto documentado en la fotografía guardada.',action:'Responder al objetivo con observaciones, relaciones sustentadas, vacíos y comprobaciones verificables; no inferir causalidad ni peligrosidad.',environment:'Verificación de la síntesis final con los datos guardados; el contexto documental y su revisión se conservan en las referencias R.',sourceEvidenceId:p.id,imageBase64:image.imageBase64,imageMimeType:image.imageMimeType,storedImageMetadata:image.sourceMetadata});
+ }
+ const {preparePerfiladorMultimodalSweep,parsePerfiladorMultimodalResult}=require('../src/services/perfiladorMultimodalSweep.ts');
+ const prepared=await preparePerfiladorMultimodalSweep({queries,caseContext:context},project.canonicalGeography,{},require('../src/utils/perfiladorAnalysisArea.ts').perfiladorInterestRadius(project));
+ const parts=[{text:prepared.prompt}];prepared.images.forEach((image,index)=>parts.push({text:'Imagen IMAGE_'+(index+1)},image));
+ require('../src/services/perfiladorBoundedContext.ts').assertBoundedAnalyticalText(parts);
+ const parse=text=>{const clean=text.replace(/```json/gi,'').replace(/```/g,'').trim(),start=clean.indexOf('{'),end=clean.lastIndexOf('}');return parsePerfiladorMultimodalResult(JSON.parse(start>=0&&end>start?clean.slice(start,end+1):clean),prepared);};
+ const checkpoint=async()=>{if(crypto.createHash('sha256').update(JSON.stringify((await ref.get()).data())).digest('hex')!==before)throw Error('GEOINT_PROBE_PROJECT_CHANGED');await readContextAgain();await assertStoredSweepImagesCurrent(projectId,bindings);};
+ const readContextAgain=()=>require('../src/services/perfiladorDirectMultimodalContext.ts').readDirectMultimodalContext(projectId,context.inputFingerprint,'report');
+ await checkpoint();
+ const generated=await require('../src/services/perfiladorContextGeneration.ts').generatePerfiladorContext(parts,{resilient:true,visual:true,maxModelRequests:2,checkpoint,validateText:parse,governanceContext:{projectId,stage:'report-geoint-release-qa',inputIds:bindings.map(b=>b.id),sourceReferences:['ordered-input:'+context.inputSha256]}});
+ const result=parse(generated.text);await checkpoint();
+ const product=result.data.geointProduct,path='private-verification/perfilador/'+projectId+'/'+crypto.randomUUID()+'.json';
+ // No download token, public ACL, case write or human-review seal is created.
+ await getInstitutionalAdminBucket().file(path).save(JSON.stringify({mode:'RELEASE_QA_NOT_AN_INSTITUTIONAL_DECISION',projectId,inputFingerprint:context.inputFingerprint,model:generated.model,provider:generated.provider,providerAttempts:generated.providerAttempts,result:result.data},null,2),{resumable:false,contentType:'application/json',metadata:{cacheControl:'private,no-store'}});
+ console.log(JSON.stringify({status:'PERFILADOR_GEOINT_REAL_CASE_PRODUCT_PASSED',images:photos.length,sourceRows:context.sourceCount,geometry:prepared.canonicalGeography.type,geometryBound:product.geographyId===prepared.canonicalGeography.geographyId,relations:product.relations.length,checks:product.checks.length,reviewStatus:product.reviewStatus,certified:product.certified,provider:generated.provider,model:generated.model,modelRequests:generated.providerAttempts?.length??null,externalSearches:0,caseRecordsModified:0,humanDecisionsModified:0,privateQaArtifact:path}));
+}
+main().catch(error=>{console.error(JSON.stringify({status:'PERFILADOR_GEOINT_REAL_CASE_PRODUCT_FAILED',code:/^[A-Z0-9_]+$/.test(error.message??'')?error.message:'UNAVAILABLE',attempts:Array.isArray(error.attempts)?error.attempts.map(a=>({provider:a.provider,model:a.model,httpStatus:a.httpStatus,category:a.category,validationCode:a.validationCode})):[]}));process.exitCode=1;}).finally(async()=>{try{const db=require('../src/lib/db.ts');await Promise.allSettled([db.getPool().end(),db.getInstitutionalAccessPool().end()]);}catch{}try{const admin=require('firebase-admin/app');await Promise.all(admin.getApps().map(app=>admin.deleteApp(app)));}catch{}});
