@@ -9,7 +9,9 @@ export type PerfiladorGeointRelation={id:string;kind:'SPATIAL_OBSERVATION'|'SPAT
  * mandatory on the server; a correctly shaped JSON object is not evidence. */
 export function perfiladorGeointResponseSchema(geographyId:string,sourceIds:string[]){
  const string=(description:string)=>({type:'STRING',description});
- const array=(items:Record<string,unknown>,maximum:number,minimum=0)=>({type:'ARRAY',items,minItems:minimum,maxItems:maximum});
+ // Nested array cardinalities can make Vertex's serving grammar reject a
+ // valid schema with HTTP 400. Keep those exact limits in server validation.
+ const array=(items:Record<string,unknown>,maximum:number,minimum=0)=>({type:'ARRAY',items,description:`De ${minimum} a ${maximum} elementos; el servidor comprueba estos límites.`});
  const object=(properties:Record<string,unknown>)=>({type:'OBJECT',properties,required:Object.keys(properties),propertyOrdering:Object.keys(properties)});
  return object({
   analysis:string('Síntesis documental breve en español, de 100 a 1200 caracteres; separar lo observado de lo referido. No duplicar todo el producto.'),

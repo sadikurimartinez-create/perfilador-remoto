@@ -19,8 +19,9 @@ test.each(['INDIVIDUAL','CORRIDOR','POLYGON'] as const)('%s reaches the model as
  expect((schema.properties.geointProduct as any).properties.relations.items.properties.kind.enum).toContain('INFORMATION_GAP');
 });
 
-test.each(['unknown-source','wrong-geography','single-source-correlation','invented-coordinate','fake-review','unbound-check'])('%s cannot become an admissible GEOINT product',kind=>{
+test.each(['unknown-source','wrong-geography','single-source-correlation','invented-coordinate','fake-review','unbound-check','too-many-relations','too-many-checks'])('%s cannot become an admissible GEOINT product',kind=>{
  const p:any=product();if(kind==='unknown-source')p.relations[0].sourceIds=['INVENTED'];if(kind==='wrong-geography')p.geographyId='other';if(kind==='single-source-correlation')p.relations[1].sourceIds=['R0'];if(kind==='invented-coordinate')p.relations[0].coordinates={lat:1,lng:1};if(kind==='fake-review')p.reviewStatus='APPROVED';if(kind==='unbound-check')p.checks[0].relationIds=['missing'];
+ if(kind==='too-many-relations')p.relations=Array.from({length:13},(_,i)=>({...p.relations[0],id:'G'+i}));if(kind==='too-many-checks')p.checks=Array.from({length:9},()=>p.checks[0]);
  expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']))).toThrow(/MULTIMODAL_GEOINT_/);
 });
 
