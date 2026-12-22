@@ -189,8 +189,11 @@ export function resolveClaimVisualIds(text: string, sources: any[], input: Insti
       const refs = uniq(sources.flatMap(item => [id(item), ...array(item.evidenceIds), ...array(item.evidenceReferences),
         ...array(item.supportingEvidenceIds), ...array(item.contradictingEvidenceIds), ...array(item.supportingReferences), ...array(item.contradictingReferences),
         ...array(item.publicationEligibility?.lineageRefs?.evidenceIds), item.photoEvidenceId]));
+      // "Fotografía" also describes an exactly linked Street View capture. Keep
+      // its original source/provenance; only an explicit Street View citation
+      // requires that origin. Unlinked images remain unresolved.
       candidates = evidence.filter(item => refs.includes(id(item)) &&
-        (kind === "STREET_VIEW" ? input.streetView.includes(item) || Boolean(item.streetViewMetadata) : !item.streetViewMetadata)).map(id);
+        (kind !== "STREET_VIEW" || input.streetView.includes(item) || Boolean(item.streetViewMetadata))).map(id);
     }
     if (candidates.length === 1 || (candidates.length > 0 && (kind === "PHOTO" || kind === "STREET_VIEW" || kind === "CHART" && sources.some(item => item.datasetReference)))) ids.push(...candidates);
     else if (!explicit.length) unresolved.push(kind);

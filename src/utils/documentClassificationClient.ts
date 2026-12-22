@@ -1,4 +1,5 @@
 'use client';
+import {focusValidationTarget} from '@/components/FieldValidation';
 import {ACCESS_CLASSIFICATIONS,accessClassification,type AccessClassification} from './documentGovernance';
 import {assertClassificationReview,classificationReason,type ClassificationReviewModule,type DocumentClassificationReview} from './documentClassificationReview';
 export function clientReportScope(){
@@ -9,7 +10,7 @@ export type ReviewedClassificationChoice={classification:AccessClassification;de
 export function chooseAiDocumentClassification(projectId:string,module:ClassificationReviewModule):Promise<ReviewedClassificationChoice>{
  const route=/^\/project\/([^/]+)(?:\/|$)/.exec(window.location.pathname);if(route&&decodeURIComponent(route[1])!==projectId)return Promise.reject(Error('El expediente abierto cambió. Vuelve a solicitar el informe.'));
  return new Promise((resolve,reject)=>{
-  const scope=clientReportScope(),controller=new AbortController(),dialog=document.createElement('dialog');let settled=false,proposal:any=null,busy=false,poll:ReturnType<typeof setTimeout>|undefined;
+  const scope=clientReportScope(),controller=new AbortController(),dialog=document.createElement('dialog');let settled=false,proposal:any=null,preparationFailure:(Error&{targetId?:string})|null=null,busy=false,poll:ReturnType<typeof setTimeout>|undefined;
   dialog.setAttribute('aria-labelledby','ai-classification-title');dialog.style.cssText='box-sizing:border-box;overflow-wrap:anywhere;max-width:42rem;width:calc(100% - 2rem);max-height:90vh;overflow:auto;padding:1.5rem;border:1px solid #889daf;border-radius:12px;background:white;color:#142e48';
   const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
   const title=element('h2','Revisar clasificación del informe');title.id='ai-classification-title';title.style.cssText='font-size:1.3rem;font-weight:700;margin-bottom:1rem';
@@ -22,18 +23,19 @@ export function chooseAiDocumentClassification(projectId:string,module:Classific
   const reasonLabel=element('label','Explica por qué reclasificas el informe'),reason=element('textarea');reason.setAttribute('aria-label','Motivo de la reclasificación');reason.maxLength=600;reason.rows=4;reason.style.cssText='box-sizing:border-box;display:block;width:100%;padding:.7rem;margin:.5rem 0;border:1px solid #8798a5;border-radius:5px';reasonLabel.append(reason);reasonLabel.hidden=true;
   const help=element('p','La explicación validada se imprimirá en la carátula.');help.style.cssText='font-size:.85rem;margin:1rem 0';
   const error=element('p');error.setAttribute('role','alert');error.style.cssText='color:#a11919;white-space:pre-wrap;margin:.7rem 0';
+  const review=element('button','Revisar apartado señalado');review.hidden=true;
   const buttons=element('div'),cancel=element('button','Cancelar'),retry=element('button','Reintentar revisión de IA'),confirm=element('button','Validar clasificación y continuar');buttons.style.cssText='display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.7rem;margin-top:1rem';
-  for(const button of [cancel,retry,confirm]){button.type='button';button.style.cssText='padding:.7rem 1rem;border:1px solid #8798a5;border-radius:5px';}confirm.style.cssText+=';background:#142e48;color:white';confirm.disabled=true;retry.hidden=true;buttons.append(cancel,retry,confirm);
+  for(const button of [cancel,review,retry,confirm]){button.type='button';button.style.cssText='padding:.7rem 1rem;border:1px solid #8798a5;border-radius:5px';}confirm.style.cssText+=';background:#142e48;color:white';confirm.disabled=true;retry.hidden=true;buttons.append(cancel,review,retry,confirm);
   dialog.append(title,description,status,suggestion,label,changeLabel,reasonLabel,help,error,buttons);
   const cleanup=()=>{controller.abort();clearInterval(guard);clearTimeout(poll);dialog.close();dialog.remove();};
-  const stop=(message:string)=>{if(settled)return;settled=true;cleanup();reject(Error(message));};
+  const stop=(message:string|Error)=>{if(settled)return;settled=true;cleanup();reject(message instanceof Error?message:Error(message));};
   const guard=setInterval(()=>{if(clientReportScope()!==scope)stop('Cambió la sesión o el expediente. Se canceló la preparación del informe.');},250);
   const current=()=>!settled&&clientReportScope()===scope;
   const reclassifying=()=>Boolean(proposal&&(change.checked||select.value!==proposal.classification));
   const update=()=>{const editable=Boolean(proposal?.status==='COMPLETED')&&!busy;select.disabled=!editable;change.disabled=!editable;const override=reclassifying();reasonLabel.hidden=!override;reason.disabled=!editable;reason.required=override;confirm.disabled=!editable||(override&&(reason.value.trim().length<10||reason.value.trim().length>600));};
-  const request=async(body:unknown)=>{const response=await fetch('/api/institutional/document-classification',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(170000)]),body:JSON.stringify(body)});const result=await response.json();if(!current())throw Error('CLASSIFICATION_CLIENT_SCOPE_CHANGED');if(!response.ok)throw Error(result.error||'No se pudo completar la revisión de IA.');return result;};
+  const request=async(body:unknown)=>{const response=await fetch('/api/institutional/document-classification',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(170000)]),body:JSON.stringify(body)});const result=await response.json();if(!current())throw Error('CLASSIFICATION_CLIENT_SCOPE_CHANGED');if(!response.ok)throw Object.assign(Error(result.error||'No se pudo completar la revisión de IA.'),{code:typeof result.code==='string'?result.code:undefined,phase:result.phase==='PREPARATION'?'PREPARATION':undefined,targetId:typeof result.targetId==='string'&&/^[a-z0-9_-]{1,100}$/.test(result.targetId)?result.targetId:undefined,correlationId:result.correlationId});return result;};
   const prepare=async(isRetry=false,polls=0)=>{
-   if(!current()||busy)return;busy=true;proposal=null;suggestion.hidden=true;label.hidden=true;changeLabel.style.display='none';reasonLabel.hidden=true;retry.hidden=true;error.textContent='';status.textContent='Revisando el informe con IA…';update();
+   if(!current()||busy)return;busy=true;proposal=null;preparationFailure=null;review.hidden=true;retry.textContent='Reintentar revisión de IA';suggestion.hidden=true;label.hidden=true;changeLabel.style.display='none';reasonLabel.hidden=true;retry.hidden=true;error.textContent='';status.textContent='Revisando el informe con IA…';update();
    try{
     const result=await request({action:'PROPOSE',projectId,module,retry:isRetry});if(!current())return;proposal=result.proposal;
     if(proposal?.projectId!==projectId||proposal.module!==module)throw Error('La propuesta no corresponde a este informe.');
@@ -42,9 +44,10 @@ export function chooseAiDocumentClassification(projectId:string,module:Classific
     const localActor=JSON.parse(scope)[1];if(localActor!==null&&proposal.actorId!==localActor)throw Error('Cambió la sesión. Vuelve a solicitar la clasificación.');title.textContent='Clasificación del informe · '+String(proposal.caseLabel||projectId);accessClassification(proposal.classification);classificationReason(proposal.reason);select.value=proposal.classification;change.checked=false;reason.value='';proposedLabel.textContent='Propuesta de IA: '+proposal.classification;proposedReason.textContent=proposal.reason;
     coverage.textContent=proposal.coverage?`${proposal.coverage.reportSections} secciones del informe · ${proposal.coverage.annexSections} del anexo · ${proposal.coverage.imagesExamined} de ${proposal.coverage.imagesRequested} imágenes examinadas · ${proposal.cacheUsed?'resultado guardado, cero solicitudes nuevas de IA':'una revisión IA'} · cero búsquedas externas.`:'';
     limits.replaceChildren(...(proposal.limitations||[]).map((text:string)=>element('p','Limitación: '+text)));suggestion.hidden=false;label.hidden=false;changeLabel.style.display='block';status.textContent=proposal.cacheUsed?'Propuesta guardada con fuentes vigentes. Valida la clasificación o reclasifica con tu explicación.':'Propuesta lista. Valida la clasificación o reclasifica con tu explicación.';
-   }catch(e){if(current()){proposal=null;error.textContent=e instanceof Error?e.message:'No se pudo completar la revisión de IA.';status.textContent='Clasificación pendiente de revisión.';retry.hidden=false;}}
+   }catch(e){if(current()){proposal=null;error.textContent=e instanceof Error?e.message:'No se pudo completar la revisión de IA.';const preparation=(e as any)?.phase==='PREPARATION';preparationFailure=preparation&&e instanceof Error?e:null;review.hidden=!preparation;retry.textContent=preparation?'Reintentar preparación del informe':'Reintentar revisión de IA';status.textContent=preparation?'Preparación del informe pendiente. La IA aún no fue solicitada.':'Clasificación pendiente de revisión.';retry.hidden=false;}}
    finally{if(current()){busy=false;update();}}
   };
+  review.onclick=()=>{const failure=preparationFailure;if(!failure)return;stop(failure);if(failure.targetId)focusValidationTarget(failure.targetId);};
   select.onchange=update;change.onchange=update;reason.oninput=update;cancel.onclick=()=>stop('Generación cancelada. No se emitió el informe.');retry.onclick=()=>void prepare(true);dialog.addEventListener('cancel',event=>{event.preventDefault();cancel.click();});
   let decisionRequestId=crypto.randomUUID(),decisionKey='';
   confirm.onclick=async()=>{if(!current()||busy||!proposal||confirm.disabled)return;busy=true;error.textContent='';update();try{

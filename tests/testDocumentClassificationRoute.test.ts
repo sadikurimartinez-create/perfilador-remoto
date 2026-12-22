@@ -1,0 +1,11 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+const mockPropose=jest.fn();
+jest.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
+jest.mock('../src/services/documentClassificationService',()=>({proposeDocumentClassification:(...args:any[])=>mockPropose(...args),confirmDocumentClassification:jest.fn()}));
+import {POST} from '../src/app/api/institutional/document-classification/route';
+import {ReportModelsBoundaryError} from '../src/utils/institutionalGenerationModels';
+import {ReportDocumentModelBoundaryError} from '../src/utils/executiveGeointReportDocumentModel';
+const request=(origin='https://fixture.test')=>new Request('https://fixture.test/api/institutional/document-classification',{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify({action:'PROPOSE',projectId:'fixture',module:'Per'})});
+afterEach(()=>jest.restoreAllMocks());
+test('a failed preparation reports a safe action and correlation instead of a generic AI failure',async()=>{jest.spyOn(console,'error').mockImplementation(()=>{});mockPropose.mockRejectedValue(new ReportModelsBoundaryError('REPORT_MODELS_DOCUMENT_MODEL_FAILED',new ReportDocumentModelBoundaryError('REPORT_DOCUMENT_MODEL_SEMANTIC_INTEGRITY_FAILED',Error('P5_BLOCKED:VISUAL_CITATION_UNRESOLVED:private-identifier:0:PHOTO'))));const response=await POST(request()),body=await response.json();expect(response.status).toBe(409);expect(body).toMatchObject({phase:'PREPARATION',code:'P5_BLOCKED',targetId:'perfilador-step-album'});expect(body.error).toContain('fotografía');expect(body.error).toContain('No se inició la solicitud de IA');expect(body.correlationId).toMatch(/^[a-f0-9-]{36}$/);expect(JSON.stringify(body)).not.toContain('private-identifier');expect(response.headers.get('cache-control')).toBe('private, no-store');});
+test('cross-origin requests are still rejected before the classification service',async()=>{mockPropose.mockClear();expect((await POST(request('https://foreign.test'))).status).toBe(403);expect(mockPropose).not.toHaveBeenCalled();});

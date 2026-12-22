@@ -15,6 +15,16 @@ const time = "2026-09-06T12:00:00.000Z";
 const mapId = "principal-territorial-map";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const asset = { data: png, type: "png", width: 100, height: 100 } as const;
+test('a photograph citation resolves an exactly bound Street View capture without changing its origin',()=>{
+ const photograph={id:'capture',evidenceId:'capture',streetViewMetadata:{provider:'Google Street View'}};
+ const source={id:'finding',evidenceIds:['capture'],sourceEvidenceId:'capture'};
+ const data={evidence:[photograph],streetView:[],visualProducts:[]} as any,before=JSON.stringify(data);
+ expect(resolveClaimVisualIds('En la fotografía se observa el entorno.',[source],data)).toEqual({ids:['capture'],unresolved:[]});
+ expect(resolveClaimVisualIds('La captura de Street View muestra el entorno.',[source],data)).toEqual({ids:['capture'],unresolved:[]});
+ expect(resolveClaimVisualIds('En la fotografía se observa el entorno.',[{id:'unlinked',evidenceIds:['missing']}],data)).toEqual({ids:[],unresolved:['PHOTO']});
+ expect(resolveClaimVisualIds('Street View muestra el entorno.',[source],{...data,evidence:[{id:'capture'}]})).toEqual({ids:[],unresolved:['STREET_VIEW']});
+ expect(JSON.stringify(data)).toBe(before);
+});
 function native(id: string, sourceType = "FIELD_PHOTO"): any {
   return { id, evidenceId: id, sourceId: `origin-${id}`, sourceType, summary: "Registro observado", acquisitionMode: "OBSERVED",
     sourceStatus: "AUTHORITATIVE", observedAt: time, geographyId: "geo", provenance: { sourceId: `origin-${id}`, observedAt: time },
