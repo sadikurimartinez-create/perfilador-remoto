@@ -10,6 +10,8 @@ test.each(['INDIVIDUAL','CORRIDOR','POLYGON'] as const)('%s reaches the model as
  expect(prepared.canonicalGeography.geometry).toEqual(geo.geometry);expect(prepared.prompt).toContain(JSON.stringify(geo.geometry));expect(prepared.limitations[0]).toContain('no sustituye su geometría');expect(prepared.limitations[0]).not.toContain('Círculo rector');
  const parsed=parsePerfiladorMultimodalResult({analysis:'Análisis documental de los accesos suministrados, pendiente de revisión.',sourceIds:['IMAGE_1','PREVIOUS_CONTEXT'],observations:[],geointProduct:product()},prepared);
  expect(parsed.data.geointProduct.reviewStatus).toBe('PENDING_HUMAN_REVIEW');expect(parsed.data.geointProduct.certified).toBe(false);expect(parsed.data.analysis).toContain('Respuesta al objetivo:');expect(parsed.data.analysis).toContain('Evidencia de cumplimiento:');
+ expect(parsed.data.sources).toEqual(expect.arrayContaining([expect.objectContaining({id:'R0',reference:'source0'}),expect.objectContaining({id:'R1',reference:'source1'}),expect.objectContaining({id:'IMAGE_1',reference:'photo'})]));
+ expect(parsed.data.analysis).toContain('R0 · source0');expect(parsed.data.analysis).toContain('R1 · source1');
 });
 
 test.each(['unknown-source','wrong-geography','single-source-correlation','invented-coordinate','fake-review','unbound-check'])('%s cannot become an admissible GEOINT product',kind=>{
