@@ -5,7 +5,14 @@ const current=fs.readFileSync(target,'utf8'),marker=current.indexOf('DOCUMENT_CL
 if(marker<0||start<0||end<start)throw Error('CLASSIFICATION_CONTRACT_MANIFEST_INVALID');
 const sha=value=>createHash('sha256').update(value).digest('hex');
 // Git exports source text with LF; Windows checkouts may use CRLF.
-const sources=JSON.parse(current.slice(start,end+1)).map(item=>{
+const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>item.path),
+ 'src/utils/institutionalDescriptiveCharts.ts','src/utils/institutionalEditorialPolish.ts',
+ 'src/utils/operationalTerritorialReading.ts','src/utils/institutionalTechnicalBacking.ts',
+ 'src/utils/institutionalNativeDataArchive.ts',
+ 'src/services/perfiladorMultimodalSweep.ts','src/services/perfiladorOrderedContext.ts',
+ 'src/services/perfiladorDirectMultimodalContext.ts','src/services/perfiladorBoundedMultimodalExecution.ts',
+])].sort();
+const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');
  const content=fs.readFileSync(path.join(root,item.path),'utf8').replace(/\r\n/g,'\n');
  return {path:item.path,sha256:sha(content)};

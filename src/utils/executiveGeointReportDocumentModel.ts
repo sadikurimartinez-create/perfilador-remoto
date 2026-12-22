@@ -1,7 +1,7 @@
 import {isAnalysisObjective,ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjective';
 import {operationalTerritorialReading} from './operationalTerritorialReading';
 import {institutionalDescriptiveClosure,institutionalAuthoredNarrative,institutionalSentences,availableInstitutionalNarrative} from './institutionalNarrativeEdition';
-import {institutionalProfileReading,institutionalTerritoryReading} from './institutionalEditorialPolish';
+import {institutionalProfileReading,institutionalTerritoryReading,uniqueInstitutionalParagraphs} from './institutionalEditorialPolish';
 import {validatedInstitutionalConclusions} from './analyticalNarrativeGovernance';
 import {denueEconomicNarrative} from './denueEconomicProfile';
 import type {
@@ -336,7 +336,7 @@ function buildSections(
     ? initialVersion.text
     : "No consta una hipótesis inicial humana verificable en el historial del expediente.";
   const currentText = clean(hypothesis?.currentHypothesis)
-    ? hypothesis.currentHypothesis
+    ? objectiveMode?uniqueInstitutionalParagraphs(hypothesis.currentHypothesis):hypothesis.currentHypothesis
     : "No consta una hipótesis vigente en el insumo institucional.";
   const geographyLabel = input.geography
     ? `${input.geography.type === "INDIVIDUAL" ? "Punto territorial individual" : input.geography.type === "CORRIDOR" ? "Corredor territorial" : "Polígono territorial"}; ${input.geography.validationStatus==='VALID'?'geografía validada':'validación pendiente'}`
@@ -482,8 +482,7 @@ function buildSections(
         ...visibleList(model.multisourceAnalysis.contradicciones, model.multisourceAnalysis.contradicciones.length).map((item) => `Contraste registrado: ${item}`),
         ...visibleList(model.multisourceAnalysis.fuentesIndependientes, 5).map((item) => `Fuente independiente: ${item}`),
         ...visibleList(model.multisourceAnalysis.dependenciasParciales, 5).map((item) => `Dependencia parcial: ${item}`),
-        ...executiveInformationGaps(model.multisourceAnalysis.brechasInformacion).map(item => "Limitación: "+item),
-        // Raw limitations are preserved in the annex, not repeated in the executive summary.
+        ...executiveInformationGaps([...model.multisourceAnalysis.brechasInformacion,...(model.multisourceAnalysis.technicalMetadata.governedAnalysis?.limitations??[])]).map(item => "Limitación: "+item),
         `Nivel de soporte: ${visible(model.multisourceAnalysis.nivelSoporte, "NO DETERMINADO")}`,
       ]),
       densityPolicy: { targetPages: "1", maxItems: 18 },

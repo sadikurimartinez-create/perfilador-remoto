@@ -1,0 +1,48 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+jest.mock('@/lib/institutionalReportSourceActions',()=>({getAuthorizedInstitutionalReportSource:jest.fn()}));
+jest.mock('@/utils/crimeIncidenceInstitutionalPayloadBridge',()=>({enrichInstitutionalPayloadWithCrimeIncidenceVisuals:jest.fn(async p=>p)}));
+import {readFileSync} from 'fs';
+import {resolve} from 'path';
+import JSZip from 'jszip';
+import {p6Fixture} from './p6InstitutionalFixture';
+import {rebuildAuthorizedInstitutionalPackage} from '../src/services/institutionalReportPackageService';
+import {documentFolio,DOCUMENT_GOVERNANCE_POLICY} from '../src/utils/documentGovernance';
+import {uniqueInstitutionalParagraphs} from '../src/utils/institutionalEditorialPolish';
+import {canonicalDataZipNative} from '../src/utils/institutionalNativeDataArchive';
+import {canonicalSemanticValue} from '../src/utils/institutionalDocumentSemanticIntegrity';
+
+test('print normalization removes exact repeated paragraphs and preserves distinct qualifications',()=>{
+ const text='Objetivo humano.\n\nDecisión que apoyará: prevención.\n\nLímite de la fuente.\n\nDecisión que apoyará: prevención.\n\nLímite diferente.';
+ expect(uniqueInstitutionalParagraphs(text)).toBe('Objetivo humano.\n\nDecisión que apoyará: prevención.\n\nLímite de la fuente.\n\nLímite diferente.');
+ expect(text.match(/Decisión que apoyará/g)).toHaveLength(2);
+});
+
+test('native backing preserves every canonical source value including shared subtrees',async()=>{
+ const record={source:'fuente original',values:[0,null,5],note:'ámbito y fecha originales'},value={first:record,second:record,versions:[{...record,note:'versión anterior'}]};
+ const zip=await JSZip.loadAsync(await canonicalDataZipNative(value));
+ expect(await zip.file('institutional-trace.json')!.async('string')).toBe(canonicalSemanticValue(value));
+});
+
+test('Perfilador main Word and PDF retain the full analysis and source visuals without the executive page cap',async()=>{
+ const f=p6Fixture('POLYGON',{objectiveOnly:true}),at=f.data.generatedAt;
+ const governance={policy:DOCUMENT_GOVERNANCE_POLICY,module:'Per' as const,initials:'QA',sequence:1,createdAt:at,issuedAt:at,version:1,classification:'Confidencial' as const,authorId:'qa',authorName:'Analista QA',requestId:'qa-full-report',folio:documentFolio('QA',at,1,'Per')};
+ const data={...f.data,numeroExpediente:governance.folio,documentGovernance:governance};
+ // P6 provides admitted document/visual models; this test exercises their final
+ // composition, not source authorization or a new admission decision.
+ f.document.identity.numeroExpediente=governance.folio;
+ const models={institutionalReportInput:data,executiveModel:f.executive,visualComposition:f.composition,documentModel:f.document,principalTerritorialMapSpec:f.mapSpec};
+ const before=JSON.stringify(data),source:any={projectId:data.projectId,project:data,actor:{uid:'user:qa',displayName:'Analista QA'},sourceFingerprint:'sha256:'+'a'.repeat(64),action:'GENERATE_REPORT'};
+ const emblems={sspe:readFileSync(resolve('tests/fixtures/p6/logo-ssp.png')),ceipol:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),module:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),watermark:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png'))};
+ const built=await rebuildAuthorizedInstitutionalPackage(source,{now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:structuredClone(f.assets)}),documentEmblems:emblems});
+ const zip=await JSZip.loadAsync(await built.reportBlob.arrayBuffer()),xml=await zip.file('word/document.xml')!.async('string');
+ expect(xml).toContain('INFORME INSTITUCIONAL DE PERFILAMIENTO TERRITORIAL');
+ expect(xml).toContain('0. Objetivo del análisis y trazabilidad');
+ expect(xml).not.toContain('0. Hipótesis inicial y trazabilidad');
+ expect(xml).toContain('photo');expect(xml).toContain('street-view');
+ for(const p of models.documentModel.visualPlacements)expect(xml).toContain(p.visualId);
+ expect(built.generationContext.documentModel.technicalMetadata.operationalSelection).toBeUndefined();
+ expect(built.generationContext.documentModel.sections.find((s:any)=>s.sectionId==='priority-findings')?.content).toEqual(models.documentModel.sections.find(s=>s.sectionId==='priority-findings')?.content);
+ expect(built.pdfArtifacts.parity.status).toBe('PASS');
+ expect(built.pdfArtifacts.executive.size).toBeGreaterThan(1000);
+ expect(JSON.stringify(data)).toBe(before);
+},240000);

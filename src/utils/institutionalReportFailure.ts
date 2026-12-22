@@ -7,6 +7,7 @@ const messages:Record<string,[string,string]>={
  DOCUMENT_IDENTITY_INVALID:['La identidad documental cambió. Revisa la clasificación y vuelve a preparar el informe.','institutional-report-downloads'],
  DOCUMENT_MODULE_CONFLICT:['La clasificación registrada no corresponde a este módulo. Prepara nuevamente la clasificación del informe.','institutional-report-downloads'],
  REPORT_DOCUMENT_ASSETS_UNAVAILABLE:['No se pudieron cargar los recursos de la plantilla del informe (fuentes o emblemas). La captura se conserva; se requiere revisar el despliegue con la referencia indicada.','institutional-report-downloads'],
+ REPORT_VISUAL_COVERAGE_INCOMPLETE:['No se pudo incorporar una fotografía o gráfica admitida. Revisa los elementos indicados; no se descargó un informe incompleto.','perfilador-step-album'],
  CLASSIFICATION_INPUT_CHANGED:['Cambió la información utilizada para clasificar el documento. Repite la revisión de clasificación.','institutional-report-downloads'],
  CLASSIFICATION_DECISION_REQUIRED:['Falta confirmar la revisión de clasificación de este documento.','institutional-report-downloads'],
  MULTIMODAL_IMAGE_CHANGED:['Cambió una imagen utilizada por el análisis. Revisa las imágenes antes de preparar el informe.','perfilador-step-album'],
@@ -28,7 +29,9 @@ export function reportFailurePresentation(code:string,status=0):{message:string;
  if(/PACKAGE_.*(?:STORAGE|HASHING|FINALIZATION)|REPORT_PACKAGE_PDF_FAILED/.test(code))return {message:'No se completó la generación o almacenamiento del documento. El expediente se conserva; reintenta la preparación.',targetId:'institutional-report-downloads'};
  return {message:'No se completó la preparación del informe. El expediente se conserva. Consulta la referencia de diagnóstico antes de reintentar.',targetId:'institutional-report-downloads'};
 }
-export function institutionalReportFailure(code:string,status=0,correlation?:string){
+export function institutionalReportFailure(code:string,status=0,correlation?:string,fields?:unknown){
  const safeCode=/^[A-Z][A-Z0-9_]{0,100}$/.test(code)?code:'REPORT_BOUNDARY_DENIED',presentation=reportFailurePresentation(safeCode,status),reference=typeof correlation==='string'&&/^[a-f0-9-]{36}$/i.test(correlation)?correlation:null;
- return Object.assign(Error(presentation.message+(reference?' Referencia: '+reference+'.':'')),{code:safeCode,targetId:presentation.targetId,correlationId:reference});
+ const items=safeCode==='REPORT_VISUAL_COVERAGE_INCOMPLETE'&&Array.isArray(fields)?fields.filter(f=>f&&['photograph','chart'].includes(f.field)&&f.code==='ASSET_UNAVAILABLE'&&typeof f.itemId==='string'&&/^[A-Za-z0-9_.:-]{1,180}$/.test(f.itemId)).slice(0,20):[];
+ const details=items.length?' Elementos: '+items.map(f=>(f.field==='photograph'?'Fotografía':'Gráfica')+' '+f.itemId).join('; ')+'.':'';
+ return Object.assign(Error(presentation.message+details+(reference?' Referencia: '+reference+'.':'')),{code:safeCode,targetId:items.length&&items.every(f=>f.field==='chart')?'institutional-report-downloads':presentation.targetId,correlationId:reference,fields:items});
 }

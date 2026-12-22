@@ -2,7 +2,7 @@ import {Zip,type ZipInputFile} from 'fflate';
 import {canonicalJsonChunks} from './canonicalJsonChunks';
 /** Native streaming compression of the same canonical JSON; no source record or byte is omitted. */
 export async function canonicalDataZipNative(value:unknown):Promise<Uint8Array>{
- return zipDataStreamsNative([{name:'institutional-trace.json',chunks:canonicalJsonChunks(value)}]);
+ return zipDataStreamsNative([{name:'institutional-trace.json',chunks:canonicalJsonChunks(value,'semantic',32768,true)}]);
 }
 export async function zipDataStreamsNative(entries:Array<{name:string;chunks:Iterable<Uint8Array>}>):Promise<Uint8Array>{
  if(typeof window!=='undefined')throw Error('REPORT_NATIVE_ARCHIVE_SERVER_REQUIRED');

@@ -1222,6 +1222,7 @@ export function PhotoAlbum({
   };
   const [preparedInstitutionalReport,setPreparedInstitutionalReport]=useState<InstitutionalReportPackageManifest|null>(null);
   const [reportGenerationBusy,setReportGenerationBusy]=useState(false);
+  const [isPreparingGeoint,setIsPreparingGeoint]=useState(false);
   const [requestedReportFormat,setRequestedReportFormat]=useState<'PDF'|'WORD'|null>(null);
   useEffect(()=>setPreparedInstitutionalReport(null),[projectId]);
   const [reportGenerationMeta, setReportGenerationMeta] = useState<{ date: string; time: string; user: string } | null>(null);
@@ -4042,7 +4043,8 @@ return (
                 {pendingEvidenceState.status==='ERROR'&&<button type="button" onClick={pendingEvidenceState.retry} className="ml-2 underline">Reintentar comprobación</button>}
               </div>}
 
-      <PerfiladorReportActions><InstitutionalReportDownloads busy={reportGenerationBusy} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} /></PerfiladorReportActions>
+      {project&&<PerfiladorMultimodalPanel analysisStage="report" projectId={project.id} actorId={String(user?.id||"")} photos={normalizedAlbum} readOnly={isReadOnly||reportGenerationBusy} onBusyChange={setIsPreparingGeoint} revision={JSON.stringify(project)}/>}
+      <PerfiladorReportActions><InstitutionalReportDownloads busy={reportGenerationBusy} analysisBusy={isPreparingGeoint} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} /></PerfiladorReportActions>
       <button type="button" className="rounded border border-cyan-600 px-4 py-2" onClick={()=>focusValidationTarget('institutional-report-downloads')}>Ir a los botones PDF y Word</button>
               <PerfiladorFlowSection step="album"><div id="report-readiness-analysis">{!institutionalProducts.readyForInstitutionalReport && (
                 ((reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly) || showInstitutionalAnalysisCreationTrigger) && (

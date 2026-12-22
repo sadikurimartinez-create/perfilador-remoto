@@ -276,7 +276,8 @@ const blockImages = (blocks: DocumentBlock[]): ImageBlock[] => blocks.flatMap(bl
 /** Lossless, deterministic metadata container. Complete canonical trace stays inside the PDF. */
 export async function buildInstitutionalPdfTraceMetadata(trace:InstitutionalPdfTrace):Promise<string> {
   const startedAt=Date.now();
-  const graph=['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes((trace.documentModel as any)?.technicalMetadata?.editorialContract||'')?packInstitutionalTraceGraph(encodeInstitutionalTraceGraph(trace)):null;
+  const editorial=(trace.documentModel as any)?.technicalMetadata?.editorialContract||(trace.documentModel as any)?.technicalMetadata?.completeSourceDocumentModel?.technicalMetadata?.editorialContract;
+  const graph=['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes(editorial||'')?packInstitutionalTraceGraph(encodeInstitutionalTraceGraph(trace)):null;
   const archive=graph ? await (await import('./institutionalNativeDataArchive')).canonicalDataZipNative(graph) : canonicalDataZip(trace);
   const payload=bytesBase64(archive);
   if(typeof window==='undefined')console.info('[REPORT TRACE]',JSON.stringify({elapsedMs:Date.now()-startedAt,nodes:graph?.nodes.length??0,archiveBytes:archive.length}));

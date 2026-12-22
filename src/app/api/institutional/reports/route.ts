@@ -3,7 +3,7 @@ import {requireDocumentClassificationDecision} from '@/services/documentClassifi
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { resolveAuthorizedInstitutionalReportSource } from "@/services/institutionalReportSourceService";
-import { InstitutionalReportPackageService,rebuildAuthorizedInstitutionalPackage } from "@/services/institutionalReportPackageService";
+import { InstitutionalReportPackageService,rebuildAuthorizedInstitutionalPackage,InstitutionalReportVisualCoverageError } from "@/services/institutionalReportPackageService";
 import { AdminInstitutionalReportPackageRepository, AdminInstitutionalReportPackageStorage } from "@/services/institutionalReportAdminRepository";
 import { materializeReservedDescriptiveCharts, materializeAuthorizedVisualSnapshot, verifyAuthorizedVisualBytes } from "@/services/institutionalVisualAuthorityService";
 import { encodeReportBoundaryValue, decodeReportBoundaryValue } from "@/utils/institutionalReportBoundaryTransport";
@@ -166,6 +166,10 @@ export async function POST(request: Request) {
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
+    if(error instanceof InstitutionalReportVisualCoverageError){
+      headers['X-Report-Error-Code']='REPORT_VISUAL_COVERAGE_INCOMPLETE';
+      return NextResponse.json({error:'REPORT_VISUAL_COVERAGE_INCOMPLETE',fields:error.fields,artifactsGenerated:false},{status:409,headers});
+    }
     const exactCode=error instanceof Error?error.message:'';
     if(['TASKING_CONFIRMED_CURRENT_REQUIRED','TASKING_NOT_CONFIRMED','TASKING_ACCESS_DENIED','DOCUMENT_CLASSIFICATION_REQUIRED','DOCUMENT_IDENTITY_INVALID','DOCUMENT_REQUEST_CONFLICT','DOCUMENT_MODULE_CONFLICT','CLASSIFICATION_INPUT_CHANGED','CLASSIFICATION_DECISION_REQUIRED','CLASSIFICATION_AUDIT_INVALID','MULTIMODAL_IMAGE_CHANGED'].includes(exactCode))headers['X-Report-Error-Code']=exactCode;
     // Report only actionable, known WA/tasking states. Unknown failures keep the closed boundary.

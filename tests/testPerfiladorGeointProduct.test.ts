@@ -1,0 +1,27 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
+import {preparePerfiladorMultimodalSweep,parsePerfiladorMultimodalResult,validatePerfiladorGeointProduct,PERFILADOR_GEOINT_PRODUCT} from '../src/services/perfiladorMultimodalSweep';
+
+function product(){return {schema:PERFILADOR_GEOINT_PRODUCT,geographyId:'geo',objectiveAnswer:'La evidencia permite describir accesos documentados, conservando los límites de fecha y cobertura.',relations:[{id:'G1',kind:'SPATIAL_OBSERVATION',statement:'La imagen documenta un acceso dentro del encuadre suministrado.',sourceIds:['IMAGE_1'],limitation:'La toma no prueba duración ni condiciones fuera del encuadre.'},{id:'G2',kind:'SPATIAL_CO_OCCURRENCE',statement:'Los registros suministrados conservan una relación espacial explícita por verificar.',sourceIds:['R0','R1'],limitation:'La proximidad no acredita causalidad ni riesgo.'}],checks:[{relationIds:['G1'],action:'Revisar el punto y la vigencia de la imagen con la persona analista.',completionEvidence:'Ficha de verificación con fecha y referencias de fuente.'}],limitations:['Producto propuesto pendiente de revisión y decisión humana.']};}
+
+test.each(['INDIVIDUAL','CORRIDOR','POLYGON'] as const)('%s reaches the model as its exact canonical geometry, distinct from the context radius',async type=>{
+ const geo=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type,now:1,points:type==='INDIVIDUAL'?[{lat:21.88,lng:-102.29}]:type==='CORRIDOR'?[{lat:21.88,lng:-102.29},{lat:21.89,lng:-102.28}]:[{lat:21.88,lng:-102.29},{lat:21.88,lng:-102.28},{lat:21.89,lng:-102.28}]});
+ const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Acceso observado',action:'Contrastar la evidencia',environment:'Ámbito confirmado',imageBase64:'AAAA',sourceEvidenceId:'photo'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',inputFingerprint:'a'.repeat(64),aliases:[{alias:'R0',sourceId:'source0'},{alias:'R1',sourceId:'source1'}],payload:{}}},geo);
+ expect(prepared.canonicalGeography.geometry).toEqual(geo.geometry);expect(prepared.prompt).toContain(JSON.stringify(geo.geometry));expect(prepared.limitations[0]).toContain('no sustituye su geometría');expect(prepared.limitations[0]).not.toContain('Círculo rector');
+ const parsed=parsePerfiladorMultimodalResult({analysis:'Análisis documental de los accesos suministrados, pendiente de revisión.',sourceIds:['IMAGE_1','PREVIOUS_CONTEXT'],observations:[],geointProduct:product()},prepared);
+ expect(parsed.data.geointProduct.reviewStatus).toBe('PENDING_HUMAN_REVIEW');expect(parsed.data.geointProduct.certified).toBe(false);expect(parsed.data.analysis).toContain('Respuesta al objetivo:');expect(parsed.data.analysis).toContain('Evidencia de cumplimiento:');
+});
+
+test.each(['unknown-source','wrong-geography','single-source-correlation','invented-coordinate','fake-review','unbound-check'])('%s cannot become an admissible GEOINT product',kind=>{
+ const p:any=product();if(kind==='unknown-source')p.relations[0].sourceIds=['INVENTED'];if(kind==='wrong-geography')p.geographyId='other';if(kind==='single-source-correlation')p.relations[1].sourceIds=['R0'];if(kind==='invented-coordinate')p.relations[0].coordinates={lat:1,lng:1};if(kind==='fake-review')p.reviewStatus='APPROVED';if(kind==='unbound-check')p.checks[0].relationIds=['missing'];
+ expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']))).toThrow(/MULTIMODAL_GEOINT_/);
+});
+
+test('a generic narrative without a structured, evidence-bound product is insufficient for a new result',()=>{
+ expect(()=>validatePerfiladorGeointProduct({analysis:'Una descripción genérica del entorno'},'geo',new Set(['R0']))).toThrow('MULTIMODAL_GEOINT_PRODUCT_INVALID');
+});
+
+test('a relation cannot introduce a measurement absent from its cited sources',()=>{
+ const p=product();p.relations[0].statement='La fuente registra una separación de 950 metros respecto al acceso.';
+ expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']),new Map([['IMAGE_1','Distancia observada 100 metros.']]))).toThrow('MULTIMODAL_GEOINT_UNSUPPORTED_NUMBER');
+});

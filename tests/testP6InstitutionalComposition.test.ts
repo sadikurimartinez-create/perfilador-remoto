@@ -80,7 +80,7 @@ describe("P6 governed DOCX/PDF composition offline", () => {
   });
   test("approved PPC convergence coexists with unresolved contradiction",()=>{
     const r=results[0];expect(r.executive.multisourceAnalysis.convergencias.length).toBeGreaterThan(0);expect(r.executive.multisourceAnalysis.contradicciones.length).toBeGreaterThan(0);
-    expect(r.pdf.parity.textBlocks.join(" ")).toContain("Convergencia");expect(r.pdf.parity.textBlocks.join(" ")).toContain("Contradiccion");
+    expect(r.pdf.parity.textBlocks.join(" ")).toContain("Convergencia");expect(r.pdf.parity.textBlocks.join(" ")).toContain("Contraste registrado:");expect(r.pdf.parity.textBlocks.join(" ")).toContain("pendiente de revisión PPC");
   });
   test.each(["projectId","numeroExpediente"])("incompatible trace %s fails closed",async key=>{const r=results[0];await expect(renderInstitutionalPdfFromDocx(r.docx,{...r.pdf.trace,[key]:"OTHER"})).rejects.toThrow("IDENTITY_PARITY");});
   test("DOCX emits native keepNext for image and caption grouping",async()=>{

@@ -10,7 +10,7 @@ jest.mock('@/services/documentGovernanceService',()=>({createDocumentGovernanceS
 jest.mock('@/services/documentPresentationAssets',()=>({serverDocumentEmblems:jest.fn(async()=>({}))}));
 jest.mock('@/services/pandillasReportFinalSourceService',()=>({createPandillasReportFinalSourceService:()=>({prepare:mockFinalPrepare})}));
 jest.mock('@/services/institutionalReportSourceService', () => ({ resolveAuthorizedInstitutionalReportSource: (...args: any[]) => mockAuthorize(...args) }));
-jest.mock('@/services/institutionalReportPackageService', () => ({ rebuildAuthorizedInstitutionalPackage:(...args:any[])=>mockRebuild(...args),InstitutionalReportPackageService: jest.fn(function () { return { persistGeneratedPackage: mockPersist }; }) }));
+jest.mock('@/services/institutionalReportPackageService', () => ({ InstitutionalReportVisualCoverageError:jest.requireActual('@/services/institutionalReportPackageService').InstitutionalReportVisualCoverageError, rebuildAuthorizedInstitutionalPackage:(...args:any[])=>mockRebuild(...args),InstitutionalReportPackageService: jest.fn(function () { return { persistGeneratedPackage: mockPersist }; }) }));
 jest.mock('@/services/institutionalReportAdminRepository', () => ({ AdminInstitutionalReportPackageRepository: jest.fn(function () { mockRepository(); }), AdminInstitutionalReportPackageStorage: jest.fn() }));
 jest.mock('@/services/institutionalReportDecisionBoundary', () => ({ executeInstitutionalReportDecision: (...args: any[]) => mockDecision(...args) }));
 jest.mock('@/services/perfiladorWa5LocalReview', () => ({ listPerfiladorWa5LocalReviews: (...args: any[]) => mockWaQueue(...args), reviewPerfiladorWa5Local: jest.fn() }));

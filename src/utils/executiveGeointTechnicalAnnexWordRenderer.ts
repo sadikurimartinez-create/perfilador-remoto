@@ -1,5 +1,6 @@
 import {canonicalSemanticDigest} from './canonicalSemanticDigest';
 import {institutionalDecisionSummary} from './institutionalDecisionSummary';
+import {uniqueInstitutionalParagraphs} from './institutionalEditorialPolish';
 import {institutionalEditorialText,reportReference} from './institutionalEditorialPolish';
 import {institutionalContentKey} from './institutionalReportChapterPolicy';
 import {fitDocumentImage} from './documentImageBounds';
@@ -212,7 +213,7 @@ function renderSection(
       renderedVisualIds.push(record.recordId);
     }
   }
-  for(const chart of section.charts??[]){const asset=assets[chart.visualId];if(!asset?.data?.byteLength)throw Error('DESCRIPTIVE_CHART_ASSET_REQUIRED:'+chart.visualId);children.push(...renderAsset(asset,chart.title+'. '+chart.note,true,chart.visualId,500));renderedVisualIds.push(chart.visualId);}
+  for(const chart of section.charts??[]){const asset=assets[chart.visualId];if(!asset?.data?.byteLength)throw Error('DESCRIPTIVE_CHART_ASSET_REQUIRED:'+chart.visualId);children.push(...renderAsset(asset,chart.title+'. Fuente: '+chart.source+'. '+chart.note,true,chart.visualId,500));if(chart.reading)children.push(para(chart.reading));renderedVisualIds.push(chart.visualId);}
   return children;
 }
 
@@ -222,7 +223,7 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
     exportMode?: "INSTITUTIONAL" | "DRAFT";
     projectName?: string;
     integrated?: boolean;
-    editorialRevision?:'V5';
+    editorialRevision?:'V5'|'FULL_V1';
     alreadyRenderedVisualIds?:string[];
     alreadyCoveredContent?:string[];
     visualAssetsById?: Record<string, ExecutiveGeointWordVisualAsset | null | undefined>;
@@ -238,11 +239,12 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
   const inheritedVisualIds=new Set(options.integrated?options.alreadyRenderedVisualIds||[]:[]);
   const renderedVisualIds: string[] = [...inheritedVisualIds];
   const missingVisualAssetIds: string[] = [];
-  const covered=new Set((options.integrated?options.alreadyCoveredContent||[]:[]).map(institutionalContentKey));
-  const bodySections = annexModel.sections.filter(section=>section.sectionId!=='identity').map(section=>options.integrated?{...section,content:section.content.filter(text=>!covered.has(institutionalContentKey(text)))}:section);
+  const contentKey=(text:string)=>institutionalContentKey(options.editorialRevision==='FULL_V1'?uniqueInstitutionalParagraphs(text):text);
+  const covered=new Set((options.integrated?options.alreadyCoveredContent||[]:[]).map(contentKey));
+  const bodySections = annexModel.sections.filter(section=>section.sectionId!=='identity').map(section=>options.integrated?{...section,content:section.content.filter(text=>!covered.has(contentKey(text)))}:section);
   const printableSections=options.editorialRevision==='V5'?bodySections.filter(section=>section.sectionId!=='technical-traceability'&&!(['denue-analytical','incidence','prospective-products'].includes(section.sectionId)&&!section.records.length&&!section.facts.length&&!section.tables.length&&section.content.every(text=>!text||text==='NO DISPONIBLE EN EL EXPEDIENTE'))).map(section=>section.sectionId==='multisource-correlation'?{...section,content:section.content.filter(text=>!/^Provenance|^Referencia de integración:|^Brecha:/.test(text))}:section.sectionId==='sources-limitations'?{...section,content:section.content.filter(text=>!/^Declaraciones de límite:|^Referencia SHA-256|^Red vial INEGI/.test(text)).map(text=>text.replace(/ · SWEEP-[A-Za-z0-9-]+/g,''))}:section):bodySections;
   const growthScenario=annexModel.sections.find(section=>section.censusGrowthScenario)?.censusGrowthScenario;
-  const sectionChildren=printableSections.map(section=>options.editorialRevision==='V5'?institutionalDecisionSummary(section,growthScenario):section).filter(section=>section.content.length||section.records.length||section.facts.length||section.tables.length||section.sectionId==='canonical-geography').map(section=>({sectionId:section.sectionId,children:renderSection(section,annexModel,options.visualAssetsById||{},renderedVisualIds,missingVisualAssetIds,inheritedVisualIds)}));
+  const sectionChildren=printableSections.filter(section=>options.editorialRevision!=='FULL_V1'||section.sectionId!=='technical-traceability').map(section=>options.editorialRevision==='V5'?institutionalDecisionSummary(section,growthScenario):section).filter(section=>section.content.length||section.records.length||section.facts.length||section.tables.length||section.charts?.length||section.sectionId==='canonical-geography').map(section=>({sectionId:section.sectionId,children:renderSection(section,annexModel,options.visualAssetsById||{},renderedVisualIds,missingVisualAssetIds,inheritedVisualIds)}));
   const children = [
     ...(options.integrated?[]:[...(options.exportMode==='DRAFT'?[para('BORRADOR — NO ES PAQUETE INSTITUCIONAL')]:[]),
     ...InstitutionalBrandManager.createCoverIdentity(TECHNICAL_ANNEX_OFFICIAL_TITLE,options.institutionalLogos),

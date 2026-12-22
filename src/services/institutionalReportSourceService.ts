@@ -112,7 +112,8 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   if(stored.documentGovernance){project.documentGovernance=structuredClone(stored.documentGovernance);project.numeroExpediente=stored.documentGovernance.folio;project.classification=stored.documentGovernance.classification;project.clasificacion=stored.documentGovernance.classification;}
   if (project.canonicalGeography) project.canonicalGeography = deserializeCanonicalGeographyFromFirestore(project.canonicalGeography);
   project.reviewedAssistantAnalyses=(stored.reviewedAssistantAnalyses || []).filter((row:any)=>project.canonicalGeography && row.geographyFingerprint===perfiladorGeographyFingerprint(project.canonicalGeography) && row.radiusMeters===perfiladorInterestRadius(project));
-  if(project.reviewedAssistantAnalyses.some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))project.reviewedAssistantAnalyses=await filterCurrentOrderedAnalyses(access.projectId,project.reviewedAssistantAnalyses);
+  project.reportAnalyticalExclusions=[];
+  if(project.reviewedAssistantAnalyses.some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))project.reviewedAssistantAnalyses=await filterCurrentOrderedAnalyses(access.projectId,project.reviewedAssistantAnalyses,undefined,item=>project.reportAnalyticalExclusions.push(item));
   for(const holder of [project,project.iaAnalysis]){const snapshot=holder?.crimeIncidenceExportContract;if(isSharedIncidenceReportSchema(snapshot?.schemaVersion)&&!sharedIncidenceScopeMatches(snapshot.sharedInstitutionalSources,project.canonicalGeography)){holder.crimeIncidenceContextStatus='STALE_AREA';delete holder.crimeIncidenceExportContract;}}
   stage('REPORT_SOURCE_EVIDENCE_NORMALIZATION');
   const historical = new Set((project.album || []).filter((photo: any) => photo.replacedByInitialPhotoId).flatMap((photo: any) => [photo.id, photo.evidenceId, photo.sourceEvidenceId].filter(Boolean)));
@@ -134,13 +135,14 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   project.album = project.photoEvidence;
   projectApprovedTemporalComparisons(project, stored);
   delete project.storedTemporalComparisons;
+  project.reportAnalyticalExclusions.sort((a:any,b:any)=>a.stage.localeCompare(b.stage)||a.id.localeCompare(b.id)||a.reason.localeCompare(b.reason));
   // Return only JSON-serializable persisted data; no cache or client state is consulted.
   stage('REPORT_SOURCE_SERIALIZATION');
   const nativeReviewSources=input.includeNativeReviewSources===true?await deps.readNativeReviewSources(access.projectId):undefined;
   if(nativeReviewSources){const fresh=await deps.authorize({projectId:access.projectId,sessionToken:input.sessionToken,action:'GENERATE_REPORT'});if(!fresh.allowed||fresh.projectId!==access.projectId||fresh.actor.institutionalUserId!==access.actor.institutionalUserId)throw Error('INSTITUTIONAL_REPORT_SOURCE_UNAVAILABLE');}
   const hasPandillasCross=Array.isArray(stored.evidence)&&stored.evidence.some((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS');
   let boundStored=hasPandillasCross?{stored,pandillasCrossReportEvidence:(project.evidence||[]).filter((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS'),currentPandillasCross:project.perfiladorPandillasCross?.fingerprint??null}:stored;
-  if((stored.reviewedAssistantAnalyses??[]).some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))boundStored={stored:boundStored,orderedAssistantProjection:{version:'ORDERED_ASSISTANT_SOURCE_SCOPE_V2',eligible:(project.reviewedAssistantAnalyses??[]).filter((row:any)=>row.orderedFlowBinding).map((row:any)=>({id:row.id,inputFingerprint:row.orderedFlowBinding.inputFingerprint,reviewedAt:row.reviewedAt})).sort((a:any,b:any)=>String(a.id).localeCompare(String(b.id)))}};
+  if((stored.reviewedAssistantAnalyses??[]).some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))boundStored={stored:boundStored,orderedAssistantProjection:{version:'ORDERED_ASSISTANT_SOURCE_SCOPE_V3',excluded:project.reportAnalyticalExclusions,eligible:(project.reviewedAssistantAnalyses??[]).filter((row:any)=>row.orderedFlowBinding).map((row:any)=>({id:row.id,inputFingerprint:row.orderedFlowBinding.inputFingerprint,reviewedAt:row.reviewedAt})).sort((a:any,b:any)=>String(a.id).localeCompare(String(b.id)))}};
   const sourceFingerprint = `sha256:${createHash("sha256").update(serialized(nativeReviewSources?{stored:boundStored,nativeReviewSources}:boundStored)).digest("hex")}`;
   return { projectId: access.projectId, project: JSON.parse(serialized(project)),
     actor: { uid: `user:${access.actor.institutionalUserId}`, displayName: access.actor.username },

@@ -3,6 +3,13 @@ import {summarizeDenueActivities} from './denueEconomicProfile';
 import type {InstitutionalReportInput} from './institutionalReportPublicationContract';
 import {deserializeCanonicalGeographyFromFirestore,getCanonicalGeographyCoordinates} from './canonicalProjectGeography';
 
+/** Remove only repeated complete paragraphs in the print projection. The signed
+ * human record and its original wording remain intact in the source registry. */
+export function uniqueInstitutionalParagraphs(text:string):string{
+ const seen=new Set<string>();
+ return text.split(/\n\s*\n/).filter(paragraph=>{const key=paragraph.replace(/\s+/g,' ').trim();if(!key||seen.has(key))return false;seen.add(key);return true;}).join('\n\n');
+}
+
 export function institutionalTerritoryReading(input:InstitutionalReportInput):string{
  const geography=deserializeCanonicalGeographyFromFirestore(input.geography);
  if(!geography)return 'La delimitación territorial no está disponible para este documento.';

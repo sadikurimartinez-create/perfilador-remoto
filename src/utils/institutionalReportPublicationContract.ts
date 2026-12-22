@@ -91,6 +91,7 @@ export interface InstitutionalReportInput {
   pandillasContextReferences?:import('@/modules/pandillas/perfiladorCross').PandillasContextReference[];
   reviewedAssistantLines?: string[];
   reviewedAssistantSources?: any[];
+  reportAnalyticalExclusions?:import('@/services/perfiladorOrderedContext').OrderedAnalysisExclusion[];
   reviewedAttachments?: import("./perfiladorAttachmentAnalysis").ReviewedPerfiladorAttachment[];
   reviewedPerfiladorSweepLines?: string[];
   multisourceAnalysis?: import("@/types/multisourceOrchestration").InstitutionalMultisourceAnalysis;
@@ -703,6 +704,7 @@ export function buildInstitutionalReportInput(project: any, options: { generated
     reviewedAttachments: reviewedPerfiladorAttachments(project?.documents, reportReadyAssessment.projectId),
     reviewedAssistantLines: reviewedAssistantLines(project?.reviewedAssistantAnalyses,reportReadyAssessment.projectId),
     reviewedAssistantSources: (Array.isArray(project?.reviewedAssistantAnalyses)?project.reviewedAssistantAnalyses:[]).filter((row:any)=>reviewedAssistantLines([row],reportReadyAssessment.projectId).length>0),
+    reportAnalyticalExclusions: (Array.isArray(project?.reportAnalyticalExclusions)?project.reportAnalyticalExclusions:[]).filter((r:any)=>r&&typeof r.id==='string'&&typeof r.stage==='string'&&['SUPERSEDED','BINDING_INVALID','BASIS_UNAVAILABLE','INPUTS_CHANGED','SCOPE_CHANGED','CAPTURE_CHANGED'].includes(r.reason)),
     reviewedPerfiladorSweepLines: reviewedPerfiladorSweeps(project?.sweeps, project?.canonicalGeography,perfiladorInterestRadius(project)),
     reportReadyAssessment,
     generatedAt,

@@ -59,7 +59,7 @@ export async function invokeInstitutionalReportBoundary(operation: string, input
   const response = await fetch("/api/institutional/reports", { method: "POST", credentials: "same-origin",
     cache: "no-store", headers: { "Content-Type": "application/json" }, body });
   assertGenerationScope();
-  if (!response.ok){const failure=await response.json().catch(()=>({}));const code=failure.error&&failure.error!=='REPORT_BOUNDARY_DENIED'?failure.error:response.headers.get('X-Report-Error-Code')||'REPORT_BOUNDARY_DENIED';throw institutionalReportFailure(typeof code==='string'?code:'REPORT_BOUNDARY_DENIED',response.status,response.headers.get('X-Report-Correlation-Id')??undefined);}
+  if (!response.ok){const failure=await response.json().catch(()=>({}));const code=failure.error&&failure.error!=='REPORT_BOUNDARY_DENIED'?failure.error:response.headers.get('X-Report-Error-Code')||'REPORT_BOUNDARY_DENIED';throw institutionalReportFailure(typeof code==='string'?code:'REPORT_BOUNDARY_DENIED',response.status,response.headers.get('X-Report-Correlation-Id')??undefined,failure.fields);}
   const result=decodeReportBoundaryValue(await response.json());assertGenerationScope();
   if(operation==='GENERATE'&&result?.downloadStrategy==='STORED_PACKAGE'){
     const request=input as {projectId:string;format?:string},manifest=result.manifest;
