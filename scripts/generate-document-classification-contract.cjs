@@ -4,7 +4,8 @@ const root=path.resolve(__dirname,'..'),target=path.join(root,'src/utils/documen
 const current=fs.readFileSync(target,'utf8'),marker=current.indexOf('DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES='),start=current.indexOf('[',marker),end=current.lastIndexOf('] as const;');
 if(marker<0||start<0||end<start)throw Error('CLASSIFICATION_CONTRACT_MANIFEST_INVALID');
 const sha=value=>createHash('sha256').update(value).digest('hex');
-const sources=JSON.parse(current.slice(start,end+1)).map(item=>{if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');return {path:item.path,sha256:sha(fs.readFileSync(path.join(root,item.path)))};});
+// Git exports source text with LF; Windows checkouts may use CRLF.
+const sources=JSON.parse(current.slice(start,end+1)).map(item=>{if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');return {path:item.path,sha256:sha(fs.readFileSync(path.join(root,item.path),'utf8').replace(/\r\n/g,'\n')))};});
 const digest=sha(JSON.stringify(sources));
 fs.writeFileSync(target,'// Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.\nexport const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256='+JSON.stringify(digest)+';\nexport const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES='+JSON.stringify(sources,null,2)+' as const;\n');
 console.log(JSON.stringify({status:'CLASSIFICATION_DOCUMENT_CONTRACT_REFRESHED',sources:sources.length}));
