@@ -12,6 +12,11 @@ test.each(['INDIVIDUAL','CORRIDOR','POLYGON'] as const)('%s reaches the model as
  expect(parsed.data.geointProduct.reviewStatus).toBe('PENDING_HUMAN_REVIEW');expect(parsed.data.geointProduct.certified).toBe(false);expect(parsed.data.analysis).toContain('Respuesta al objetivo:');expect(parsed.data.analysis).toContain('Evidencia de cumplimiento:');
  expect(parsed.data.sources).toEqual(expect.arrayContaining([expect.objectContaining({id:'R0',reference:'source0'}),expect.objectContaining({id:'R1',reference:'source1'}),expect.objectContaining({id:'IMAGE_1',reference:'photo'})]));
  expect(parsed.data.analysis).toContain('R0 · source0');expect(parsed.data.analysis).toContain('R1 · source1');
+ const schema=prepared.outputSchema;
+ expect(schema.required).toEqual(['analysis','sourceIds','observations','geointProduct']);
+ expect((schema.properties.geointProduct as any).properties.geographyId.enum).toEqual(['geo']);
+ expect((schema.properties.geointProduct as any).properties.relations.items.required).toEqual(['id','kind','statement','sourceIds','limitation']);
+ expect((schema.properties.geointProduct as any).properties.relations.items.properties.kind.enum).toContain('INFORMATION_GAP');
 });
 
 test.each(['unknown-source','wrong-geography','single-source-correlation','invented-coordinate','fake-review','unbound-check'])('%s cannot become an admissible GEOINT product',kind=>{
