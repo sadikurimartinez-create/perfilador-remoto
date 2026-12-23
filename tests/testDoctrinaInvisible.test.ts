@@ -17,6 +17,7 @@ test('executive citations remain in backing while the observation and its limit 
  expect(spans.map(s=>s.text)).toEqual(['Relación territorial G1: Se observa un acceso obstruido.','Límite: La toma no acredita persistencia.']);
  expect(spans.every(s=>original.slice(s.start,s.start+s.text.length)===s.text)).toBe(true);
  expect(original).toContain('Fuentes: IMAGE_4, R522.');
+ expect(operationalNarrativeSpans(original,spans[0].text.length+1)).toEqual([]);
  const ordinary='Respuesta al objetivo: Conservar la cobertura. Fuente: INEGI, censo oficial.';
  expect(operationalNarrativeSpans(ordinary)).toEqual([{text:ordinary,start:0}]);
 });

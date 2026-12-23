@@ -13,14 +13,15 @@ export interface OperationalBriefSelection {
 }
 /** Keep literal source spans while reserving machine locators for B. This is
  * selection, never a rewritten conclusion or a replacement of the source. */
-export function operationalNarrativeSpans(text:string):Array<{text:string;start:number}>{
+export function operationalNarrativeSpans(text:string,maximumCharacters=Infinity):Array<{text:string;start:number}>{
  const match=/\s+Fuentes?:\s*(?:IMAGE_\d+|R\d+)(?:\s*,\s*(?:IMAGE_\d+|R\d+))*\s*\.?/.exec(text);
  if(!match)return [{text,start:0}];
  const result:Array<{text:string;start:number}>=[],before=text.slice(0,match.index).trimEnd();
  if(before)result.push({text:before,start:0});
  const tail=match.index+match[0].length,after=text.slice(tail).trimStart();
  if(after)result.push({text:after,start:text.length-after.length});
- return result;
+ // Never publish a statement while dropping its qualifier for lack of space.
+ return result.reduce((sum,span)=>sum+span.text.length,0)<=maximumCharacters?result:[];
 }
 /** Project admitted paragraphs and source-bound proposals. Certified source text
  * is immutable and remains complete in the backing; proposals await human review. */
@@ -139,7 +140,7 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
   const page=/^(?:Dictamen operativo|Respuesta al objetivo|Confianza en el juicio|Acci[oó]n prioritaria)/i.test(t)?1:
    /^(?:Acci[oó]n (?:policial|situacional|interinstitucional)|Comprobaci[oó]n para|Verificaci[oó]n propuesta)/i.test(t)?7:
    /^(?:Explicaci[oó]n (?:principal|alternativa)|Supuesto sensible|Relaci[oó]n territorial|Cruce anal[ií]tico)/i.test(t)?6:0;
-  if(page)for(const span of operationalNarrativeSpans(t))add(r.parent,page,span.text,r.start+span.start);
+  if(page)for(const span of operationalNarrativeSpans(t,budget[page]))add(r.parent,page,span.text,r.start+span.start);
   if(page===7&&/^Acci[oó]n /.test(t)){const end=t.indexOf(' Lugar:');if(end>0&&end<=260)add(r.parent,1,t.slice(0,end),r.start);}
  }
  for(const c of claims.filter(c=>c.sectionId==='territorial-situation')){
