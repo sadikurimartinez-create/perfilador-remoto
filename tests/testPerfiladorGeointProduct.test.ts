@@ -6,8 +6,9 @@ function product(){return {schema:PERFILADOR_GEOINT_PRODUCT,geographyId:'geo',ob
 
 test.each(['INDIVIDUAL','CORRIDOR','POLYGON'] as const)('%s reaches the model as its exact canonical geometry, distinct from the context radius',async type=>{
  const geo=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type,now:1,points:type==='INDIVIDUAL'?[{lat:21.88,lng:-102.29}]:type==='CORRIDOR'?[{lat:21.88,lng:-102.29},{lat:21.89,lng:-102.28}]:[{lat:21.88,lng:-102.29},{lat:21.88,lng:-102.28},{lat:21.89,lng:-102.28}]});
- const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Acceso observado',action:'Contrastar la evidencia',environment:'Ámbito confirmado',imageBase64:'AAAA',sourceEvidenceId:'photo'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',inputFingerprint:'a'.repeat(64),aliases:[{alias:'R0',sourceId:'source0'},{alias:'R1',sourceId:'source1'}],payload:{}}},geo);
+ const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Acceso observado',action:'Contrastar la evidencia',environment:'Ámbito confirmado',imageBase64:'AAAA',sourceEvidenceId:'photo'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',inputFingerprint:'a'.repeat(64),aliases:[{alias:'R0',sourceId:'source0'},{alias:'R1',sourceId:'source1'}],aliasEvidence:[{alias:'R0',text:'{"records":100}',step:'incidence',path:'crimeIncidenceExportContract',kind:'PERSISTED_SOURCE'}],payload:{}}},geo);
  expect(prepared.canonicalGeography.geometry).toEqual(geo.geometry);expect(prepared.prompt).toContain(JSON.stringify(geo.geometry));expect(prepared.limitations[0]).toContain('no sustituye su geometría');expect(prepared.limitations[0]).not.toContain('Círculo rector');
+ expect(prepared.prompt).toContain('"path":"crimeIncidenceExportContract"');expect(prepared.prompt).toContain('"value":{"records":100}');expect(prepared.prompt).toContain('"guideIsExhaustive":false');
  const parsed=parsePerfiladorMultimodalResult({analysis:'Análisis documental de los accesos suministrados, pendiente de revisión.',sourceIds:['IMAGE_1','PREVIOUS_CONTEXT'],observations:[],geointProduct:product()},prepared);
  expect(parsed.data.geointProduct.reviewStatus).toBe('PENDING_HUMAN_REVIEW');expect(parsed.data.geointProduct.certified).toBe(false);expect(parsed.data.analysis).toContain('Respuesta al objetivo:');expect(parsed.data.analysis).toContain('Evidencia de cumplimiento:');
  expect(parsed.data.sources).toEqual(expect.arrayContaining([expect.objectContaining({id:'R0',reference:'source0'}),expect.objectContaining({id:'R1',reference:'source1'}),expect.objectContaining({id:'IMAGE_1',reference:'photo'})]));
@@ -32,4 +33,9 @@ test('a generic narrative without a structured, evidence-bound product is insuff
 test('a relation cannot introduce a measurement absent from its cited sources',()=>{
  const p=product();p.relations[0].statement='La fuente registra una separación de 950 metros respecto al acceso.';
  expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']),new Map([['IMAGE_1','Distancia observada 100 metros.']]))).toThrow('MULTIMODAL_GEOINT_UNSUPPORTED_NUMBER');
+});
+
+test('digits embedded in provider names are not treated as quantities',()=>{
+ const p=product();p.relations[0].statement='La referencia C5i se conserva como nombre del proveedor, sin introducir una medida.';
+ expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']),new Map())).not.toThrow();
 });
