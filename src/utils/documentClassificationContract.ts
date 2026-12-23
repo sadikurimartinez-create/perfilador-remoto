@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="110257a53729a7e3b0e156fcf05870a717b89d0ddadd1e46e4600d5dffb19dee";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="0ce3d7ead00091f265469a40def8fdb28a3b0b1e59daa7187edecb071b7d081f";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -87,7 +87,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "9b07cca2e2a05d7e83a5ed83ff3f83c38b25d5902282c65c3a5af31c75d80293"
+    "sha256": "2d17fec32352322ece56d3d1a6a047ea2555ed2ab04288bb0aa21e9e523092a5"
   },
   {
     "path": "src/services/perfiladorOrderedContext.ts",

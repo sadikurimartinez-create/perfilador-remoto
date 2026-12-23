@@ -58,3 +58,14 @@ test('a quantity attached to its unit cannot bypass the prose boundary',()=>{
  const p=product();p.relations[0].statement='La separación del acceso a la vialidad es de 950m según la descripción.';
  expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']))).toThrow('MULTIMODAL_GEOINT_UNSUPPORTED_NUMBER');
 });
+
+test('an undated image cannot become one side of a temporal contrast',()=>{
+ const p=product();p.relations[1].kind='TEMPORAL_CONTRAST';p.relations[1].sourceIds=['IMAGE_1','R0'];
+ expect(()=>validatePerfiladorGeointProduct(p,'geo',new Set(['IMAGE_1','R0','R1']))).toThrow('MULTIMODAL_GEOINT_TEMPORAL_BASIS_MISSING');
+});
+
+test.each(['not-a-date','2099-01-01T00:00:00Z','2026-02-31'])('invalid or future capture date %s is not a temporal basis',async captureDate=>{
+ const geo=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type:'INDIVIDUAL',now:1,points:[{lat:21.88,lng:-102.29}]});
+ const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Acceso observado',action:'Contrastar la evidencia',environment:'Ámbito confirmado',imageBase64:'AAAA',storedImageMetadata:{captureDate,createdAt:'2020-01-01T00:00:00Z'}}]},geo);
+ expect(prepared.datedImageIds.has('IMAGE_1')).toBe(false);
+});
