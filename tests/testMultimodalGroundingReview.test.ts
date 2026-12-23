@@ -3,8 +3,9 @@ jest.mock('../src/services/perfiladorContextGeneration',()=>({generatePerfilador
 jest.mock('../src/services/perfiladorMultimodalSweep',()=>({parsePerfiladorMultimodalResult:jest.fn(()=>({success:true}))}));
 import {generatePerfiladorContext} from '../src/services/perfiladorContextGeneration';
 import {generatePerfiladorMultimodalDraft} from '../src/services/perfiladorMultimodalGeneration';
+import {parsePerfiladorMultimodalResult} from '../src/services/perfiladorMultimodalSweep';
 const call=generatePerfiladorContext as jest.Mock;
-beforeEach(()=>call.mockReset());
+beforeEach(()=>{call.mockReset();(parsePerfiladorMultimodalResult as jest.Mock).mockReset().mockReturnValue({success:true});});
 const prepared:any={images:[{}],reviewPrompt:'Contexto original',outputSchema:{}};
 const result=(attempts:number,text='{"ok":true}')=>({text,model:'configured-model',provider:'VertexAI_GLOBAL',governance:{},providerAttempts:Array.from({length:attempts},()=>({httpStatus:200}))});
 test('two-pass review preserves sparse image labels and never approves the draft',async()=>{
@@ -23,4 +24,14 @@ test('failed review retains both attempts and the initial proposal for private a
  call.mockResolvedValueOnce(result(1)).mockRejectedValueOnce(Object.assign(Error('GOOGLE_AI_UNAVAILABLE'),{attempts:[{httpStatus:503}]}));
  await expect(generatePerfiladorMultimodalDraft([{text:'Prompt'}],prepared)).rejects.toMatchObject({attempts:[{httpStatus:200},{httpStatus:503}],generationAudit:{initialDraft:'{"ok":true}'}});
  expect(call).toHaveBeenCalledTimes(2);
+});
+test('review receives concrete failed fields instead of blindly repeating an invalid draft',async()=>{
+ (parsePerfiladorMultimodalResult as jest.Mock).mockImplementation((value,_prepared,options)=>{if(value.bad&&!options.intermediateDraft)throw Object.assign(Error('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'),{issues:[{field:'geointProduct.objectiveAnswer',reason:'UNMEASURED_INTENSITY'}]});return {success:true};});
+ call.mockResolvedValueOnce(result(1,'{"bad":true}')).mockResolvedValueOnce(result(1));
+ const output=await generatePerfiladorMultimodalDraft([{text:'Prompt inicial'}],prepared);
+ expect(call.mock.calls[1][0][0].text).toContain('UNMEASURED_INTENSITY');expect(call.mock.calls[1][0][0].text).toContain('geointProduct.objectiveAnswer');expect(output.providerAttempts).toHaveLength(2);
+});
+test('a private invalid draft cannot escape when recovery has consumed both requests',async()=>{
+ (parsePerfiladorMultimodalResult as jest.Mock).mockImplementation((_v,_p,options)=>{if(!options.intermediateDraft)throw Object.assign(Error('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'),{field:'geointProduct.objectiveAnswer'});return {success:true};});
+ call.mockResolvedValueOnce(result(2));await expect(generatePerfiladorMultimodalDraft([{text:'Prompt'}],prepared)).rejects.toThrow('MULTIMODAL_GROUNDING_REVIEW_REQUIRED');expect(call).toHaveBeenCalledTimes(1);
 });

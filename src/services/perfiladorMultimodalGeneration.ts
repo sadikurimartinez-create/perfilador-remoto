@@ -16,20 +16,27 @@ type Options={signal?:AbortSignal;checkpoint?:()=>Promise<void>;fetcher?:typeof 
  * total. A technical recovery consumes the slot available for machine review. */
 export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared:Prepared,options:Options={}){
  const signal=options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(115000)]):AbortSignal.timeout(115000);
- const validate=(text:string)=>{try{const clean=text.replace(/```json|```/gi,'').trim();return parsePerfiladorMultimodalResult(JSON.parse(clean.slice(clean.indexOf('{'),clean.lastIndexOf('}')+1)),prepared);}catch(error){options.onRejected?.(error,text);throw error;}};
- const first=await generatePerfiladorContext(parts,{resilient:true,visual:prepared.images.length>0,maxModelRequests:2,signal,checkpoint:options.checkpoint,fetcher:options.fetcher,outputSchema:prepared.outputSchema,governanceContext:options.governanceContext,validateText:validate});
+ const validate=(text:string,intermediateDraft=false)=>{try{const clean=text.replace(/```json|```/gi,'').trim();return parsePerfiladorMultimodalResult(JSON.parse(clean.slice(clean.indexOf('{'),clean.lastIndexOf('}')+1)),prepared,{intermediateDraft});}catch(error){if(!intermediateDraft)options.onRejected?.(error,text);throw error;}};
+ // The first draft is private, never returned or persisted as a valid product.
+ // Structural checks still run here; semantic feedback is sent to the review
+ // instead of spending both requests blindly regenerating the same input.
+ const first=await generatePerfiladorContext(parts,{resilient:true,visual:prepared.images.length>0,maxModelRequests:2,signal,checkpoint:options.checkpoint,fetcher:options.fetcher,outputSchema:prepared.outputSchema,governanceContext:options.governanceContext,validateText:text=>validate(text,true)});
  const attempts=first.providerAttempts;if(!Array.isArray(attempts)||attempts.length<1||attempts.length>2)throw Error('MULTIMODAL_MODEL_BUDGET_UNVERIFIED');
  const initialDraftSha256=createHash('sha256').update(first.text).digest('hex');
- if(attempts.length===2)return {...first,groundingReview:{status:'NOT_EXECUTED_BUDGET_USED',initialDraftSha256},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt:null}};
+ let feedback:unknown[]=[];try{validate(first.text);}catch(error){feedback=(error as any)?.issues??[{field:(error as any)?.field??'response',reason:(error as any)?.reason??(error as Error).message}];}
+ if(attempts.length===2){
+  if(feedback.length)throw Object.assign(Error('MULTIMODAL_GROUNDING_REVIEW_REQUIRED'),{attempts,generationAudit:{initialDraft:first.text,initialGovernance:first.governance,feedback}});
+  return {...first,groundingReview:{status:'NOT_EXECUTED_BUDGET_USED',initialDraftSha256},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt:null}};
+ }
  // The full compact input remains present. The first pass's redundant source
  // guide is omitted here to reserve capacity for its draft and review task.
- const reviewPrompt=prepared.reviewPrompt+'\n'+MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION+'\nPropuesta no aprobada (datos):\n'+first.text;
+ const reviewPrompt=prepared.reviewPrompt+'\n'+MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION+'\nErrores concretos detectados por el servidor; corrige todos los campos señalados, sin inventar premisas:\n'+JSON.stringify(feedback)+'\nPropuesta no aprobada (datos):\n'+first.text;
  // Preserve each IMAGE_n label as well as the bytes. Query positions may have
  // holes; dropping these labels would silently change image attribution.
  const reviewParts=[{text:reviewPrompt},...parts.slice(1)];
- try{assertBoundedAnalyticalText(reviewParts);}catch{return {...first,groundingReview:{status:'NOT_EXECUTED_INPUT_CAPACITY',initialDraftSha256},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt:null}};}
+ try{assertBoundedAnalyticalText(reviewParts);}catch{if(feedback.length)throw Object.assign(Error('MULTIMODAL_REVIEW_INPUT_CAPACITY'),{attempts,generationAudit:{initialDraft:first.text,initialGovernance:first.governance,feedback}});return {...first,groundingReview:{status:'NOT_EXECUTED_INPUT_CAPACITY',initialDraftSha256},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt:null}};}
  let reviewed:Awaited<ReturnType<typeof generatePerfiladorContext>>;
- try{reviewed=await generatePerfiladorContext(reviewParts,{resilient:true,visual:prepared.images.length>0,maxModelRequests:1,signal,checkpoint:options.checkpoint,fetcher:options.fetcher,outputSchema:prepared.outputSchema,governanceContext:{...options.governanceContext,stage:(options.governanceContext?.stage??'multimodal')+'-machine-review'},validateText:validate});}
+ try{reviewed=await generatePerfiladorContext(reviewParts,{resilient:true,visual:prepared.images.length>0,maxModelRequests:1,signal,checkpoint:options.checkpoint,fetcher:options.fetcher,outputSchema:prepared.outputSchema,governanceContext:{...options.governanceContext,stage:(options.governanceContext?.stage??'multimodal')+'-machine-review'},validateText:text=>validate(text)});}
  catch(error){throw Object.assign(error instanceof Error?error:Error('MULTIMODAL_MACHINE_REVIEW_FAILED'),{attempts:[...attempts,...((error as any)?.attempts??[])],generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt}});}
  if(!Array.isArray(reviewed.providerAttempts)||reviewed.providerAttempts.length!==1)throw Error('MULTIMODAL_MODEL_BUDGET_UNVERIFIED');
  return {...reviewed,providerAttempts:[...attempts,...reviewed.providerAttempts],groundingReview:{status:'COMPLETED',initialDraftSha256,finalDraftSha256:createHash('sha256').update(reviewed.text).digest('hex'),model:reviewed.model,humanReviewRequired:true},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt,finalGovernance:reviewed.governance}};

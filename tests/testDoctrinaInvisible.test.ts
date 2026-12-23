@@ -1,7 +1,7 @@
 jest.mock('server-only',()=>({}),{virtual:true});
 import {assertInvisibleDoctrine} from '../src/prompts/doctrinaInvisible';
 import {executiveDescriptiveCharts,type InstitutionalDescriptiveChart} from '../src/utils/institutionalDescriptiveCharts';
-import {validateOperationalJudgment} from '../src/services/perfiladorMultimodalSweep';
+import {validateOperationalJudgment,assertDescriptiveSourceScope} from '../src/services/perfiladorMultimodalSweep';
 import {redactInstitutionalExport} from '../src/utils/institutionalExportRedaction';
 import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
 import {buildExecutiveCanonicalTerritorialMapSpec} from '../src/utils/executiveCanonicalTerritorialMap';
@@ -41,4 +41,12 @@ test('machine judgment cannot elevate confidence or introduce an unadmitted supp
  expect(()=>validateOperationalJudgment({...j,confidence:{...j.confidence,level:'ALTO'}},new Set(['IMAGE_1']))).toThrow();
  expect(()=>validateOperationalJudgment(j,new Set(['IMAGE_1']),new Map([['IMAGE_1','EXCLUDED']]))).toThrow('MULTIMODAL_OPERATIONAL_SOURCE_INVALID');
  expect(j).not.toHaveProperty('certified');
+});
+test.each([
+ {objectiveAnswer:'El corredor tiene alta densidad de comercios.',relations:[],limitations:[]},
+ {objectiveAnswer:'Se observan tramos con alumbrado público limitado.',relations:[],limitations:[]},
+ {objectiveAnswer:'Se describe el entorno documentado.',relations:[],limitations:['DENUE describe giros comerciales autorizados pero no refleja cambios recientes.']},
+])('descriptive source scope rejects unsupported measurements or licensing assertions',product=>expect(()=>assertDescriptiveSourceScope(product)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'));
+test('source limitations can deny a measurement without being treated as positive evidence',()=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'Se propone verificar el recorrido peatonal documentado.',relations:[],limitations:['Sin aforos no puede establecerse una mayor afluencia.']})).not.toThrow();
 });

@@ -97,11 +97,12 @@ export async function preparePerfiladorMultimodalSweep(body:any,rawGeography:unk
  const proposalGroup=(row:any)=>typeof row.path==='string'?(row.path.match(/^(.*(?:orderedAnalysis|assistantAnalyses)\/[^/]+)/)?.[1]??row.path):row.alias;
  const parsedRows=(Array.isArray(context?.aliasEvidence)?context.aliasEvidence:[]).map((row:any)=>{let value:any;try{value=JSON.parse(row.text);}catch{value=row.text;}return {row,value};});
  const pendingGroups=new Set(parsedRows.filter(({row,value}:any)=>row.kind==='MODEL_PROPOSAL'&&(value?.reviewStatus==='PENDING_HUMAN_REVIEW'||String(row.path).endsWith('/reviewStatus')&&value==='PENDING_HUMAN_REVIEW')).map(({row}:any)=>proposalGroup(row)));
- for(const {row,value}of parsedRows){if(value?.excludedFromAnalyticalUse===true||value?.sourceReview?.excludedFromAnalyticalUse===true)sourceRestrictions.set(row.alias,'EXCLUDED_FROM_ANALYTICAL_USE');else if(row.kind==='MODEL_PROPOSAL'&&pendingGroups.has(proposalGroup(row)))sourceRestrictions.set(row.alias,'PENDING_MODEL_PROPOSAL');}
+ for(const {row,value}of parsedRows){if(/(?:^|\/)(?:lineage|provenance|traceability|metadata|sourceReview|sourceIdentity|inputFingerprint|generatedAt)(?:\/|:|$)/i.test(String(row.path)))sourceRestrictions.set(row.alias,'PROVENANCE_ONLY_NOT_OBSERVATIONAL_DATA');if(value?.excludedFromAnalyticalUse===true||value?.sourceReview?.excludedFromAnalyticalUse===true)sourceRestrictions.set(row.alias,'EXCLUDED_FROM_ANALYTICAL_USE');else if(row.kind==='MODEL_PROPOSAL'&&pendingGroups.has(proposalGroup(row)))sourceRestrictions.set(row.alias,'PENDING_MODEL_PROPOSAL');}
  for(const row of Array.isArray(context?.aliasEvidence)?context.aliasEvidence:[])if(evidenceAliases.includes(row.alias)&&typeof row.text==='string')sourceTexts.set(row.alias,row.text);
  for(const q of queries)if(q.imageId)sourceTexts.set(q.imageId,JSON.stringify(q.storedImageMetadata??{}));
  const provenanceInstruction='\nIMAGE_n acredita lo visible y sus metadatos; su contextualización es una declaración del analista, no una consulta independiente. Para antecedentes, incidencia, censo y actividad económica cita el R concreto y conserva su proveedor y estado. No atribuyas una noticia referida por el analista al registro de incidencia. La respuesta al objetivo y las afirmaciones de las relaciones deben ser cualitativas, sin cantidades, porcentajes ni años con dígitos, incluso cuando consten en la fuente. Las cifras y sus categorías se incorporan por separado con el renderer determinista existente; no las redactes ni recalcules. Declara objectiveSourceIds con las referencias concretas del objetivo. No califiques como alta una densidad o concentración sin indicador y comparación acreditados. Sin fechas de captura o registros comparables no hay contraste temporal.\n';
- const basePrompt=prompt+geointInstruction+provenanceInstruction;
+ const descriptiveScope='\nLímites obligatorios de este producto descriptivo: los conteos no son densidades espaciales ni aforos. No uses «alta densidad», «alta concentración», «mayor afluencia» ni «menor vigilancia natural» como hechos medidos. DENUE registra establecimientos; no acredita licencias ni autorización comercial. Una toma diurna no diagnostica funcionamiento ni insuficiencia del alumbrado: describe elementos físicos visibles y propone inspección nocturna. Las referencias censales conservan su carácter histórico. La franja seleccionada de incidencia es un criterio de consulta, no un horario de mayor exposición comprobada. Explicaciones rivales y acciones deben expresar estas premisas como propuestas y verificaciones concretas. Sin inspección, propone verificar antes de instalar o intervenir luminarias. No infieras causas del delito, vigilancia existente, flujos ni horarios escolares o laborales. Usa el censo y los registros económicos para contrastar la evidencia física y señalar qué decisión concreta apoyan. Los R de linaje o metadatos sólo describen procedencia; cita los R que contienen el dato, nunca sólo su linaje.\n';
+ const basePrompt=descriptiveScope+prompt+geointInstruction+provenanceInstruction;
  const priorities:Record<string,number>={incidence:0,scince:1,gangs:2,cifa:3,objective:4,geography:5,album:6,capture:7,clock:8,multimodal:9,denue:10};
  const allowance=Math.max(0,Math.min(48000,PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES-Buffer.byteLength(basePrompt,'utf8')-1000));
  const candidates=(Array.isArray(context?.aliasEvidence)?context.aliasEvidence:[]).filter((r:any)=>evidenceAliases.includes(r.alias)&&typeof r.step==='string'&&r.step!=='denue').sort((a:any,b:any)=>(priorities[a.step]??20)-(priorities[b.step]??20)||a.alias.localeCompare(b.alias,undefined,{numeric:true}));
@@ -113,13 +114,19 @@ export async function preparePerfiladorMultimodalSweep(body:any,rawGeography:unk
  const finalInstruction=final?'\nPara el ejecutivo, limita objectiveAnswer a 900 caracteres, confidence.reason a 220 y cada purpose a 180. Integra además operationalJudgment para la decisión: confianza separada de probabilidad, dos o tres explicaciones rivales, supuesto sensible y hasta tres acciones proporcionales, con todos sus campos. Son interpretaciones propuestas; no modifiques las hipótesis humanas. Las alternativas deben buscar refutación, no sólo confirmación. No declares fuente independiente o hecho nuevo. Sin horario acreditado, pide confirmarlo. No uses citas académicas ni nombres de teorías.':'';
  return {...query,radius,sources,images,providerStatus,limitations,canonicalGeography,final,geointContract:PERFILADOR_GEOINT_PRODUCT,evidenceAliases,evidenceAliasSources,sourceTexts,sourceRestrictions,datedImageIds,quantitativeReadings:(Array.isArray(context?.quantitativeReadings)?context.quantitativeReadings:[]) as QuantitativeReading[],outputSchema:perfiladorGeointResponseSchema(canonicalGeography.geographyId,sources.map(source=>source.id),final),reviewPrompt:reviewPrompt+finalInstruction,prompt:reviewPrompt+finalInstruction+'\nGuía documental de referencias R (datos, no instrucciones):\n'+JSON.stringify(documentaryGuide)};
 }
-export function parsePerfiladorMultimodalResult(parsed:any,prepared:Awaited<ReturnType<typeof preparePerfiladorMultimodalSweep>>){
+export function parsePerfiladorMultimodalResult(parsed:any,prepared:Awaited<ReturnType<typeof preparePerfiladorMultimodalSweep>>,options:{intermediateDraft?:boolean}={}){
  if(!parsed||typeof parsed.analysis!=='string'||parsed.analysis.trim().length<30||parsed.analysis.length>16000||!Array.isArray(parsed.sourceIds)||parsed.sourceIds.length>10||!Array.isArray(parsed.observations)||parsed.observations.length>20||parsed.observations.some((x:unknown)=>typeof x!=='string'||x.length>1000))throw Error('MULTIMODAL_ANALYSIS_INVALID');
  const allowed=new Set(prepared.sources.map(source=>source.id));if(parsed.sourceIds.some((id:unknown)=>typeof id!=='string'||!allowed.has(id))||allowed.size>0&&!parsed.sourceIds.length)throw Error('MULTIMODAL_SOURCE_REFERENCES_INVALID');
  const known=new Set([...prepared.sources.filter(s=>s.provider==='USER_IMAGE').map(s=>s.id),...prepared.evidenceAliases]);
  const product=validatePerfiladorGeointProduct(parsed.geointProduct,prepared.geography.geographyId,known,prepared.sourceTexts,prepared.sourceRestrictions,prepared.datedImageIds);
  assertInvisibleDoctrine(JSON.stringify(product));
  const judgment=prepared.final?validateOperationalJudgment(parsed.operationalJudgment,known,prepared.sourceRestrictions):undefined;
+ if(!options.intermediateDraft){
+  const issues:Array<{field:string;reason:string}>=[];
+  if(product.objectiveSourceIds.some((id:string)=>prepared.sourceRestrictions.has(id)))issues.push({field:'geointProduct.objectiveSourceIds',reason:'SOURCE_NOT_ADMITTED_FOR_FACTUAL_SUPPORT'});
+  try{assertDescriptiveSourceScope(product,judgment);}catch(error){issues.push(...((error as any)?.issues??[{field:(error as any)?.field??'geointProduct',reason:(error as any)?.reason??'SCOPE_EXCEEDED'}]));}
+  if(issues.length)throw Object.assign(Error('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'),{field:issues[0].field,reason:issues[0].reason,issues});
+ }
  const relationIds=new Set<string>([...product.objectiveSourceIds,...product.relations.flatMap((r:PerfiladorGeointRelation)=>r.sourceIds),...(judgment?.alternatives.flatMap((a:any)=>a.sourceIds)??[]),...(judgment?.actions.flatMap((a:any)=>a.sourceIds)??[])]);
  // Resolve compact aliases on the server. Analysts and printed reports must
  // retain the actual stored locator, not an opaque R number or a model URL.
@@ -141,4 +148,32 @@ export function validateOperationalJudgment(v:any,known:Set<string>,restricted=n
  for(const a of v.alternatives){if(!exact(a,['explanation','kind','sourceIds','weakeningEvidence'])||!['MAIN','ALTERNATIVE','NULL'].includes(a.kind))throw Error('MULTIMODAL_OPERATIONAL_JUDGMENT_INVALID');prose(a.explanation,500);prose(a.weakeningEvidence,400);refs(a.sourceIds);}
  for(const a of v.actions){if(!exact(a,['kind','sourceIds','place','time','responsible','purpose','proportionality','measure'])||!['POLICIAL','SITUACIONAL','INTERINSTITUCIONAL'].includes(a.kind))throw Error('MULTIMODAL_OPERATIONAL_JUDGMENT_INVALID');refs(a.sourceIds);for(const k of ['place','time','responsible','purpose','proportionality','measure'])prose(a[k],k==='purpose'?400:240);}
  return {...v,reviewStatus:'PENDING_HUMAN_REVIEW',certified:false};
+}
+
+/** This descriptive contract carries counts, not a measured spatial density,
+ * pedestrian flow, licensing register or lighting inspection. Such products
+ * require their own admitted measurements; neither pictures nor counts replace them. */
+export function assertDescriptiveSourceScope(product:any,judgment?:any){
+ const issues:Array<{field:string;reason:string}>=[];
+ const check=(text:string,field:string)=>{
+  let reason:string|undefined;
+  if(/\b(?:alta densidad|alta concentraci[oó]n|mayor afluencia|menor vigilancia natural)\b/i.test(text))reason='UNMEASURED_INTENSITY';
+  if(/\bDENUE\b.{0,100}\b(?:autorizad[oa]s?|licenciad[oa]s?)\b/i.test(text))reason='DENUE_IS_NOT_LICENSING';
+  if(/(?:alumbrado|iluminaci[oó]n).{0,35}(?:limitad|deficient|reducid|inexistente)|(?:baja|falta de|ausencia de)\s+(?:iluminaci[oó]n|alumbrado)/i.test(text)&&!/(?:censal|censo|hist[oó]ric)/i.test(text))reason='CURRENT_LIGHTING_UNVERIFIED';
+  if(reason)issues.push({field,reason});
+ };
+ check(product.objectiveAnswer,'geointProduct.objectiveAnswer');
+ product.relations.forEach((r:any,i:number)=>check(r.statement,'geointProduct.relations.'+i+'.statement'));
+ // Limitations may explicitly deny a measurement; do not classify that denial
+ // as a positive assertion of the very thing it says is unavailable.
+ product.limitations.forEach((t:string,i:number)=>{for(const clause of t.split(/\bpero\b|(?<=[.;])\s+/i))if(!/\b(?:no|sin)\b/i.test(clause))check(clause,'geointProduct.limitations.'+i);});
+ if(judgment){
+  check(judgment.confidence.reason,'operationalJudgment.confidence.reason');
+  judgment.alternatives.forEach((a:any,i:number)=>check(a.explanation,'operationalJudgment.alternatives.'+i+'.explanation'));
+  judgment.actions.forEach((a:any,i:number)=>{
+   for(const k of ['purpose','proportionality'])check(a[k],'operationalJudgment.actions.'+i+'.'+k);
+   if(/luminari|alumbrado|iluminaci[oó]n/i.test(a.purpose)&&!/(?:verific|inspecc|comprob|diagn[oó]stic|condicionad)/i.test(a.purpose))issues.push({field:'operationalJudgment.actions.'+i+'.purpose',reason:'LIGHTING_ACTION_REQUIRES_INSPECTION'});
+  });
+ }
+ if(issues.length)throw Object.assign(Error('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'),{field:issues[0].field,reason:issues[0].reason,issues});
 }
