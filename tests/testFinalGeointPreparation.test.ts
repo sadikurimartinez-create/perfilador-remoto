@@ -9,6 +9,7 @@ import {readOrderedFlowContext} from '../src/services/perfiladorOrderedContext';
 import {generatePerfiladorContext} from '../src/services/perfiladorContextGeneration';
 import {executeOrderedAnalysis} from '../src/services/perfiladorOrderedAnalysis';
 import {isPrecedingMultimodalAnalysis} from '../src/utils/perfiladorCumulativeGovernance';
+import {readDirectMultimodalContext} from '../src/services/perfiladorDirectMultimodalContext';
 
 beforeEach(()=>{
  jest.clearAllMocks();
@@ -22,6 +23,13 @@ test('final synthesis preparation uses the cumulative report stage and makes zer
 });
 test('preparation cannot act as the human review of the final GEOINT proposal',async()=>{
  await expect(executeOrderedAnalysis({projectId:'qa',stage:'report',session:'session',operation:'REVIEW'})).rejects.toThrow('FLOW_PREPARATION_REVIEW_INVALID');expect(generatePerfiladorContext).not.toHaveBeenCalled();
+});
+test('final quantitative readings retain original DENUE provenance rather than the spatial point view',async()=>{
+ const base=await (readOrderedFlowContext as jest.Mock)();
+ const pois=[['a','Comercio'],['b','Servicios']].map(([id,activityDescription])=>({id,source:'DENUE',provider:'INEGI_DENUE',territorialStatus:'INSTITUTIONAL',acquisitionMode:'OBSERVED',acquisitionStatus:'ACQUIRED',isSimulated:false,activityDescription}));
+ (readOrderedFlowContext as jest.Mock).mockResolvedValue({...base,denueSourceView:pois,businesses:pois.map(p=>({id:p.id,lat:1,lng:2,activityCode:'000000'}))});
+ const result=await readDirectMultimodalContext('qa',undefined,'report'),chart=result.quantitativeReadings.find(c=>c.id==='profile-chart-denue');
+ expect(chart?.rows.reduce((sum,r)=>sum+r.value,0)).toBe(2);expect(chart?.rows.map(r=>r.label)).toEqual(['Comercio','Servicios']);
 });
 
 test('final synthesis cannot feed itself when later input records are otherwise identical',()=>{

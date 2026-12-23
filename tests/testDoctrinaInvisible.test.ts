@@ -60,3 +60,11 @@ test.each([
 test('static observation may support a conditional interpretation and a field test',()=>{
  expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'El obstáculo visible puede restringir el paso; se propone verificar las trayectorias efectivas.',relations:[],limitations:[]})).not.toThrow();
 });
+test('review checks contradicting assumptions and refutation fields as well as the main answer',()=>{
+ const product={objectiveAnswer:'La imagen permite describir las condiciones visibles.',relations:[],limitations:[]};
+ const judgment={confidence:{reason:'La fecha y el encuadre limitan la interpretación.'},alternatives:[{explanation:'La ocupación podría ser ocasional.',weakeningEvidence:'La iluminación deficiente limita el paso.'}],sensitiveAssumption:'La condición visible sigue presente.',actions:[]};
+ expect(()=>assertDescriptiveSourceScope(product,judgment)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+ judgment.alternatives[0].weakeningEvidence='Una segunda observación despejada debilitaría la hipótesis.';
+ judgment.sensitiveAssumption='Se asume que la iluminación es insuficiente basándose en la observación diurna.';
+ expect(()=>assertDescriptiveSourceScope(product,judgment)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
