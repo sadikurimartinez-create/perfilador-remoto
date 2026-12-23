@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="42dfd6d58494eff8437c053c5981440acbde70adb352c053b3032103a26336c1";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="4a89c9eb54f58a3ba310511e9a5e47bcb9e396f7b8caeba6abaf2caef01a55f6";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -159,7 +159,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/executiveGeointWordRenderer.ts",
-    "sha256": "8985d421dd96f66ad27649d3ba1240c8f372219e8c0d9aa1280d996cb86dc42e"
+    "sha256": "7d312552d2fb003933ab0e69c05cfe05c3e551f9b7aa108fb591609b34987bca"
   },
   {
     "path": "src/utils/executiveVisualComposition.ts",
@@ -215,7 +215,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/operationalExecutiveProjection.ts",
-    "sha256": "9b33c067461320975eb59693caa229f841888e17f70b48f2666874f3aec57f79"
+    "sha256": "6adb8f5be8e1a17dae09594194e5d23ad11ede1c340e6ace994380b983635b22"
   },
   {
     "path": "src/utils/operationalTerritorialReading.ts",

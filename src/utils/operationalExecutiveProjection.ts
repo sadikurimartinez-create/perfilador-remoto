@@ -11,6 +11,17 @@ export interface OperationalBriefSelection {
   omittedClaims:Array<{claimId:string;reason:'TECHNICAL_BACKING'|'DUPLICATE'|'EXECUTIVE_CAPACITY'|'VISUAL_CAPACITY'}>;
   omittedVisualIds:string[];reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE';
 }
+/** Keep literal source spans while reserving machine locators for B. This is
+ * selection, never a rewritten conclusion or a replacement of the source. */
+export function operationalNarrativeSpans(text:string):Array<{text:string;start:number}>{
+ const match=/\s+Fuentes?:\s*(?:IMAGE_\d+|R\d+)(?:\s*,\s*(?:IMAGE_\d+|R\d+))*\s*\.?/.exec(text);
+ if(!match)return [{text,start:0}];
+ const result:Array<{text:string;start:number}>=[],before=text.slice(0,match.index).trimEnd();
+ if(before)result.push({text:before,start:0});
+ const tail=match.index+match[0].length,after=text.slice(tail).trimStart();
+ if(after)result.push({text:after,start:text.length-after.length});
+ return result;
+}
 /** Project admitted paragraphs and source-bound proposals. Certified source text
  * is immutable and remains complete in the backing; proposals await human review. */
 export function projectOperationalExecutive(source:ExecutiveGeointReportDocumentModel,assets:Record<string,any>,annex?:ExecutiveGeointTechnicalAnnexModel){
@@ -128,7 +139,7 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
   const page=/^(?:Dictamen operativo|Respuesta al objetivo|Confianza en el juicio|Acci[oó]n prioritaria)/i.test(t)?1:
    /^(?:Acci[oó]n (?:policial|situacional|interinstitucional)|Comprobaci[oó]n para|Verificaci[oó]n propuesta)/i.test(t)?7:
    /^(?:Explicaci[oó]n (?:principal|alternativa)|Supuesto sensible|Relaci[oó]n territorial|Cruce anal[ií]tico)/i.test(t)?6:0;
-  if(page)add(r.parent,page,t,r.start);
+  if(page)for(const span of operationalNarrativeSpans(t))add(r.parent,page,span.text,r.start+span.start);
   if(page===7&&/^Acci[oó]n /.test(t)){const end=t.indexOf(' Lugar:');if(end>0&&end<=260)add(r.parent,1,t.slice(0,end),r.start);}
  }
  for(const c of claims.filter(c=>c.sectionId==='territorial-situation')){
@@ -137,10 +148,10 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
  }
  // Only admitted analytical content belongs in the cross-source discussion.
  // Diagnostic exclusion lists are preserved in B, not printed as the analysis.
- for(const c of claims.filter(c=>c.sectionId==='multisource-analysis'&&!/no constan|no consta|^Limitaci[oó]n:|^Sin /i.test(c.text)))if(!used.has(c.claimId))add(c,6);
+ for(const c of claims.filter(c=>c.sectionId==='multisource-analysis'&&!/no constan|no consta|^Limitaci[oó]n:|^Sin |^Nivel de soporte:/i.test(c.text)))if(!used.has(c.claimId))add(c,6);
  for(const c of claims.filter(c=>c.sectionId==='decision-implications'))if(!used.has(c.claimId))add(c,7);
  for(const c of claims.filter(c=>c.sectionId==='validated-conclusions'&&!/^No consta/.test(c.text)))if(!used.has(c.claimId))add(c,8);
- for(const r of fragments.filter(r=>/^(?:Limitaci[oó]n del producto|Alcance de la consulta|Probabilidad del escenario)/i.test(r.text)))add(r.parent,8,r.text,r.start);
+ for(const r of fragments.filter(r=>/^(?:Limitaci[oó]n del producto|Probabilidad del escenario)/i.test(r.text)))add(r.parent,8,r.text,r.start);
  if(!assets['executive-territorial-map']?.data?.byteLength)throw Error('EXECUTIVE_MAP_ASSET_REQUIRED');
  const placements:ExecutiveGeointReportDocumentModel['visualPlacements']=source.visualPlacements.filter(v=>v.visualId==='principal-territorial-map').map(v=>({...v,visualId:'executive-territorial-map',headline:'Síntesis territorial',caption:'Geografía rectora validada sobre cartografía de referencia. Se omiten los puntos de establecimientos del mapa ejecutivo; el anexo conserva la consulta contextual completa.',cartographicMetadata:v.cartographicMetadata?{...v.cartographicMetadata,legendLabel:'Trazo de la geografía rectora; sin puntos DENUE.'}:undefined}));
  if(placements.length!==1)throw Error('P5_BLOCKED:REQUIRED_VISUAL_NOT_SELECTED:principal-territorial-map');

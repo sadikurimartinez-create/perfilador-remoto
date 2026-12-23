@@ -5,10 +5,20 @@ import {validateOperationalJudgment,assertDescriptiveSourceScope} from '../src/s
 import {redactInstitutionalExport} from '../src/utils/institutionalExportRedaction';
 import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
 import {buildExecutiveCanonicalTerritorialMapSpec} from '../src/utils/executiveCanonicalTerritorialMap';
+import {operationalNarrativeSpans} from '../src/utils/operationalExecutiveProjection';
 
 test.each(['Según Wilson y Kelling, el desorden explica el fenómeno.','Desde la teoría de las actividades rutinarias.','La literatura señala una oportunidad.','El modelo ICD 203 confirma la conclusión.'])('academic exposition is excluded: %s',text=>expect(()=>assertInvisibleDoctrine(text)).toThrow('NON_OPERATIONAL_PROSE'));
 test('operational sources and real location names are not erased',()=>{
  expect(()=>assertInvisibleDoctrine('Revisar la visibilidad en calle Wilson durante el horario confirmado; registrar obstáculos y fecha de la observación.')).not.toThrow();
+});
+test('executive citations remain in backing while the observation and its limit retain exact literal source spans',()=>{
+ const original='Relación territorial G1: Se observa un acceso obstruido. Fuentes: IMAGE_4, R522. Límite: La toma no acredita persistencia.';
+ const spans=operationalNarrativeSpans(original);
+ expect(spans.map(s=>s.text)).toEqual(['Relación territorial G1: Se observa un acceso obstruido.','Límite: La toma no acredita persistencia.']);
+ expect(spans.every(s=>original.slice(s.start,s.start+s.text.length)===s.text)).toBe(true);
+ expect(original).toContain('Fuentes: IMAGE_4, R522.');
+ const ordinary='Respuesta al objetivo: Conservar la cobertura. Fuente: INEGI, censo oficial.';
+ expect(operationalNarrativeSpans(ordinary)).toEqual([{text:ordinary,start:0}]);
 });
 test('private download tokens are absent from the exported backing while case records remain intact',()=>{
  const record={id:'photo-1',url:'https://storage.example/image?id=photo-1&token=TEST_ONLY_SECRET&alt=media',caption:'Cruce documentado',authorization:'Bearer TEST_HEADER_SECRET'},source={record,sameRecord:record,counts:[0,1,null]},before=JSON.stringify(source);

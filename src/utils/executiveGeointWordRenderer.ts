@@ -174,11 +174,11 @@ function renderSectionContent(section: ExecutiveDocumentSection): any[] {
 function renderVisualPlacement(
   placement: ExecutiveGeointReportDocumentModel["visualPlacements"][number],
   visualAssetsById: RenderOptions["visualAssetsById"],
-  audit: ExecutiveGeointWordRenderResult["renderAudit"],compact=false,compactHeight=180
+  audit: ExecutiveGeointWordRenderResult["renderAudit"],compact=false,compactHeight=180,operationalCaption=false
 ): any[] {
   const captionParts = [
     placement.caption,
-    placement.visualClass ? `Tipo de visual: ${placement.visualClass.replace(/_/g, " ")}.` : "",
+    placement.visualClass && !operationalCaption ? `Tipo de visual: ${placement.visualClass.replace(/_/g, " ")}.` : "",
     placement.visibleSourceLabel ? `Fuente: ${placement.visibleSourceLabel}.` : "",
     placement.cartographicMetadata?.geometryLabel ? `Geometría representada: ${placement.cartographicMetadata.geometryLabel}.` : "",
     placement.cartographicMetadata?.legendLabel ? `Leyenda: ${placement.cartographicMetadata.legendLabel}.` : "",
@@ -390,7 +390,7 @@ function doctrinalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOp
    if(g.classificationReview)out.push(paragraph(documentClassificationExplanation(g),{size:17,spacingAfter:65,preserveText:true}));
    out.push(paragraph('Propuesta para revisión humana. Generación, certificación y publicación son estados distintos.',{size:17,spacingAfter:90,preserveText:true}));
   }
-  if(page.number===2)for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,360));}
+  if(page.number===2)for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,360,true));}
   const rows=selection.paragraphs.filter(r=>r.page===page.number);
   for(const row of rows){const claim=model.semanticIntegrity!.narrativeClaims.find(c=>c.claimId===row.claimId);if(!claim)throw Error('OPERATIONAL_EXECUTIVE_REFERENCE_UNRESOLVED');out.push(p(claim.text));if(!audit.sectionOrder.includes(row.sectionId))audit.sectionOrder.push(row.sectionId);}
   if(page.number===5){
@@ -403,7 +403,7 @@ function doctrinalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOp
    }
    if(tableRows.length)out.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},borders:{top:{style:BorderStyle.NONE},bottom:{style:BorderStyle.NONE},left:{style:BorderStyle.NONE},right:{style:BorderStyle.NONE},insideHorizontal:{style:BorderStyle.NONE},insideVertical:{style:BorderStyle.NONE}},rows:tableRows}));
    out.push(p('Cada imagen documenta lo visible en su toma. Fecha, ubicación, declaración del analista e interpretación se conservan diferenciadas en el anexo; no se infieren recurrencia ni condiciones nocturnas de una fotografía diurna.'));
-  }else if(page.number!==2){for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,320));}}
+  }else if(page.number!==2){for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,320,true));}}
   for(const note of page.notes)out.push(p(note));
  }
  return out;
