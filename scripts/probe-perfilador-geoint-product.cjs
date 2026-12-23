@@ -14,7 +14,20 @@ async function main(){
  const ref=getInstitutionalAdminDb().doc('projects/'+projectId),parent=await ref.get(),project=parent.data();
  if(!project||project.deleted||project.lifecycleDeletionPending||['ARCHIVADO','CERRADO','EN REVISIÓN'].includes(project.estado)||project.status==='ARCHIVADO')throw Error('GEOINT_PROBE_PROJECT_UNAVAILABLE');
  const before=crypto.createHash('sha256').update(JSON.stringify(project)).digest('hex');
- const context=await require('../src/services/perfiladorDirectMultimodalContext.ts').readDirectMultimodalContext(projectId,undefined,'report');
+ // A build has no cookies() scope. Reuse the exact persisted freshness engine
+ // under the configured server identity, never an invented user session or
+ // hardcoded CURRENT result. Each checkpoint re-reads the live catalogue.
+ const readContext=async expected=>{
+  const current=(await ref.get()).data(),analysis=await require('../src/utils/scinceSnapshotStorage.ts').decodeScinceAnalysisFromStorage(current.iaAnalysis??{});
+  const scinceFreshness=require('../src/services/scinceStoredFreshness.ts').evaluateStoredScinceFreshness(projectId,current,analysis.scinceCanonicalSnapshot)
+   .then(freshness=>({success:true,freshness})).catch(error=>{
+    console.error(JSON.stringify({status:'GEOINT_QA_SCINCE_CATALOGUE_UNAVAILABLE',code:/^[A-Z0-9_]+$/i.test(error.code??'')?error.code:'UNAVAILABLE'}));
+    return {success:false,code:'UNAVAILABLE'};
+   });
+  const state={projectId,contexts:new Map(),runs:new Map(),scinceFreshness};
+  return require('../src/services/perfiladorDirectMultimodalContext.ts').readDirectMultimodalContext(projectId,expected,'report',state);
+ };
+ const context=await readContext();
  const {readStoredSweepImage,assertStoredSweepImagesCurrent}=require('../src/services/perfiladorStoredSweepImage.ts');
  const photos=(await ref.collection('photos').get()).docs.map(d=>({...d.data(),id:d.id})).filter(p=>!p.deleted&&!p.lifecycleDeletionPending&&!p.replacedByInitialPhotoId&&p.isGeometry===true).sort((a,b)=>(a.territorialRef?.order??0)-(b.territorialRef?.order??0)).slice(0,8);
  if(!photos.length)throw Error('GEOINT_PROBE_PHOTOS_REQUIRED');
@@ -29,7 +42,7 @@ async function main(){
  require('../src/services/perfiladorBoundedContext.ts').assertBoundedAnalyticalText(parts);
  const parse=text=>{const clean=text.replace(/```json/gi,'').replace(/```/g,'').trim(),start=clean.indexOf('{'),end=clean.lastIndexOf('}');return parsePerfiladorMultimodalResult(JSON.parse(start>=0&&end>start?clean.slice(start,end+1):clean),prepared);};
  const checkpoint=async()=>{if(crypto.createHash('sha256').update(JSON.stringify((await ref.get()).data())).digest('hex')!==before)throw Error('GEOINT_PROBE_PROJECT_CHANGED');await readContextAgain();await assertStoredSweepImagesCurrent(projectId,bindings);};
- const readContextAgain=()=>require('../src/services/perfiladorDirectMultimodalContext.ts').readDirectMultimodalContext(projectId,context.inputFingerprint,'report');
+ const readContextAgain=()=>readContext(context.inputFingerprint);
  await checkpoint();
  let cleanMap;
  try{cleanMap=await require('../src/services/institutionalVisualAuthorityService.ts').materializeExecutiveTerritorialMap({projectId,project:{...project,canonicalGeography:prepared.geography},action:'GENERATE_REPORT'});await checkpoint();}

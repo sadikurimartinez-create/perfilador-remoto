@@ -17,6 +17,7 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/utils/executiveCanonicalTerritorialMap.ts',
  'src/utils/institutionalExportRedaction.ts','src/services/institutionalVisualAuthorityService.ts','src/document-engine/ChartRenderer.ts',
  'src/prompts/doctrinaInvisible.ts','src/utils/operationalExecutiveProjection.ts','src/services/perfiladorMultimodalGeneration.ts','src/services/perfiladorContextGeneration.ts',
+ 'src/services/scinceStoredFreshness.ts','src/lib/scinceHumanContextActions.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

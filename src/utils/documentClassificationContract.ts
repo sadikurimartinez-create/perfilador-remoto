@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="64155ad72afe787fb7749ce8a17517d1b2b641701bffdb35b1f7ea707cdafd1a";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="8ec105dc9c50768791cc67edadb2067f9a69acdc1c2e8c2297a68102a62800f8";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -19,7 +19,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/lib/scinceHumanContextActions.ts",
-    "sha256": "78d9950466792b407652215da901d23bc1d4e4e49da148471acbbb487409cb5b"
+    "sha256": "e4d0d648726c56b11e22b291856c64e1005c4a6f6c88961952c3634102c4c69b"
   },
   {
     "path": "src/prompts/doctrinaInvisible.ts",
@@ -91,7 +91,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorDirectMultimodalContext.ts",
-    "sha256": "16451a2aae68e104ca57e169ce04764d05093ff43fd290f624e76d6d4c28db73"
+    "sha256": "451f4d7688aad73896829b22c06f7a4a46038bc07c8116545821022c58c89af9"
   },
   {
     "path": "src/services/perfiladorInstitutionalIncidenceService.ts",
@@ -103,11 +103,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "46dd521e01fdacc75a731b2ab62b2632ff7937092e2c58812efbffb1a22f1635"
+    "sha256": "9cf191c90573e834aaff220658cdf09c462d4766221cbeaee57e75370391bc3f"
   },
   {
     "path": "src/services/perfiladorOrderedContext.ts",
-    "sha256": "cc89bc08635fe562d92f67a6f95a8e2011c5c21762f6213676bd3c054ac60836"
+    "sha256": "82dbdeaa0938896fd250a43ea61f37340d9007c3947c1bf2e11344a8c643d0e9"
   },
   {
     "path": "src/services/perfiladorWorkflowMinimum.ts",
@@ -120,6 +120,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/services/scinceContextMaterializationService.ts",
     "sha256": "c5c7b7c5ba3fa776cfc434a5b99f51af0392194e68d717200a3c1e562c5f494e"
+  },
+  {
+    "path": "src/services/scinceStoredFreshness.ts",
+    "sha256": "2821d9e802c7ea911839a327c605120dbbbc94942bda39fc7c52d2b4300821ea"
   },
   {
     "path": "src/utils/analysisAreaPolicy.ts",

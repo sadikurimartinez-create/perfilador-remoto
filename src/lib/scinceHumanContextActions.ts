@@ -1,5 +1,6 @@
 "use server";
 import {readProjectScinceRadiusConfiguration} from './scinceRadiusConfiguration';
+import {evaluateStoredScinceFreshness} from '@/services/scinceStoredFreshness';
 import {decodeScinceAnalysisFromStorage,encodeScinceAnalysisForStorage} from '@/utils/scinceSnapshotStorage';
 import {getInstitutionalAdminDb} from './firebaseAdmin';
 import {materializeScinceContextWithPinnedRepository} from '@/services/scinceContextMaterializationService';
@@ -132,22 +133,7 @@ export async function getScinceContextFreshness(projectId: string, snapshot: unk
     const access = await authorizeInstitutionalProjectAccess({ projectId, action: "READ",
       sessionToken: (await cookies()).get("ceipol_session")?.value });
     if (!access.allowed) return { success: false, code: "ACCESS_DENIED" };
-    const compact=isScinceCompactSnapshotV2(snapshot)?snapshot:null;
-    const datasetId=compact ? compact.datasetIdentity.datasetId : isValidScinceCanonicalSnapshot(snapshot) ? snapshot.dataset.datasetId : null;
-    const release=datasetId ? await getCurrentScinceRelease(datasetId) : undefined;
-    const freshness = evaluateScinceSnapshotFreshness({ snapshot, currentNormalizationRelease:release,
-      expectedProjectId: access.projectId, currentCanonicalGeography: canonical(access.project.canonicalGeography) });
-    if(compact && freshness.territorialFreshness==='CURRENT' && !scinceRadiusConfigurationMatches(compact.analysisArea.configuration,access.project))
-      return {success:true,freshness:{...freshness,territorialFreshness:'STALE',reason:'SCINCE_RADIUS_CONFIGURATION_CHANGED'}};
-    if (freshness.territorialFreshness==='CURRENT' && (snapshot as any)?.multiunit?.scinceAnalysisArea &&
-      !scinceRadiusConfigurationMatches((snapshot as any).multiunit.scinceAnalysisArea.configuration,access.project))
-      return {success:true,freshness:{...freshness,territorialFreshness:'STALE',reason:'SCINCE_RADIUS_CONFIGURATION_CHANGED'}};
-    // A pending local map edit can only lower freshness; it cannot override the persisted geography gate.
-    if (freshness.territorialFreshness === "CURRENT" && localCanonicalGeography !== undefined) {
-      return { success: true, freshness: evaluateScinceSnapshotFreshness({ snapshot,
-        expectedProjectId: access.projectId, currentNormalizationRelease:release, currentCanonicalGeography: localCanonicalGeography }) };
-    }
-    return { success: true, freshness };
+    return {success:true,freshness:await evaluateStoredScinceFreshness(access.projectId,access.project,snapshot,localCanonicalGeography)};
   } catch {
     return { success: false, code: "UNAVAILABLE" };
   }

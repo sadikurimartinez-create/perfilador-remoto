@@ -1,11 +1,11 @@
 import 'server-only';
-import {readOrderedFlowContext} from './perfiladorOrderedContext';
+import {readOrderedFlowContext,type FlowReadState} from './perfiladorOrderedContext';
 import {prepareBoundedFlowContext,PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES} from './perfiladorBoundedContext';
 import {buildInstitutionalDescriptiveCharts} from '@/utils/institutionalDescriptiveCharts';
 /** The caller authorizes the case. This preparation reads saved sources and
  * performs zero model or external-provider requests. */
-export async function readDirectMultimodalContext(projectId:string,expectedFingerprint?:unknown,stage:'multimodal'|'report'='multimodal'){
- const context=await readOrderedFlowContext(projectId,stage);
+export async function readDirectMultimodalContext(projectId:string,expectedFingerprint?:unknown,stage:'multimodal'|'report'='multimodal',state?:FlowReadState){
+ const context=await (state?readOrderedFlowContext(projectId,stage,state):readOrderedFlowContext(projectId,stage));
  if(expectedFingerprint!==undefined&&expectedFingerprint!==context.fingerprint)throw Error('FLOW_INPUTS_CHANGED');
  if(!context.purpose)throw Error('FLOW_OBJECTIVE_REQUIRED');
  const compact=prepareBoundedFlowContext(context);if(!compact.withinBudget)throw Error('FLOW_CONTEXT_CAPACITY');

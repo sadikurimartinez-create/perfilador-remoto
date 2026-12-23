@@ -26,7 +26,7 @@ import {assertSharedIncidenceReportSnapshot,isSharedIncidenceReportSchema,SHARED
 import {resolvePerfiladorPandillasReportBindings,perfiladorCrossHash,perfiladorCrossProjectScope} from './perfiladorPandillasCrossService';
 export const flowHash=(value:unknown)=>createHash('sha256').update(canonicalSemanticValue(value)).digest('hex');
 export interface OrderedFlowContext {cifaScopeFingerprint?:string;cifaRequiresScopeBinding?:boolean;incidenceSourceView?:unknown;schema:'ORDERED_FLOW_CONTEXT_V1';projectId:string;stage:PerfiladorFlowStep;purpose:ReturnType<typeof getInstitutionalAnalysisPurpose>;records:OrderedInput[];statuses:{scince:string;denue:string;[stage:string]:string};fingerprint:string;businesses:Array<{id:string;name:string;lat:number;lng:number;activityCode:string}>;spatialPairs:any[];scinceSourceView?:{review:ScinceReviewView;unitReferences:Array<[string,string,string]>;humanReview:ScinceCompactSnapshotV2['ppcReview']}}
-type FlowReadState={projectId:string;source?:Promise<any>;denue?:Promise<Awaited<ReturnType<typeof readPerfiladorDenueContext>>>;scinceFreshness?:Promise<Awaited<ReturnType<typeof getScinceContextFreshness>>>;gangs?:Promise<{status:string;cross:any}>;contexts:Map<PerfiladorFlowStep,Promise<OrderedFlowContext>>;runs:Map<string,Promise<any>>};
+export type FlowReadState={projectId:string;source?:Promise<any>;denue?:Promise<Awaited<ReturnType<typeof readPerfiladorDenueContext>>>;scinceFreshness?:Promise<Awaited<ReturnType<typeof getScinceContextFreshness>>>;gangs?:Promise<{status:string;cross:any}>;contexts:Map<PerfiladorFlowStep,Promise<OrderedFlowContext>>;runs:Map<string,Promise<any>>};
 const active=(r:any)=>r&&!r.deleted&&!r.lifecycleDeletionPending&&!r.replacedByInitialPhotoId&&!isPandillasEvidence(r);
 const analyticalPhoto=(r:any)=>{const sourceReview=cumulativeSourceReview(r),fields=['id','evidenceId','sourceEvidenceId','sourceDocumentId','geographyId','territorialRef','lat','lng','timestamp','createdAt','captureDate','capturedAt','gpsLat','gpsLng','gpsSource','gpsAccuracy','exifLat','exifLng','comentario','contextoUsuario','context','contextualization','tipo','evidenceReview','humanValidationStatus','validationStatus','validatedBy','validatedAt','validationSource','validationComment'];const value:any=Object.fromEntries(fields.filter(k=>r[k]!==undefined).map(k=>[k,r[k]]));if(sourceReview.excludedFromAnalyticalUse)for(const key of ['comentario','contextoUsuario','context','contextualization'])delete value[key];return {...value,sourceReview,...(sourceReview.excludedFromAnalyticalUse?{excludedFromAnalyticalUse:true}:{})};};
 /** Caller must authorize READ. No client project snapshot or root objective is accepted. */
@@ -79,7 +79,9 @@ async function collectOrderedFlowContext(projectId:string,stage:PerfiladorFlowSt
  // A previous census scope remains in the audit history, never as current inputs.
  if(permittedInputStep(stage,'scince')&&analysis.scinceCanonicalSnapshot&&statuses.scince!=='CURRENT'){
   for(let index=records.length-1;index>=0;index--)if(records[index].step==='scince'&&['scinceSnapshot','scinceIncorporation','scinceNamedReview'].some(path=>records[index].path===path||records[index].path.startsWith(path+'/')))records.splice(index,1);
-  add('scince','scopeFreshness',{sourceStatus:statuses.scince,excludedFromAnalyticalUse:true,reason:'SCINCE_SCOPE_REQUIRES_REFRESH',analysisAreaPolicy:area?.policy??null});
+  const fresh=await state.scinceFreshness!;
+  add('scince','scopeFreshness',{sourceStatus:statuses.scince,excludedFromAnalyticalUse:true,
+   reason:fresh.success?fresh.freshness.reason:fresh.code==='ACCESS_DENIED'?'SCINCE_ACCESS_DENIED':'SCINCE_FRESHNESS_UNAVAILABLE',analysisAreaPolicy:area?.policy??null});
  }
  // The context for a later step includes the actual preceding model result only
  // when its complete source basis still matches. It stays an unapproved proposal.

@@ -50,3 +50,13 @@ test.each([
 test('source limitations can deny a measurement without being treated as positive evidence',()=>{
  expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'Se propone verificar el recorrido peatonal documentado.',relations:[],limitations:['Sin aforos no puede establecerse una mayor afluencia.']})).not.toThrow();
 });
+test.each([
+ 'Los hechos de violencia grave se registran de forma aislada en puntos específicos del polígono.',
+ 'Las tomas muestran un corredor con circulación constante.',
+ 'La ocupación de la banqueta está obligando a usuarios a usar el arroyo vehicular.',
+])('aggregate counts and static photos do not establish event locations or observed behaviour: %s',objectiveAnswer=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer,relations:[],limitations:[]})).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+test('static observation may support a conditional interpretation and a field test',()=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'El obstáculo visible puede restringir el paso; se propone verificar las trayectorias efectivas.',relations:[],limitations:[]})).not.toThrow();
+});
