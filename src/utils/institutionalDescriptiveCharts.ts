@@ -4,6 +4,34 @@ import {summarizeDenueActivities} from './denueEconomicProfile';
 import {scinceUrbanEnvironment} from './scinceUrbanEnvironment';
 import {assertSharedIncidenceReportSnapshot,isSharedIncidenceReportSchema} from './sharedIncidenceReportSnapshot';
 export interface InstitutionalDescriptiveChart {visualId:string;title:string;source:string;unit:string;note:string;reading?:string;scaleMaximum?:number;rows:Array<{label:string;value:number;displayValue:string}>;}
+/** Executive views reuse admitted distributions. No source rows are deleted:
+ * B retains the full charts; A explicitly groups the remainder and missing time. */
+export function executiveDescriptiveCharts(charts:InstitutionalDescriptiveChart[]):InstitutionalDescriptiveChart[]{
+ const result:InstitutionalDescriptiveChart[]=[];
+ const collect=(id:string)=>charts.filter(c=>c.visualId===id||c.visualId.startsWith(id+'-panel-'));
+ const compact=(id:string,title:string,limit:number)=>{
+  const parts=collect('profile-chart-'+id);if(!parts.length)return;
+  const rows=parts.flatMap(c=>c.rows).sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label,'es'));
+  const candidates=id==='denue'?rows.filter(r=>r.label!=='Otras actividades'):rows;
+  const top=candidates.slice(0,limit),total=rows.reduce((n,r)=>n+r.value,0),rest=total-top.reduce((n,r)=>n+r.value,0);
+  result.push({...parts[0],visualId:'executive-chart-'+id,title,scaleMaximum:undefined,reading:undefined,rows:[...top,...(rest?[{label:'Otros rubros del mismo universo',value:rest,displayValue:rest.toLocaleString('es-MX')}]:[])],note:id==='denue'?`Universo: ${total.toLocaleString('es-MX')} establecimientos registrados. Tres giros principales y resto agrupado; la actividad no acredita afluencia, fricción ni vigilancia natural sin observación y revisión.`:parts[0].note.replace(/ Panel \d+ de \d+;[\s\S]*$/,'')+' Se muestran los principales rubros y el resto agrupado; la distribución completa permanece en el anexo.'});
+ };
+ const urban=collect('profile-chart-urban')[0];if(urban)result.push({...urban,visualId:'executive-chart-urban',title:'Condiciones de referencia que conviene verificar en campo',rows:urban.rows.slice(0,6),reading:undefined});
+ compact('denue','Actividad económica: principales giros y resto',3);
+ compact('incidence-offences','Incidencia: cinco tipos principales y resto',5);
+ const hours=collect('profile-chart-incidence-hours');
+ if(hours.length){
+  const grouped=new Map<string,number>();
+  for(const r of hours.flatMap(c=>c.rows)){
+   const h=/^(\d{1,2})(?::00)?$/.exec(r.label),hour=h?Number(h[1]):NaN;
+   const label=r.label==='Sin hora'?'Sin hora':hour===0?'00:00 · valor por verificar':hour>=1&&hour<=5?'01–05 h':hour>=6&&hour<=11?'06–11 h':hour>=12&&hour<=17?'12–17 h':hour>=18&&hour<=23?'18–23 h':'Otros valores de fuente';
+   grouped.set(label,(grouped.get(label)??0)+r.value);
+  }
+  const order=['00:00 · valor por verificar','01–05 h','06–11 h','12–17 h','18–23 h','Sin hora','Otros valores de fuente'];
+  result.push({...hours[0],visualId:'executive-chart-incidence-hours',title:'Horario registrado: franjas comparables y datos sin confirmar',scaleMaximum:undefined,reading:undefined,rows:order.filter(label=>grouped.has(label)).map(label=>({label,value:grouped.get(label)!,displayValue:grouped.get(label)!.toLocaleString('es-MX')})),note:hours[0].note.replace(/ Panel \d+ de \d+;[\s\S]*$/,'')+' Agrupación de los valores originales; 00:00 y sin hora permanecen separados. No establece por sí sola un horario de patrullaje.'});
+ }
+ return result;
+}
 /** Keep dense distributions readable; every row remains present and every panel
  * of the same distribution uses its original common scale. */
 export function paginateInstitutionalDescriptiveCharts(charts:InstitutionalDescriptiveChart[]):InstitutionalDescriptiveChart[]{

@@ -1,0 +1,45 @@
+{
+  "purpose": "Private normative backing; not case evidence, not academic citations in the operational report.",
+  "sources": [
+    {
+      "file": "20210328201926intelligence_led_policing.pdf",
+      "sha256": "d37004f8a25b75678a7b7caff7fb6a84dc7f65735aa45631993788dd33bf5a8b",
+      "pages": 280
+    },
+    {
+      "file": "627764770004.pdf",
+      "sha256": "c782a8acc278e20085ea3f08653883517f9394db468e29d310b1538e74c2a0f1",
+      "pages": 16
+    },
+    {
+      "file": "Criminal_Intelligence_for_Analysts.pdf",
+      "sha256": "46c5be43ea996cb257cacbc26e7fb5b692d9c0ed7b13de59d338c1b5fb3ab3e5",
+      "pages": 104
+    },
+    {
+      "file": "ICD-203.pdf",
+      "sha256": "7025e879b64a2e9a84530cfd4f5781776b0742451dc9ca491c531926a03baa02",
+      "pages": 8
+    },
+    {
+      "file": "JenningsBeaudry-Cyr2014-EncyclopediaofTheoreticalCriminology.docx",
+      "sha256": "068ee69fae4fa0f2a66130340ef2b6e4281a77749a2dfb18da2236102bae6c54",
+      "pages": null
+    },
+    {
+      "file": "Psychology_of_Intelligence_Analysis.pdf",
+      "sha256": "5320b0abc2610ebeb93a7c556da3661b65abc95284d06f1a210127ae971c1b4c",
+      "pages": 214
+    },
+    {
+      "file": "Summers2009.pdf",
+      "sha256": "d5446d44a021842b2e7fb41d80b3e9343fbf29552f3bd920742e8c521b92d535",
+      "pages": 15
+    },
+    {
+      "file": "Ventanas Rotas.pdf",
+      "sha256": "fe729857b6a6d03116296cd909da0ab7b3f3529e155f16bd8203a43ff1769781",
+      "pages": 10
+    }
+  ]
+}

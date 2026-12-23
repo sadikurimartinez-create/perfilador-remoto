@@ -1,4 +1,5 @@
 import {canonicalSemanticDigest} from './canonicalSemanticDigest';
+import {assertInvisibleDoctrine} from '../prompts/doctrinaInvisible';
 import {institutionalEditorialText} from './institutionalEditorialPolish';
 import {compactInstitutionalCover,type DocumentEmblems} from './unifiedReportPresentation';
 import {documentCoverFields} from './unifiedReportPresentation';
@@ -11,6 +12,7 @@ import {
   ImageRun,
   PageBreak,
   Paragraph,
+  Table,TableRow,TableCell,WidthType,BorderStyle,
   TextRun, Bookmark, InternalHyperlink, PageReference, HeadingLevel, TabStopType,
 } from "docx";
 import type {
@@ -67,7 +69,7 @@ export interface ExecutiveGeointWordRenderResult {
 }
 
 interface RenderOptions {
-  chapterLayout?:'V3'|'OPERATIONAL_V1';documentGovernance?:DocumentGovernance;documentEmblems?:DocumentEmblems;
+  chapterLayout?:'V3'|'OPERATIONAL_V1'|'DOCTRINAL_V1';documentGovernance?:DocumentGovernance;documentEmblems?:DocumentEmblems;
   supplementary?: {children:any[];sections?:Array<{sectionId:string;children:any[]}>;renderedVisualIds:string[];missingVisualAssetIds:string[]};
   exportMode?: "INSTITUTIONAL" | "DRAFT";
   projectName?: string;
@@ -201,7 +203,7 @@ function renderVisualPlacement(
           altText: { title: placement.visualId, name: placement.visualId, description: placement.caption },
           data: asset.data,
           type: asset.type || "png",
-          transformation: fitDocumentImage(asset.width,asset.height,placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'?500:420,compact?(placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'?240:compactHeight):placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'?440:280),
+          transformation: fitDocumentImage(asset.width,asset.height,placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'||placement.visualId.startsWith('executive-chart-')?500:420,compact?(placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'?Math.max(240,compactHeight):compactHeight):placement.placementRole === 'PRINCIPAL_TERRITORIAL_MAP'?440:280),
         } as any),
       ],
     }),
@@ -370,6 +372,42 @@ export function assertExecutiveGeointPrincipalMapRendered(renderResult: Executiv
 }
 
 function reportBookmark(id:string){return 'report_'+id.replace(/-/g,'_');}
+function doctrinalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOptions,audit:ExecutiveGeointWordRenderResult['renderAudit']){
+ const selection=model.technicalMetadata.operationalSelection,g=options.documentGovernance;
+ if(selection?.profile!=='DOCTRINAL_8_12_V1'||!selection.pages||!g||!options.documentEmblems)throw Error('OPERATIONAL_EXECUTIVE_GOVERNANCE_REQUIRED');
+ const out:any[]=[],p=(t:string,bold=false)=>{assertInvisibleDoctrine(t);return paragraph(t,{size:20,bold,spacingAfter:85,preserveText:true});};
+ const title=(t:string)=>paragraph(t,{bold:true,size:26,color:'142E48',spacingAfter:130,preserveText:true});
+ for(const page of selection.pages){
+  if(page.number>1)out.push(new Paragraph({children:[new PageBreak()]}));
+  if(page.number===1){
+   out.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:60},children:[options.documentEmblems.sspe,options.documentEmblems.ceipol,options.documentEmblems.module].flatMap((data,i)=>[...(i?[new TextRun('        ')]:[]),new ImageRun({type:'png',data,transformation:{width:40,height:40}})])}));
+  }
+  out.push(title(page.title));
+  if(page.number===1){
+   out.push(p(`Número de expediente: ${g.folio}`,true));
+   const control=documentCoverFields(g).filter(([label])=>label!=='Folio del expediente');
+   out.push(paragraph(control.map(([label,value])=>`${label}: ${value}`).join(' · '),{size:18,spacingAfter:70,preserveText:true}));
+   if(g.classificationReview)out.push(paragraph(documentClassificationExplanation(g),{size:17,spacingAfter:65,preserveText:true}));
+   out.push(paragraph('Propuesta para revisión humana. Generación, certificación y publicación son estados distintos.',{size:17,spacingAfter:90,preserveText:true}));
+  }
+  if(page.number===2)for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,360));}
+  const rows=selection.paragraphs.filter(r=>r.page===page.number);
+  for(const row of rows){const claim=model.semanticIntegrity!.narrativeClaims.find(c=>c.claimId===row.claimId);if(!claim)throw Error('OPERATIONAL_EXECUTIVE_REFERENCE_UNRESOLVED');out.push(p(claim.text));if(!audit.sectionOrder.includes(row.sectionId))audit.sectionOrder.push(row.sectionId);}
+  if(page.number===5){
+   const photos=page.visualIds.map(id=>model.visualPlacements.find(v=>v.visualId===id)!);
+   const tableRows:TableRow[]=[];
+   for(let i=0;i<photos.length;i+=2){
+    const cells=photos.slice(i,i+2).map(v=>{const asset=options.visualAssetsById?.[v.visualId];if(!asset?.data?.byteLength)throw Error('EXECUTIVE_PHOTOGRAPH_ASSET_REQUIRED:'+v.visualId);assertInvisibleDoctrine(v.caption);audit.renderedVisualIds.push(v.visualId);return new TableCell({width:{size:50,type:WidthType.PERCENTAGE},margins:{top:100,bottom:100,left:100,right:100},children:[new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:60},children:[new ImageRun({type:asset.type==='jpeg'?'jpg':asset.type||'png',data:asset.data,transformation:fitDocumentImage(asset.width,asset.height,215,160),altText:{title:v.visualId,name:v.visualId,description:v.caption}})]}),paragraph(v.caption,{size:18,spacingAfter:65,preserveText:true})]});});
+    if(cells.length===1)cells.push(new TableCell({width:{size:50,type:WidthType.PERCENTAGE},children:[new Paragraph('')]}));
+    tableRows.push(new TableRow({cantSplit:true,children:cells}));
+   }
+   if(tableRows.length)out.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},borders:{top:{style:BorderStyle.NONE},bottom:{style:BorderStyle.NONE},left:{style:BorderStyle.NONE},right:{style:BorderStyle.NONE},insideHorizontal:{style:BorderStyle.NONE},insideVertical:{style:BorderStyle.NONE}},rows:tableRows}));
+   out.push(p('Cada imagen documenta lo visible en su toma. Fecha, ubicación, declaración del analista e interpretación se conservan diferenciadas en el anexo; no se infieren recurrencia ni condiciones nocturnas de una fotografía diurna.'));
+  }else if(page.number!==2){for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,320));}}
+  for(const note of page.notes)out.push(p(note));
+ }
+ return out;
+}
 function operationalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOptions,audit:ExecutiveGeointWordRenderResult['renderAudit']){
  const selection=model.technicalMetadata.operationalSelection,g=options.documentGovernance;
  if(!selection||!g||!options.documentEmblems)throw Error('OPERATIONAL_EXECUTIVE_GOVERNANCE_REQUIRED');
@@ -377,7 +415,7 @@ function operationalBody(model:ExecutiveGeointReportDocumentModel,options:Render
  const title=(text:string)=>paragraph(text,{bold:true,size:24,color:'142E48',spacingAfter:100});
  const sectionOrder=new Set<ExecutiveDocumentSectionId>();
  const emittedActions=new Set<string>();
- const emit=(page:1|2|3)=>{for(const entry of selection.paragraphs.filter(e=>e.page===page)){
+ const emit=(page:number)=>{for(const entry of selection.paragraphs.filter(e=>e.page===page)){
    const section=model.sections.find(s=>s.sectionId===entry.sectionId)!,index=selection.paragraphs.filter(e=>e.sectionId===entry.sectionId).indexOf(entry),text=section.content[index];
    if(!text)throw Error('OPERATIONAL_EXECUTIVE_REFERENCE_UNRESOLVED');
    if(!sectionOrder.has(section.sectionId)){out.push(p(section.title,true));sectionOrder.add(section.sectionId);audit.sectionOrder.push(section.sectionId);if(section.status==='INCOMPLETE')audit.incompleteSections.push(section.sectionId);}
@@ -460,7 +498,7 @@ export function renderExecutiveGeointWordDocument(
   };
   FlowControlManager.reset();
 
-  const children: any[] = options.chapterLayout==='OPERATIONAL_V1'?operationalBody(documentModel,options,audit):options.chapterLayout==='V3'?editorialBody(documentModel,options,audit):options.exportMode === "DRAFT" ? [new Paragraph("BORRADOR — NO ES PAQUETE INSTITUCIONAL")] : [];
+  const children: any[] = options.chapterLayout==='DOCTRINAL_V1'?doctrinalBody(documentModel,options,audit):options.chapterLayout==='OPERATIONAL_V1'?operationalBody(documentModel,options,audit):options.chapterLayout==='V3'?editorialBody(documentModel,options,audit):options.exportMode === "DRAFT" ? [new Paragraph("BORRADOR — NO ES PAQUETE INSTITUCIONAL")] : [];
   const emittedDetails=new Set<string>();
   const orderedSections = [...documentModel.sections].sort((a, b) => a.order - b.order);
   for (const section of options.chapterLayout?[]:orderedSections) {
@@ -499,7 +537,7 @@ export function renderExecutiveGeointWordDocument(
           },
         },
         headers: {
-          default: HeaderFooterManager.createDefaultHeader(watermarkBuffer, options.chapterLayout==='OPERATIONAL_V1'?'INFORME EJECUTIVO OPERATIVO':options.chapterLayout==='V3'?'INFORME INSTITUCIONAL DE PERFILAMIENTO TERRITORIAL':EXECUTIVE_GEOINT_OFFICIAL_TITLE),
+          default: HeaderFooterManager.createDefaultHeader(watermarkBuffer, ['OPERATIONAL_V1','DOCTRINAL_V1'].includes(options.chapterLayout||'')?'INFORME EJECUTIVO OPERATIVO':options.chapterLayout==='V3'?'INFORME INSTITUCIONAL DE PERFILAMIENTO TERRITORIAL':EXECUTIVE_GEOINT_OFFICIAL_TITLE),
           first: HeaderFooterManager.createFirstPageHeader(),
         },
         footers: {

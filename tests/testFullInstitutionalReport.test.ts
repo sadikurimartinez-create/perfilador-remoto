@@ -10,6 +10,7 @@ import {documentFolio,DOCUMENT_GOVERNANCE_POLICY} from '../src/utils/documentGov
 import {uniqueInstitutionalParagraphs} from '../src/utils/institutionalEditorialPolish';
 import {canonicalDataZipNative} from '../src/utils/institutionalNativeDataArchive';
 import {canonicalSemanticValue} from '../src/utils/institutionalDocumentSemanticIntegrity';
+import {PDFDocument} from 'pdf-lib';
 
 test('print normalization removes exact repeated paragraphs and preserves distinct qualifications',()=>{
  const text='Objetivo humano.\n\nDecisión que apoyará: prevención.\n\nLímite de la fuente.\n\nDecisión que apoyará: prevención.\n\nLímite diferente.';
@@ -23,7 +24,7 @@ test('native backing preserves every canonical source value including shared sub
  expect(await zip.file('institutional-trace.json')!.async('string')).toBe(canonicalSemanticValue(value));
 });
 
-test('Perfilador main Word and PDF retain the full analysis and source visuals without the executive page cap',async()=>{
+test('Perfilador projects an 8–12 page executive and preserves complete source material in the separate annex',async()=>{
  const f=p6Fixture('POLYGON',{objectiveOnly:true}),at=f.data.generatedAt;
  const governance={policy:DOCUMENT_GOVERNANCE_POLICY,module:'Per' as const,initials:'QA',sequence:1,createdAt:at,issuedAt:at,version:1,classification:'Confidencial' as const,authorId:'qa',authorName:'Analista QA',requestId:'qa-full-report',folio:documentFolio('QA',at,1,'Per')};
  const data={...f.data,numeroExpediente:governance.folio,documentGovernance:governance};
@@ -33,15 +34,17 @@ test('Perfilador main Word and PDF retain the full analysis and source visuals w
  const models={institutionalReportInput:data,executiveModel:f.executive,visualComposition:f.composition,documentModel:f.document,principalTerritorialMapSpec:f.mapSpec};
  const before=JSON.stringify(data),source:any={projectId:data.projectId,project:data,actor:{uid:'user:qa',displayName:'Analista QA'},sourceFingerprint:'sha256:'+'a'.repeat(64),action:'GENERATE_REPORT'};
  const emblems={sspe:readFileSync(resolve('tests/fixtures/p6/logo-ssp.png')),ceipol:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),module:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),watermark:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png'))};
- const built=await rebuildAuthorizedInstitutionalPackage(source,{now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:structuredClone(f.assets)}),documentEmblems:emblems});
+ const built=await rebuildAuthorizedInstitutionalPackage(source,{now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:{...structuredClone(f.assets),'executive-territorial-map':structuredClone(f.assets['principal-territorial-map'])}}),documentEmblems:emblems});
  const zip=await JSZip.loadAsync(await built.reportBlob.arrayBuffer()),xml=await zip.file('word/document.xml')!.async('string');
- expect(xml).toContain('INFORME INSTITUCIONAL DE PERFILAMIENTO TERRITORIAL');
- expect(xml).toContain('0. Objetivo del análisis y trazabilidad');
+ expect(xml).toContain('INFORME EJECUTIVO OPERATIVO');
  expect(xml).not.toContain('0. Hipótesis inicial y trazabilidad');
- expect(xml).toContain('photo');expect(xml).toContain('street-view');
- for(const p of models.documentModel.visualPlacements)expect(xml).toContain(p.visualId);
- expect(built.generationContext.documentModel.technicalMetadata.operationalSelection).toBeUndefined();
- expect(built.generationContext.documentModel.sections.find((s:any)=>s.sectionId==='priority-findings')?.content).toEqual(models.documentModel.sections.find(s=>s.sectionId==='priority-findings')?.content);
+ const annexZip=await JSZip.loadAsync(await built.annexBlob.arrayBuffer()),annexXml=await annexZip.file('word/document.xml')!.async('string');
+ for(const p of models.documentModel.visualPlacements)expect(xml.includes(p.visualId)||annexXml.includes(p.visualId)).toBe(true);
+ expect(built.generationContext.documentModel.technicalMetadata.operationalSelection.profile).toBe('DOCTRINAL_8_12_V1');
+ expect(built.generationContext.annexModel.technicalMetadata.completeSourceDocumentModel.sections.find((s:any)=>s.sectionId==='priority-findings')?.content).toEqual(models.documentModel.sections.find(s=>s.sectionId==='priority-findings')?.content);
+ const pages=(await PDFDocument.load(await built.pdfArtifacts.executive.arrayBuffer())).getPageCount();
+ expect(pages).toBeGreaterThanOrEqual(8);expect(pages).toBeLessThanOrEqual(12);
+ expect(Buffer.from(await built.reportBlob.arrayBuffer()).equals(Buffer.from(await built.annexBlob.arrayBuffer()))).toBe(false);
  expect(built.pdfArtifacts.parity.status).toBe('PASS');
  expect(built.pdfArtifacts.executive.size).toBeGreaterThan(1000);
  expect(JSON.stringify(data)).toBe(before);

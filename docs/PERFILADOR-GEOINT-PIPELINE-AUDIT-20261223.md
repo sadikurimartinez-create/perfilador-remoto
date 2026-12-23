@@ -10,9 +10,20 @@ Se revisaron además el Directorio Maestro operativo V2, la adenda de objetivo e
 
 ## Hallazgos y tratamiento
 
+### Rectificación tras localizar la familia ADR-PERF
+
+Se localizaron y leyeron los originales de `ADRs Perfilador Actualizados/` en la copia principal de OneDrive. Esa carpeta no está presente en este worktree. La ausencia en la exportación no autorizaba sustituir sus reglas por un diseño nuevo. No se modificaron los originales normativos.
+
+- `ADR-PERF-00`, sección 3, establece **Doctrina Invisible**: los ocho Documentos Fundamentales sustentan reglas destiladas por fase y permanecen como respaldo normativo. El cuerpo operativo no cita autores, años de publicación, títulos ni nombres de teorías. La propuesta previa de trasladar obra y página al cuerpo del informe se retira; la trazabilidad metodológica se conserva internamente, separada de las referencias a hechos del expediente.
+- `ADR-PERF-00`, secciones 4 y 5, exige explotar las capas válidas mediante premisas, inferencias y conclusiones accionables, con incertidumbre explícita, sin inventar ni estigmatizar. Establece Documento A ejecutivo de 8–12 páginas y Documento B técnico separado. El original declara estado Validado (SSPE–CEIPOL); esta auditoría registra lo que dice el archivo, sin emitir una certificación nueva.
+- `ADR-PERF-04`, sección 3, desarrolla la prohibición de lenguaje académico y exige redacción para mandos; su encabezado conserva el estado Propuesto para validación. `ADR-PERF-05`, secciones 2 y 3, desarrolla la salida dual y sus límites gráficos y editoriales, también como propuesta. No se altera su estado documental ni se presume una ratificación adicional.
+- El PDF histórico reproducido de 42 páginas acredita recuperación de material y paridad, **no cumplimiento del producto ejecutivo**. No debe promoverse como Documento A. Se debe reutilizar la proyección ejecutiva y el anexo existentes, aplicar selección por pertinencia y mantener la evidencia completa en respaldo, sin perder los originales ni duplicar motores.
+
+El cierre de esta entrega queda pendiente de la verificación real de esa reconciliación doctrinal y editorial, además de las comprobaciones técnicas y analíticas siguientes. Un JSON válido, fotografías recuperadas o una compilación exitosa no resuelven esta desviación.
+
 | Hallazgo | Evidencia y efecto | Tratamiento / estado |
 | --- | --- | --- |
-| Documento principal excesivamente recortado | La proyección operativa imponía un presupuesto de páginas y visuales que dejaba fuera fotografías y gráficas del expediente. | Corregido con los renderers existentes. Reproducción histórica real: cuatro fotografías, quince paneles, PDF principal de 42 páginas y paridad Word/PDF. No equivale a nueva admisión productiva. |
+| Documento principal sin visuales y posterior exceso editorial | El producto inicial omitía material; la reproducción extensa lo recuperó sin aplicar correctamente el presupuesto ejecutivo de ADR-PERF-00. | Pendiente de reconciliación: cuatro fotografías y quince paneles recuperados, con paridad Word/PDF, no justifican un ejecutivo de 42 páginas. Recuperar evidencia y seleccionar el producto operativo son obligaciones distintas; el anexo conserva el detalle. |
 | Integración ejecutada antes de las últimas fuentes | La búsqueda multimodal precedía a Incidencia, Pandillas y CIFA. No podía sustituir una síntesis final de todo el expediente. | Se reutiliza el mismo motor en la etapa `report`; preparación local, sin nuevas adquisiciones externas. |
 | Alcance territorial confundido | La narrativa anterior denominaba círculo rector al ámbito de un expediente con polígono. | Se suministra la geometría canónica completa; el radio queda expresamente contextual. Se mantienen las verificaciones de vigencia y concurrencia. |
 | Formato solicitado sólo por texto | El JSON de respuesta no estaba gobernado por el mismo esquema que exigía el parser. | Se envía `responseSchema`. Los límites de cardinalidad permanecen en servidor: su combinación anidada produjo un rechazo HTTP 400 en la gramática del proveedor. No se suprimen validaciones para aceptar la respuesta. |
@@ -52,3 +63,15 @@ Las referencias Markdown de la política explicitan su normalización UTF-8/LF; 
 6. Los permisos, clasificación, revisión humana, reserva de concurrencia y presupuesto de hasta dos solicitudes permanecen vigentes. Un problema analítico no se convierte en un bloqueo por IDS del informe existente: ADR-010 sigue siendo gobernanza de apoyo. Los errores técnicos de integridad y acceso conservan sus controles.
 
 No se declara que todos estos criterios estén cerrados mientras la prueba real de la síntesis final siga pendiente. Tampoco se interpreta el fallo de una candidata como un cambio de la versión pública: las candidatas se crean sin promover el dominio.
+
+## Aplicación posterior de la rectificación
+
+- Proyección A de ocho apartados operativos con rango físico PDF 8–12; selección de evidencia y gráficas compactas, sin copiar el anexo al ejecutivo. El modelo completo y los párrafos de origen permanecen en B.
+- Reglas de Doctrina Invisible inyectadas en el generador y comprobadas sobre la prosa operativa. No se sustituyen los hechos del caso por referencias doctrinales.
+- Juicio final con confianza, alternativas, refutación o brecha, supuesto sensible y acciones proporcionales. El contraste automático conserva las etiquetas IMAGE_n y comparte el presupuesto de dos solicitudes con cualquier recuperación.
+- Cifras ejecutivas derivadas de las distribuciones admitidas: principales rubros más resto; franjas con 00:00 y faltantes diferenciados. No se alteran las series completas del anexo.
+- Verificación inicial focal: cinco suites, 37 pruebas aprobadas. Este dato no sustituye la prueba del expediente real ni constituye autorización de promoción.
+
+- La ampliación de regresión detectó nueve fallos idénticos en la exportación limpia de bc48fa9: expectativas editoriales antiguas, un patrón sobre texto de código que confundía palabras con generación de coordenadas y expectativas de acciones vacías. Se actualizaron las pruebas para comprobar conservación, reutilización de bytes cartográficos, referencias oficiales sin credenciales y ausencia de recomendaciones inventadas. No se relajó la admisión de fuentes. La ejecución ampliada posterior aprobó 11 suites y 215 pruebas; los casos adicionales de mapa y categorías económicas se verifican en la comprobación final.
+- La inspección visual del primer ensayo de 9 páginas detectó puntos DENUE impropios en el mapa A, gráficas demasiado pequeñas y listas de exclusiones ocupando el análisis. No se publicó ese ensayo. Se agregó una proyección cartográfica limpia reutilizando la misma geometría y escala; los avisos completos quedan en B, y el gráfico ejecutivo se compone a tamaño legible.
+- Se detectaron tokens de descarga en enlaces históricos del respaldo. La exportación reserva esas credenciales sin modificar fuentes ni imágenes, y conserva la procedencia restante. Se verifica la ausencia de los valores reservados en los nuevos contenedores.

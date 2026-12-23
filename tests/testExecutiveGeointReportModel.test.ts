@@ -201,7 +201,9 @@ describe("ExecutiveGeointReportModel", () => {
   });
 
   test("4 maximo 5 decisiones", () => {
-    const model = buildExecutiveGeointReportModel(institutionalInput(), context());
+    const input=institutionalInput();
+    input.findings=input.findings.map((finding:any,index:number)=>({...finding,recommendation:`Acción documentada ${index+1}`}));
+    const model = buildExecutiveGeointReportModel(input, context());
     expect(model.decisionImplications).toHaveLength(EXECUTIVE_GEOINT_LIMITS.decisionesSugeridas);
   });
 
@@ -357,8 +359,7 @@ describe("ExecutiveGeointReportModel", () => {
 
   test("27 supportingFactor por si solo no genera accion", () => {
     const model = buildExecutiveGeointReportModel(institutionalInput(), context());
-    expect(model.decisionImplications[0].accionSugerida).toBe("ACCION SUGERIDA NO DISPONIBLE EN EL INSUMO INSTITUCIONAL");
-    expect(model.decisionImplications[0].accionSugerida).not.toContain("factor soporte 1");
+    expect(model.decisionImplications).toEqual([]);
   });
 
   test("28 recommendation gobernada se reutiliza", () => {
@@ -376,12 +377,12 @@ describe("ExecutiveGeointReportModel", () => {
     expect(model.decisionImplications[0].accionSugerida).toBe("Coordinar inspeccion gobernada ya aprobada.");
   });
 
-  test("29 ausencia de recommendation produce fallback neutro", () => {
+  test("29 ausencia de recommendation no inventa una accion", () => {
     const model = buildExecutiveGeointReportModel(
       institutionalInput({ findings: [{ findingId: "finding-no-action", summary: "Sin accion", traceabilityIds: ["trace-no-action"] }] }),
       context()
     );
-    expect(model.decisionImplications[0].accionSugerida).toBe("ACCION SUGERIDA NO DISPONIBLE EN EL INSUMO INSTITUCIONAL");
+    expect(model.decisionImplications).toEqual([]);
   });
 
   test("30 prospectiva por si sola no genera accion operativa nueva", () => {

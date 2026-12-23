@@ -327,8 +327,15 @@ describe("Fase E - ExecutiveGeointWordRenderer", () => {
     expect(source("src/utils/executiveGeointWordRenderer.ts")).not.toMatch(/generateContent|openai|gemini|AIOutput|fetch\(/i);
   });
 
-  test("23 no existe segunda generacion de geometria", () => {
-    expect(source("src/utils/executiveGeointWordRenderer.ts")).not.toMatch(/centroid|pins|coordinates|lat|lng|getCanonicalMapViewport/);
+  test("23 render reutiliza el mapa guardado sin mutar geografia ni adquirir fuentes", async () => {
+    const model=documentModel(),before=JSON.stringify(model);
+    const assets=await buildExecutiveGeointWordVisualAssets(visualComposition('READY_FROM_GOVERNED_VISUAL'));
+    const beforeMap=Buffer.from(assets['principal-territorial-map']!.data).toString('base64');
+    const result=renderExecutiveGeointWordDocument(model,{visualAssetsById:assets});
+    expect(result.renderAudit).toMatchObject({geometryGenerated:false,externalCalls:false,aiCalls:false});
+    expect(result.renderAudit.renderedVisualIds).toContain('principal-territorial-map');
+    expect(Buffer.from(assets['principal-territorial-map']!.data).toString('base64')).toBe(beforeMap);
+    expect(JSON.stringify(model)).toBe(before);
   });
 
   test("24 expediente legacy no rompe render", () => {

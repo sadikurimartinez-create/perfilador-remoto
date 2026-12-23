@@ -47,5 +47,29 @@ export const PERFILADOR_GOVERNANCE_SOURCES=[
     "path": "DIRECTORIO_MAESTRO_ADR_DOCUMENTOS_RECTORES_v2.0_OPERATIVO_E2E.md",
     "sha256": "c29ab0f7627cc6ee48ae2a6adf4ea6d08d250bd0943fa13e3b429c4e63c444dd",
     "canonicalization": "UTF8_LF"
-  }
+  },
+{
+  "id": "ADR-PERF-00",
+  "path": "docs/adr-perf/adr_perf_00_marco_doctrinal_maestro.md",
+  "sha256": "d9de2fac09f722a025caa486171499fe39239305da50fddf89a290be6b639c96",
+  "canonicalization": "UTF8_LF"
+},
+{
+  "id": "ADR-PERF-04",
+  "path": "docs/adr-perf/adr_perf_04_fase_4_explotaci_n.md",
+  "sha256": "6c569aa270aa9bd495630a9922d1a32e2375e23f6b19a509d30a8cdd2d3549df",
+  "canonicalization": "UTF8_LF"
+},
+{
+  "id": "ADR-PERF-05",
+  "path": "docs/adr-perf/adr_perf_05_fase_5_dise_o_de_producto.md",
+  "sha256": "37d02240dd2c189b5f239ce616a274ee8c29140f36d8c4205b9b0c0ffda6a592",
+  "canonicalization": "UTF8_LF"
+},
+{
+  "id": "DF-CORPUS-LOCAL",
+  "path": "docs/adr-perf/fundamental-corpus-manifest.json",
+  "sha256": "51f2bd49787d957ad4b959c21996c5be1ec97f2f7d889689dcfa209d069a8263",
+  "canonicalization": "UTF8_LF"
+}
 ] as const;

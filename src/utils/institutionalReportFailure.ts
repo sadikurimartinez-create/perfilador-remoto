@@ -1,4 +1,7 @@
 const messages:Record<string,[string,string]>={
+ EXECUTIVE_MAP_ASSET_REQUIRED:['No se preparó el mapa ejecutivo limpio de esta geografía. Reintenta la preparación visual; no se sustituyó por un mapa con puntos de establecimientos.','institutional-report-downloads'],
+ EXECUTIVE_EDITORIAL_PAGE_RANGE:['El ejecutivo no cumple la extensión de 8 a 12 páginas. Revisa la síntesis y la selección visual; el detalle completo se conserva en el anexo.','institutional-report-downloads'],
+ NON_OPERATIONAL_PROSE:['El texto contiene una referencia académica incompatible con el informe operativo. Revisa la síntesis; conserva el sustento doctrinal en el respaldo interno.','perfilador-step-album'],
  TASKING_CONFIRMED_CURRENT_REQUIRED:['Confirma la planeación vigente. El objetivo o la geografía cambiaron, o el encargo aún no está confirmado.','report-readiness-hypothesis'],
  TASKING_NOT_CONFIRMED:['Revisa y confirma la planeación antes de preparar el informe.','report-readiness-hypothesis'],
  PROJECT_ACCESS_UNAUTHENTICATED:['La sesión terminó. Inicia sesión de nuevo; conserva tu captura antes de salir.','institutional-report-downloads'],

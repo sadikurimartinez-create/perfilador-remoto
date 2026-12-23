@@ -1,4 +1,6 @@
 import {encodeInstitutionalTraceGraph,packInstitutionalTraceGraph} from './institutionalTraceGraph';
+import {assertInvisibleDoctrine} from '../prompts/doctrinaInvisible';
+import {redactInstitutionalExport} from './institutionalExportRedaction';
 import {scinceDataAttachment} from "./scinceDataAttachment";
 import {PDFDocument,PDFName,PDFRef,PDFRawStream,decodePDFRawStream} from "pdf-lib";
 import {canonicalDataZip,bytesBase64} from "./institutionalDataArchive";
@@ -145,7 +147,7 @@ export async function readDocx(bytes: Uint8Array) {
         if (children(properties, "w:pageBreakBefore").length) blocks.push({ kind: "PAGE_BREAK" });
         if (content) blocks.push({ kind: "PARAGRAPH", text: content,
           size: Number(attr(children(run, "w:sz")[0], "w:val")) / 2 || 10,
-          bold: children(run, "w:b").length > 0, color: attr(children(run, "w:color")[0], "w:val") || "222222",
+          bold: children(run, "w:b").some(b=>!['0','false','off'].includes(attr(b,'w:val').toLowerCase())), color: attr(children(run, "w:color")[0], "w:val") || "222222",
           align: attr(children(properties, "w:jc")[0], "w:val") || "left",
           before: Number(attr(spacing, "w:before")) / 20 || 0, after: Number(attr(spacing, "w:after")) / 20 || 4,
           keepNext: children(properties, "w:keepNext").length > 0,
@@ -273,12 +275,13 @@ export async function readDocx(bytes: Uint8Array) {
 const blockTexts = (blocks: DocumentBlock[]): string[] => blocks.flatMap(block => block.kind === "PARAGRAPH" ? [block.text] : block.kind === "TABLE" ? block.rows.flatMap(row => row.cells.flatMap(cell => blockTexts(cell.blocks))) : []);
 const blockImages = (blocks: DocumentBlock[]): ImageBlock[] => blocks.flatMap(block => block.kind === "IMAGE" ? [block] : block.kind === "TABLE" ? block.rows.flatMap(row => row.cells.flatMap(cell => blockImages(cell.blocks))) : []);
 
-/** Lossless, deterministic metadata container. Complete canonical trace stays inside the PDF. */
+/** Deterministic metadata container. Credential-free canonical trace stays inside the PDF. */
 export async function buildInstitutionalPdfTraceMetadata(trace:InstitutionalPdfTrace):Promise<string> {
   const startedAt=Date.now();
   const editorial=(trace.documentModel as any)?.technicalMetadata?.editorialContract||(trace.documentModel as any)?.technicalMetadata?.completeSourceDocumentModel?.technicalMetadata?.editorialContract;
-  const graph=['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes(editorial||'')?packInstitutionalTraceGraph(encodeInstitutionalTraceGraph(trace)):null;
-  const archive=graph ? await (await import('./institutionalNativeDataArchive')).canonicalDataZipNative(graph) : canonicalDataZip(trace);
+  const exportTrace=redactInstitutionalExport(trace);
+  const graph=['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes(editorial||'')?packInstitutionalTraceGraph(encodeInstitutionalTraceGraph(exportTrace)):null;
+  const archive=graph ? await (await import('./institutionalNativeDataArchive')).canonicalDataZipNative(graph) : canonicalDataZip(exportTrace);
   const payload=bytesBase64(archive);
   if(typeof window==='undefined')console.info('[REPORT TRACE]',JSON.stringify({elapsedMs:Date.now()-startedAt,nodes:graph?.nodes.length??0,archiveBytes:archive.length}));
   return '<institutionalTrace schemaVersion="'+(graph?'INSTITUTIONAL_PDF_TRACE_GRAPH_V3':'INSTITUTIONAL_PDF_TRACE_ZIP_V1')+'" encoding="ZIP_BASE64" entry="institutional-trace.json">'+payload+'</institutionalTrace>';
@@ -289,6 +292,8 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
   assertReconciledDocumentSemanticAudit(trace.semanticIntegrity as DocumentSemanticAudit | undefined);
   if (trace.state !== "GENERATED" || trace.certified || trace.published || !trace.projectId || !trace.numeroExpediente) throw new Error("INSTITUTIONAL_PDF_BLOCKED:GENERATED_IDENTITY_REQUIRED");
   const source = await readDocx(bytes);
+  const doctrinal=trace.kind==='EXECUTIVE_REPORT'&&(trace.documentModel as any)?.technicalMetadata?.operationalSelection?.profile==='DOCTRINAL_8_12_V1';
+  if(doctrinal)assertInvisibleDoctrine(blockTexts(source.blocks).join('\n'));
   const model = trace.documentModel as { identity?: { numeroExpediente?: string; projectId?: string }; technicalMetadata?: { sourceProjectId?: string } };
   if (model?.identity?.numeroExpediente !== trace.numeroExpediente ||
     (model.identity?.projectId || model.technicalMetadata?.sourceProjectId) !== trace.projectId ||
@@ -352,11 +357,12 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
     const total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => available * value / total);
     const headers = block.rows.filter(row => row.header);
+    const maximumImageHeight=doctrinal?160:80;
     const prepare = (row: TableBlock["rows"][number]) => row.cells.map((cell, index) => {
       const paragraphs = cell.blocks.filter((item): item is ParagraphBlock => item.kind === "PARAGRAPH");
       const cellImages = blockImages(cell.blocks);
       const wrapped = paragraphs.flatMap(item => { const small = { ...item, size: Math.min(item.size, 9) }; return lines(small, widths[index] - 12).map(text => ({ text, size: small.size, color: small.color, bold: small.bold })); });
-      return { ...cell, wrapped, cellImages, height: 12 + wrapped.reduce((sum, line) => sum + line.size * 1.25, 0) + cellImages.reduce((sum, image) => sum + Math.min(image.height, 80) + 6, 0) };
+      return { ...cell, wrapped, cellImages, height: 12 + wrapped.reduce((sum, line) => sum + line.size * 1.25, 0) + cellImages.reduce((sum, image) => sum + Math.min(image.height,maximumImageHeight,(widths[index]-12)*image.height/image.width) + 6, 0) };
     });
     function tallRowDraw(row: TableBlock["rows"][number],cells:ReturnType<typeof prepare>,repeat:boolean) {
       const pageHeight=height-source.top-source.bottom;
@@ -370,7 +376,7 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
         const free=height-source.bottom-y;let progress=false;
         const fragments=cells.map((cell,index)=>{
           const state=states[index],images:Array<{image:ImageBlock;scale:number}>=[],wrapped:typeof cell.wrapped=[];let used=6;
-          while(state.image<cell.cellImages.length){const image=cell.cellImages[state.image],scale=Math.min(1,Math.max(1,widths[index]-12)/image.width,80/image.height),space=image.height*scale+6;if(used+space+6>free)break;images.push({image,scale});used+=space;state.image++;progress=true;}
+          while(state.image<cell.cellImages.length){const image=cell.cellImages[state.image],scale=Math.min(1,Math.max(1,widths[index]-12)/image.width,maximumImageHeight/image.height),space=image.height*scale+6;if(used+space+6>free)break;images.push({image,scale});used+=space;state.image++;progress=true;}
           if(state.image===cell.cellImages.length)while(state.line<cell.wrapped.length){const line=cell.wrapped[state.line],space=line.size*1.25;if(used+space+6>free)break;wrapped.push(line);used+=space;state.line++;progress=true;}
           return {images,wrapped,height:used+6};
         });
@@ -394,7 +400,7 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
         pdf.setFillColor(`#${/^[0-9a-f]{6}$/i.test(cell.fill) ? cell.fill : "FFFFFF"}`); pdf.setDrawColor("#D9D9D9");
         pdf.rect(x, y, widths[index], rowHeight, "FD"); let cursor = y + 6;
         for (const img of cell.cellImages) {
-          const scale = Math.min(1, (widths[index] - 12) / img.width, 80 / img.height);
+          const scale = Math.min(1, (widths[index] - 12) / img.width, maximumImageHeight / img.height);
           pdf.addImage(img.data, img.format, x + (widths[index] - img.width * scale) / 2, cursor, img.width * scale, img.height * scale);
           cursor += img.height * scale + 6; if (!repeat) drawn.push(img.sha256);
         }
@@ -459,6 +465,7 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
   });
   if (!pageHasBody && pdf.getNumberOfPages() > 1) pdf.deletePage(pdf.getNumberOfPages());
   const pages = pdf.getNumberOfPages();
+  if(doctrinal&&(pages<8||pages>12))throw Object.assign(Error('EXECUTIVE_EDITORIAL_PAGE_RANGE'),{field:'executiveReport',pageCount:pages,minimum:8,maximum:12});
   for(const entry of indexEntries){const destination=headingPages.get(entry.target);if(!destination)throw Error('INSTITUTIONAL_PDF_BLOCKED:INDEX_TARGET_MISSING');pdf.setPage(entry.page);pdf.setFont('helvetica','normal');pdf.setFontSize(10);pdf.setTextColor('#142E48');pdf.text(String(destination),width-source.right,entry.y,{align:'right'});pdf.link(source.left,entry.y-11,available,15,{pageNumber:destination});}
   for (let page = 2; page <= pages; page++) {
     pdf.setPage(page); pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.5); pdf.setTextColor("#5B6573");

@@ -100,9 +100,9 @@ export interface ExecutiveGeointReportDocumentModel {
   visualPlacements: ExecutiveVisualPlacement[];
   annexReferences: TechnicalAnnexReference["references"];
   paginationPolicy: {
-    targetPageRange: "7-9"|"3-4";
+    targetPageRange: "7-9"|"3-4"|"8-12";
     scope:"EXECUTIVE_SYNTHESIS";
-    ordinaryMaximumPages: 10|4;
+    ordinaryMaximumPages: 10|4|12;
     guidance: Record<Exclude<ExecutiveDocumentSectionId, "additional-context">, string>;
     note: string;
   };

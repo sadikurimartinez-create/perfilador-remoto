@@ -1,4 +1,5 @@
 import {contextualTerritorialMapUrl} from '@/utils/institutionalContextualMap';
+import {buildExecutiveCanonicalTerritorialMapSpec} from '@/utils/executiveCanonicalTerritorialMap';
 import {ensureMiningFonts} from '@/modules/incidence-analysis/reportFonts';
 import {releaseInstitutionalReportWorkingMemory} from './institutionalReportMemoryBudget';
 import 'server-only';
@@ -67,7 +68,10 @@ const defaults: Dependencies = {
   if(url.hostname!=='maps.googleapis.com' || url.pathname!=='/maps/api/staticmap')throw new Error('VISUAL_UNAUTHORIZED_SOURCE');
   // This URL comes only from recomputed canonical geography/models, never request metadata.
   const response=await fetch(signGoogleMapsUrl(url),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
-  if(!response.ok || !/^image\/(png|jpeg)/.test(response.headers.get('content-type') || ''))throw new Error('VISUAL_SOURCE_UNAVAILABLE');
+  if(!response.ok || !/^image\/(png|jpeg)/.test(response.headers.get('content-type') || '')){
+   const detail=(await response.text()).slice(0,2000).replace(/AIza[A-Za-z0-9_-]{20,}|Bearer\s+[^\s]+/g,'[redacted]');
+   throw Object.assign(new Error('VISUAL_SOURCE_UNAVAILABLE'),{httpStatus:response.status,providerReason:/billing|suspend|payment/i.test(detail)?'BILLING_OR_SUSPENSION':'UPSTREAM_REJECTED'});
+  }
   const bytes=await readBoundedImageResponse(response,20*1024*1024);if(!bytes.length)throw new Error('VISUAL_SOURCE_LIMIT');return bytes;
  },
  async readSnapshot(projectId,snapshotId){const snap=await getInstitutionalAdminDb().collection('projects').doc(projectId).collection('reportVisualAuthority').doc(snapshotId).get();return snap.exists?snap.data() as VisualSnapshot:null;},
@@ -84,7 +88,8 @@ export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInst
  const models=await deps.models(source,generatedAt);
  await releaseInstitutionalReportWorkingMemory();reportMemoryDiagnostic('MODELS_READY');
  if(models.projectId!==source.projectId)throw new Error('VISUAL_WRONG_PROJECT');
- const snapshotId=createHash('sha256').update(canonicalSemanticValue({projectId:source.projectId,sourceFingerprint:source.sourceFingerprint,generatedAt,version:VISUAL_AUTHORITY_VERSION,map:models.principalTerritorialMapSpec,composition:models.visualComposition,cover:models.documentModel.scinceCover})).digest('hex');
+ const executiveMap=source.project.documentGovernance?.module==='Per'&&!source.reportScope;
+ const snapshotId=createHash('sha256').update(canonicalSemanticValue({projectId:source.projectId,sourceFingerprint:source.sourceFingerprint,generatedAt,version:VISUAL_AUTHORITY_VERSION,...(executiveMap?{executiveMapProfile:'CANONICAL_WITHOUT_DENUE_V1'}:{}),map:models.principalTerritorialMapSpec,composition:models.visualComposition,cover:models.documentModel.scinceCover})).digest('hex');
  const existing=await deps.readSnapshot(source.projectId,snapshotId);
  reportMemoryDiagnostic('SNAPSHOT_READY');
  if(existing){return hydrateSnapshot(existing,source,generatedAt,deps);}
@@ -101,6 +106,7 @@ export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInst
   special[unit.unit.visualId]=await renderDenueAnalyticalMapBitmap(plan,{loadBaseMap:async(reference:string)=>{const bytes=await deps.sourceBytes(reference,source.projectId);assertAuthorizedRasterBytes(bytes);const image=await loadImage(Buffer.from(bytes));return{source:image,width:image.width,height:image.height};},createCanvas(width:number,height:number){const canvas=createCanvas(width,height);return{context:canvas.getContext('2d') as any,toPngArrayBuffer:async()=>{const bytes=await canvas.encode('png');return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer;}};}});
  }
  const assets=await buildExecutiveGeointWordVisualAssets(models.visualComposition,{principalMapSpec:models.principalTerritorialMapSpec,strictPrincipalMapAssets:true,resolvePrincipalMapImage:resolver,resolveImage:async(reference,w,h,n,id)=>special[id || ''] || resolver(reference,w,h,n,id)});
+ if(executiveMap){const clean=await materializeExecutiveTerritorialMap(source,deps.sourceBytes);assets['executive-territorial-map']=clean.asset;references.set('executive-territorial-map',clean.spec.imageUrl);}
  reportMemoryDiagnostic('VISUAL_ASSETS_READY');
  if (models.documentModel.scinceCover?.status === 'READY') {
   const plan = models.documentModel.scinceCover.map;
@@ -140,3 +146,12 @@ export async function verifyAuthorizedVisualBytes(source:AuthorizedInstitutional
 
 /** Rasterize the exact count rows reserved in the existing annex model; no provider calls. */
 export async function materializeReservedDescriptiveCharts(annex:import('@/utils/executiveGeointTechnicalAnnexModel').ExecutiveGeointTechnicalAnnexModel,assets:Record<string,any>){ensureMiningFonts();const {ChartRenderer}=await import('@/document-engine/ChartRenderer');for(const section of annex.sections)for(const chart of section.charts??[]){const spec=ChartRenderer.buildDescriptiveBars(chart),image=await loadImage(Buffer.from(spec.svg)),canvas=createCanvas(spec.width,spec.height);canvas.getContext('2d').drawImage(image,0,0);const data=new Uint8Array(await canvas.encode('png'));assets[chart.visualId]={data,type:'png',width:500,height:Math.round(500*spec.height/spec.width)};}}
+
+/** Reuses canonical cartography and its scale. No new vertices, critical nodes,
+ * crime locations or establishment markers are inferred by this projection. */
+export async function materializeExecutiveTerritorialMap(source:AuthorizedInstitutionalReportSource,sourceBytes:Dependencies['sourceBytes']=defaults.sourceBytes){
+ const spec=buildExecutiveCanonicalTerritorialMapSpec(source.project.canonicalGeography,{canonicalNodeMarkers:false});
+ if(spec.denueMarkers.length)throw Error('EXECUTIVE_MAP_MARKERS_FORBIDDEN');
+ const asset=await normalizeAuthorizedVisualBytes(await sourceBytes(spec.imageUrl,source.projectId),640,480);
+ return {asset,spec};
+}

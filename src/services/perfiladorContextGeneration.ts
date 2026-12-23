@@ -16,7 +16,7 @@ export async function generatePerfiladorContext(parts:unknown[],options:{resilie
    // Exhausting both slots on Developer API models made Cloud recovery unreachable.
    const remainingAttempts=options.maxModelRequests===undefined?undefined:Math.max(0,options.maxModelRequests-providerAttempts.length);
    const maximumAttempts=provider==='GoogleGenerativeLanguage'&&remainingAttempts!==undefined&&remainingAttempts>1&&process.env.GCP_PROJECT_ID?.trim()?remainingAttempts-1:remainingAttempts;if(maximumAttempts===0)throw Object.assign(Error('GOOGLE_AI_UNAVAILABLE'),{attempts:providerAttempts});
-   const generated=await requestGoogleModelWithFailover({endpoint,model,headers,body,...(maximumAttempts===undefined?{}:{maximumAttempts}),signal:options.signal,checkpoint:options.checkpoint,deadlineMs:duration,...(options.maxModelRequests===2?{attemptTimeoutMs:40000}:{}),validate:async response=>{const text=parse(await response.json());options.validateText?.(text);}},options.fetcher);
+   const generated=await requestGoogleModelWithFailover({endpoint,model,headers,body,...(maximumAttempts===undefined?{}:{maximumAttempts}),signal:options.signal,checkpoint:options.checkpoint,deadlineMs:duration,...(options.maxModelRequests!==undefined&&options.maxModelRequests<=2?{attemptTimeoutMs:40000}:{}),validate:async response=>{const text=parse(await response.json());options.validateText?.(text);}},options.fetcher);
    return {text:parse(await generated.response.json()),model:generated.model,provider,governance:buildPerfiladorAiGovernance(body,provider,generated.model,options.governanceContext),providerAttempts:[...providerAttempts,...(generated.attempts??[]).map(attempt=>({provider,...attempt}))]};
   };
   let primaryError:unknown;

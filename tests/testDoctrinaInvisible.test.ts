@@ -1,0 +1,44 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+import {assertInvisibleDoctrine} from '../src/prompts/doctrinaInvisible';
+import {executiveDescriptiveCharts,type InstitutionalDescriptiveChart} from '../src/utils/institutionalDescriptiveCharts';
+import {validateOperationalJudgment} from '../src/services/perfiladorMultimodalSweep';
+import {redactInstitutionalExport} from '../src/utils/institutionalExportRedaction';
+import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
+import {buildExecutiveCanonicalTerritorialMapSpec} from '../src/utils/executiveCanonicalTerritorialMap';
+
+test.each(['Según Wilson y Kelling, el desorden explica el fenómeno.','Desde la teoría de las actividades rutinarias.','La literatura señala una oportunidad.','El modelo ICD 203 confirma la conclusión.'])('academic exposition is excluded: %s',text=>expect(()=>assertInvisibleDoctrine(text)).toThrow('NON_OPERATIONAL_PROSE'));
+test('operational sources and real location names are not erased',()=>{
+ expect(()=>assertInvisibleDoctrine('Revisar la visibilidad en calle Wilson durante el horario confirmado; registrar obstáculos y fecha de la observación.')).not.toThrow();
+});
+test('private download tokens are absent from the exported backing while case records remain intact',()=>{
+ const record={id:'photo-1',url:'https://storage.example/image?id=photo-1&token=TEST_ONLY_SECRET&alt=media',caption:'Cruce documentado',authorization:'Bearer TEST_HEADER_SECRET'},source={record,sameRecord:record,counts:[0,1,null]},before=JSON.stringify(source);
+ const exported:any=redactInstitutionalExport(source),encoded=JSON.stringify(exported);
+ expect(encoded).not.toContain('TEST_ONLY_SECRET');expect(encoded).not.toContain('TEST_HEADER_SECRET');expect(encoded).toContain('id=photo-1');expect(exported.record.caption).toBe(record.caption);expect(exported.counts).toEqual([0,1,null]);expect(exported.record).toBe(exported.sameRecord);
+ expect(JSON.stringify(source)).toBe(before);
+});
+test('executive map keeps the exact corridor path without inferring nodes or displaying establishment pins',()=>{
+ const geography=buildCanonicalProjectGeography({projectId:'qa',geographyId:'qa-geo',type:'CORRIDOR',now:1,points:Array.from({length:8},(_,i)=>({lat:21.88+i/1000,lng:-102.29+i/1000}))}),before=JSON.stringify(geography);
+ const normal=buildExecutiveCanonicalTerritorialMapSpec(geography),clean=buildExecutiveCanonicalTerritorialMapSpec(geography,{canonicalNodeMarkers:false});
+ expect(clean.paths).toEqual(normal.paths);expect(clean.cartographicScale).toEqual(normal.cartographicScale);expect(clean.denueMarkers).toEqual([]);
+ expect(new URL(clean.imageUrl,'https://test.invalid').searchParams.getAll('markers')).toEqual([]);expect(JSON.stringify(geography)).toBe(before);
+});
+test('executive charts conserve every admitted count and distinguish midnight from missing time',()=>{
+ const chart=(id:string,rows:Array<[string,number]>):InstitutionalDescriptiveChart=>({visualId:id,title:'Origen',source:'Fuente',unit:'Registros',note:'Periodo de fuente.',rows:rows.map(([label,value])=>({label,value,displayValue:String(value)}))});
+ const originals=[chart('profile-chart-incidence-offences-panel-1',[['A',30],['B',20],['C',15],['D',10],['E',8],['F',6]]),chart('profile-chart-incidence-offences-panel-2',[['G',5]]),chart('profile-chart-incidence-hours-panel-1',[['00:00',30],['01:00',5],['07:00',10]]),chart('profile-chart-incidence-hours-panel-2',[['18:00',8],['Sin hora',2]])],before=JSON.stringify(originals);
+ const projected=executiveDescriptiveCharts(originals),offences=projected.find(c=>c.visualId==='executive-chart-incidence-offences')!,hours=projected.find(c=>c.visualId==='executive-chart-incidence-hours')!;
+ expect(offences.rows.reduce((s,r)=>s+r.value,0)).toBe(94);expect(offences.rows).toHaveLength(6);
+ expect(hours.rows.reduce((s,r)=>s+r.value,0)).toBe(55);
+ expect(hours.rows.find(r=>r.label==='Sin hora')?.value).toBe(2);expect(hours.rows.find(r=>r.label.startsWith('00:00'))?.value).toBe(30);
+ expect(JSON.stringify(originals)).toBe(before);
+});
+test('an already aggregated other-activities bucket never displaces the top economic activities',()=>{
+ const source:InstitutionalDescriptiveChart={visualId:'profile-chart-denue',title:'Giros',source:'INEGI',unit:'Establecimientos',note:'Fuente',rows:[['Primero',76],['Segundo',74],['Tercero',70],['Cuarto',60],['Quinto',50],['Otras actividades',505]].map(([label,value])=>({label:String(label),value:Number(value),displayValue:String(value)}))};
+ const chart=executiveDescriptiveCharts([source])[0];expect(chart.rows.slice(0,3).map(r=>r.label)).toEqual(['Primero','Segundo','Tercero']);expect(chart.rows[3].value).toBe(615);expect(chart.rows.reduce((s,r)=>s+r.value,0)).toBe(835);
+});
+test('machine judgment cannot elevate confidence or introduce an unadmitted supporting source',()=>{
+ const j={confidence:{level:'MEDIO',reason:'Las tomas y los registros tienen alcances temporales distintos.'},alternatives:[{kind:'MAIN',explanation:'La obstrucción observada limita el recorrido peatonal.',sourceIds:['IMAGE_1'],weakeningEvidence:'Falta verificar su permanencia durante el horario de operación.'},{kind:'ALTERNATIVE',explanation:'La ocupación puede ser una maniobra ocasional.',sourceIds:['IMAGE_1'],weakeningEvidence:'No existe una segunda observación comparable.'}],sensitiveAssumption:'La condición sigue presente; una observación despejada cambiaría el juicio.',actions:[{kind:'SITUACIONAL',sourceIds:['IMAGE_1'],place:'Acceso documentado del sitio',time:'Horario pendiente de confirmar',responsible:'Área de movilidad propuesta',purpose:'Comprobar continuidad peatonal y ordenar el paso.',proportionality:'Observar sin atribuir infracciones a personas.',measure:'Ficha fechada con ancho libre y fotografías.'}]};
+ expect(validateOperationalJudgment(j,new Set(['IMAGE_1']))).toMatchObject({reviewStatus:'PENDING_HUMAN_REVIEW',certified:false});
+ expect(()=>validateOperationalJudgment({...j,confidence:{...j.confidence,level:'ALTO'}},new Set(['IMAGE_1']))).toThrow();
+ expect(()=>validateOperationalJudgment(j,new Set(['IMAGE_1']),new Map([['IMAGE_1','EXCLUDED']]))).toThrow('MULTIMODAL_OPERATIONAL_SOURCE_INVALID');
+ expect(j).not.toHaveProperty('certified');
+});

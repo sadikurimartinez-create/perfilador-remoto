@@ -196,7 +196,7 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
   });
 
   test("4 canonicalGeography preferida", () => {
-    expect(annex().sections.find((s) => s.sectionId === "canonical-geography")?.content.join(" ")).toContain("INDIVIDUAL");
+    expect(annex().sections.find((s) => s.sectionId === "canonical-geography")?.content.join(" ")).toContain("Punto individual");
   });
 
   test("5 no fabrica geometria", () => {
@@ -315,7 +315,8 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
     expect(xml.media.length).toBeGreaterThanOrEqual(1);
     expect(visiblePackage).not.toContain("DICTAMEN TÉCNICO DE INTELIGENCIA TERRITORIAL");
     expect(visiblePackage).not.toContain("INFORME DE GEOINTELIGENCIA PARA LA PREVENCIÓN DEL DELITO");
-    expect(visibleText).not.toMatch(/project-technical-id|storagePath|gs:\/\/|https?:\/\//i);
+    expect(visibleText).not.toMatch(/project-technical-id|storagePath|gs:\/\/|[?&]token=/i);
+    for(const reference of visibleText.match(/https?:\/\/[^\s<>"')\]]+/g)??[]){const url=new URL(reference);expect(['inegi.org.mx','www.inegi.org.mx','inegi.gob.mx','www.inegi.gob.mx','gaia.inegi.org.mx']).toContain(url.hostname);expect(url.search+url.hash+url.username+url.password).toBe('');}
   });
 
   test("22 filename usa numeroExpediente", () => {
@@ -631,7 +632,7 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
       narrativeSegmentationStatus: "SEPARATED",
     }));
     const xml = (await packageXml(renderExecutiveGeointTechnicalAnnexWordDocument(model).document)).document;
-    expect(xml).toContain(`Contexto original: ${observation}`);
+    expect(xml).toContain(`Contexto original aportado (transcripción): ${observation}`);
     expect(xml).toContain(`Instrucción original de análisis: ${instruction}`);
     expect(xml).not.toContain(`Hallazgo: ${instruction}`);
     expect(xml).not.toContain(`Conclusión: ${instruction}`);
@@ -650,7 +651,8 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
     const photo = model.sections.find((section) => section.sectionId === "field-photographs")?.records[0];
     expect(geographyText).toContain("Descripción:");
     expect(limitationsText).toContain("Declaraciones de límite: 1");
-    expect(limitationsText).toContain("Exclusión EVIDENCE: Fuente no admisible");
+    expect(limitationsText).toContain("Fuente no admisible");
+    expect(limitationsText).not.toMatch(/Exclusión EVIDENCE:/);
     expect(photo?.sourceType).toBe("FIELD_PHOTO");
   });
 
@@ -671,7 +673,7 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
       narrativeSegmentationStatus: "NOT_SEPARABLE",
     }));
     const xml = (await packageXml(renderExecutiveGeointTechnicalAnnexWordDocument(model).document)).document;
-    expect(xml).toContain(`Contexto original: ${opaqueInstruction}`);
+    expect(xml).toContain(`Contexto original aportado (transcripción): ${opaqueInstruction}`);
     expect(xml).toContain("Clasificación narrativa no separable automáticamente.");
   });
 });

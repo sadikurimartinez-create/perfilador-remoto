@@ -1,4 +1,6 @@
 import type {ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjective';
+import {projectOperationalExecutive,operationalBackingReferences} from '@/utils/operationalExecutiveProjection';
+import {executiveDescriptiveCharts} from '@/utils/institutionalDescriptiveCharts';
 import {embedInstitutionalTechnicalBacking} from '@/utils/institutionalTechnicalBacking';
 import {canonicalJsonChunks} from "@/utils/canonicalJsonChunks";
 import {
@@ -178,7 +180,7 @@ export interface InstitutionalReportPackageManifest {
   documentGovernance?:DocumentGovernance;
   deliveryContract?:'SINGLE_DOCUMENT_V1'|'DUAL_DOCUMENT_V1';
   editorialContract?:'INSTITUTIONAL_CHAPTERS_V2'|'INSTITUTIONAL_CHAPTERS_V3'|'INSTITUTIONAL_CHAPTERS_V4'|'INSTITUTIONAL_CHAPTERS_V5';
-  renderingContract?:'COMPACT_LOSSLESS_TRACE_V1'|'DECISION_SUMMARY_V2'|'OPERATIONAL_EXECUTIVE_V1'|'FULL_INSTITUTIONAL_V1';
+  renderingContract?:'COMPACT_LOSSLESS_TRACE_V1'|'DECISION_SUMMARY_V2'|'OPERATIONAL_EXECUTIVE_V1'|'FULL_INSTITUTIONAL_V1'|'DOCTRINAL_EXECUTIVE_8_12_V1';
   generationScope?:AuthorizedInstitutionalReportSource['reportScope'];
   packageId: string;
   projectId: string;
@@ -536,23 +538,31 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   const annex=buildExecutiveGeointTechnicalAnnexModel(context.institutionalReportInput,context.executiveModel,context.visualComposition,context.documentModel,{
     denueContextualSummary:audit?{contextualUniverseCount:audit.denueAvailableCount,contextualDisplayedCount:audit.denueRenderedCount,
       selectionPolicy:audit.displayPolicy,methodology:'B.4/B.5 governed contextual cartography',limitations:audit.disclosures,sourceReferences:audit.sourceReferences,traceabilityIds:audit.traceabilityIds}:null});
-  // Perfilador delivers the complete institutional product. A bounded executive
-  // projection cannot substitute the admitted analysis and evidence in that product.
-  // Keep the separate technical annex and all historical packages unchanged.
-  if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;}
+  // ADR-PERF-00: a decision product and a separate complete technical backing.
+  // Preserve the full model before projecting A; never discard source material.
+  if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;annex.technicalMetadata.executiveCharts=executiveDescriptiveCharts(annex.sections.flatMap(s=>s.charts??[]));}
   context.annexModel=annex;if(annex.sections.some(section=>section.charts?.length)){if(!overrides.charts)throw Error('REPORT_SERVER_CHART_DEPENDENCY_REQUIRED');await overrides.charts(annex,context.visualAssetsById);}trace('ANNEX_MODELED');
   if(dual){
+    if(annex.technicalMetadata.executiveCharts?.length){
+      if(!overrides.charts)throw Error('REPORT_SERVER_CHART_DEPENDENCY_REQUIRED');
+      await overrides.charts({...annex,sections:[{...annex.sections[0],charts:annex.technicalMetadata.executiveCharts}]},context.visualAssetsById);
+    }
     const fields:Array<{field:'photograph'|'chart';itemId:string;code:'ASSET_UNAVAILABLE'}>=[];
     for(const section of annex.sections){
       if(['field-photographs','street-view','temporal-comparisons'].includes(section.sectionId))for(const record of section.records)if(record.visualReference&&!context.visualAssetsById[record.recordId]?.data?.byteLength)fields.push({field:'photograph',itemId:record.recordId,code:'ASSET_UNAVAILABLE'});
       for(const chart of section.charts??[])if(!context.visualAssetsById[chart.visualId]?.data?.byteLength)fields.push({field:'chart',itemId:chart.visualId,code:'ASSET_UNAVAILABLE'});
     }
     if(fields.length)throw new InstitutionalReportVisualCoverageError(fields);
+    const complete=context.documentModel,{model,selection}=projectOperationalExecutive(complete,context.visualAssetsById,annex);
+    context.documentModel=model;annex.technicalMetadata.operationalSelection=selection;
+    annex.sections.find(s=>s.sectionId==='sources-limitations')?.content.push('El respaldo exportado reserva credenciales y tokens de descarga. Las fuentes originales permanecen en su custodia; las imágenes y los datos analíticos se conservan.');
+    annex.sections.find(s=>s.sectionId==='technical-traceability')?.tables.push({headers:['Referencia ejecutiva','Apartado de origen','Párrafo íntegro en respaldo'],rows:operationalBackingReferences(complete,selection)});
+    annex.technicalMetadata.reservedSections=canonicalSemanticValue(annex.sections);
   }
   if(unified)context.deliveryContract='SINGLE_DOCUMENT_V1';
-  const supplement=unified||dual?renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,integrated:true,editorialRevision:dual?'FULL_V1':'V5',alreadyRenderedVisualIds:['principal-territorial-map','scince-cover-territorial-map'].filter(id=>context.visualAssetsById[id]?.data?.byteLength),alreadyCoveredContent:context.documentModel.sections.flatMap((s:any)=>s.content)}):null;
+  const supplement=unified?renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,integrated:true,editorialRevision:'V5',alreadyRenderedVisualIds:['principal-territorial-map','scince-cover-territorial-map'].filter(id=>context.visualAssetsById[id]?.data?.byteLength),alreadyCoveredContent:context.documentModel.sections.flatMap((s:any)=>s.content)}):null;
   const reportPacked=await packRenderedDocument(()=>{
-    const rendered=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...((unified||dual)?{chapterLayout:'V3' as const,documentGovernance:context.documentGovernance,documentEmblems:context.documentEmblems}:{}),...(supplement?{supplementary:{children:supplement.children,sections:supplement.sectionChildren,...supplement.renderAudit}}:{})});trace('REPORT_RENDERED');
+    const rendered=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...((unified||dual)?{chapterLayout:dual?'DOCTRINAL_V1' as const:'V3' as const,documentGovernance:context.documentGovernance,documentEmblems:context.documentEmblems}:{}),...(supplement?{supplementary:{children:supplement.children,sections:supplement.sectionChildren,...supplement.renderAudit}}:{})});trace('REPORT_RENDERED');
     context.documentModel.semanticIntegrity=reconcileDocumentSemanticAudit(context.documentModel.semanticIntegrity,rendered.renderAudit,context.documentModel.sections,context.documentModel.visualPlacements);
     assertReconciledDocumentSemanticAudit(context.documentModel.semanticIntegrity);return rendered;
   },source.project.documentGovernance,'Informe institucional',overrides.documentEmblems,unified||dual);
@@ -565,9 +575,8 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   const annexBlob=unified?reportBlob:new Blob([new Uint8Array(annexPacked.bytes)],{type:reportBlob.type});trace('ANNEX_DOCX_READY');await overrides.releaseMemory?.();
   const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,...(source.project.documentGovernance?{documentGovernance:source.project.documentGovernance}:{}),
     state:'GENERATED' as const,certified:false as const,published:false as const};
-  const completeVisualIds=[...new Set([...context.documentModel.semanticIntegrity.requiredVisualIds,...institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds),...annex.sections.filter(s=>['field-photographs','street-view','incidence','temporal-comparisons'].includes(s.sectionId)).flatMap(s=>s.records.filter(r=>r.visualReference).map(r=>r.recordId))])];
-  const executive=await renderInstitutionalPdfFromDocx(new Uint8Array(await reportBlob.arrayBuffer()),{...common,kind:'EXECUTIVE_REPORT',documentModel:context.documentModel,...(unified||dual?{integratedDocument:true,dataAppendixModel:annex}:{}),
-    requiredVisualIds:dual?completeVisualIds:unified?[...new Set([...context.documentModel.semanticIntegrity.requiredVisualIds,...institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds)])]:context.documentModel.semanticIntegrity.requiredVisualIds,renderedVisualIds:reportPacked.audit.renderedVisualIds,missingVisualAssetIds:reportPacked.audit.missingVisualAssetIds});
+  const executive=await renderInstitutionalPdfFromDocx(new Uint8Array(await reportBlob.arrayBuffer()),{...common,kind:'EXECUTIVE_REPORT',documentModel:context.documentModel,...(unified?{integratedDocument:true,dataAppendixModel:annex}:{}),
+    requiredVisualIds:unified?[...new Set([...context.documentModel.semanticIntegrity.requiredVisualIds,...institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds)])]:context.documentModel.semanticIntegrity.requiredVisualIds,renderedVisualIds:reportPacked.audit.renderedVisualIds,missingVisualAssetIds:reportPacked.audit.missingVisualAssetIds});
   await overrides.releaseMemory?.();
   trace('EXECUTIVE_PDF_READY');
   const technical=unified?executive:await renderInstitutionalPdfFromDocx(new Uint8Array(await annexBlob.arrayBuffer()),{...common,kind:'TECHNICAL_ANNEX',documentModel:annex,semanticIntegrity:annex.technicalMetadata.semanticIntegrity,
@@ -720,7 +729,7 @@ export class InstitutionalReportPackageService {
           generatedBy: actor,
           state: "GENERATING",
           ...(input.generationContext.documentModel?.technicalMetadata?.editorialContract?{editorialContract:input.generationContext.documentModel.technicalMetadata.editorialContract}:{}),
-          ...(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'?{renderingContract:'FULL_INSTITUTIONAL_V1' as const}:input.generationContext.documentModel?.technicalMetadata?.editorialContract==='INSTITUTIONAL_CHAPTERS_V5'?{renderingContract:'DECISION_SUMMARY_V2' as const}:{}),
+          ...(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'?{renderingContract:'DOCTRINAL_EXECUTIVE_8_12_V1' as const}:input.generationContext.documentModel?.technicalMetadata?.editorialContract==='INSTITUTIONAL_CHAPTERS_V5'?{renderingContract:'DECISION_SUMMARY_V2' as const}:{}),
           ...(input.generationContext.deliveryContract?{deliveryContract:input.generationContext.deliveryContract}:{}),
           ...(input.generationContext.documentModel?.technicalMetadata?.objectiveNarrativeEdition?{objectiveNarrativeEdition:input.generationContext.documentModel.technicalMetadata.objectiveNarrativeEdition}:{}),
           snapshotHash,

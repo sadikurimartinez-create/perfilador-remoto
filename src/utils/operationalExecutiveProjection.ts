@@ -1,15 +1,20 @@
 import type {ExecutiveGeointReportDocumentModel,ExecutiveDocumentSectionId} from './executiveGeointReportDocumentModel';
 import {assertReconciledDocumentSemanticAudit,reconcileMaterializedDocument,type DocumentClaim} from './institutionalDocumentSemanticIntegrity';
 import {buildOperationalIntelligenceSynthesis,assertOperationalIntelligenceSynthesis} from './operationalIntelligenceSynthesis';
+import {assertInvisibleDoctrine} from '../prompts/doctrinaInvisible';
+import type {ExecutiveGeointTechnicalAnnexModel} from './executiveGeointTechnicalAnnexModel';
 export interface OperationalBriefSelection {
   schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1';
-  paragraphs:Array<{reference:string;claimId:string;sectionId:ExecutiveDocumentSectionId;page:1|2|3;originalParagraphIndex:number;sourceSectionId?:string;sourceClaimId?:string;sourceClaimIds?:string[]}>;
+  profile?:'DOCTRINAL_8_12_V1';
+  pages?:Array<{number:number;title:string;visualIds:string[];notes:string[]}>;
+  paragraphs:Array<{reference:string;claimId:string;sectionId:ExecutiveDocumentSectionId;page:number;originalParagraphIndex:number;sourceSectionId?:string;sourceClaimId?:string;sourceClaimIds?:string[];sourceSpan?:{start:number;end:number}}>;
   omittedClaims:Array<{claimId:string;reason:'TECHNICAL_BACKING'|'DUPLICATE'|'EXECUTIVE_CAPACITY'|'VISUAL_CAPACITY'}>;
   omittedVisualIds:string[];reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE';
 }
 /** Project admitted paragraphs and source-bound proposals. Certified source text
  * is immutable and remains complete in the backing; proposals await human review. */
-export function projectOperationalExecutive(source:ExecutiveGeointReportDocumentModel,assets:Record<string,any>){
+export function projectOperationalExecutive(source:ExecutiveGeointReportDocumentModel,assets:Record<string,any>,annex?:ExecutiveGeointTechnicalAnnexModel){
+  if(annex)return projectDoctrinalExecutive(source,assets,annex);
   assertReconciledDocumentSemanticAudit(source.semanticIntegrity);
   reconcileMaterializedDocument(source,assets);
   const model=structuredClone(source),original=source.semanticIntegrity;
@@ -80,6 +85,96 @@ export function projectOperationalExecutive(source:ExecutiveGeointReportDocument
   model.technicalMetadata.visualPlacementCount=model.visualPlacements.length;
   model.semanticIntegrity=reconcileMaterializedDocument(model,assets);
   return {model,selection};
+}
+
+/** Editorial projection of admitted text only. No regex-generated conclusions,
+ * new model, new human decisions or silent loss of backing evidence. */
+function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,assets:Record<string,any>,annex:ExecutiveGeointTechnicalAnnexModel){
+ assertReconciledDocumentSemanticAudit(source.semanticIntegrity);
+ reconcileMaterializedDocument(source,assets);
+ const model=structuredClone(source),original=source.semanticIntegrity!;
+ const selection:OperationalBriefSelection={schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1',profile:'DOCTRINAL_8_12_V1',paragraphs:[],omittedClaims:[],omittedVisualIds:[],reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE',pages:[
+  {number:1,title:'INFORME EJECUTIVO OPERATIVO',visualIds:[],notes:[]},
+  {number:2,title:'Territorio y alcance de la decisión',visualIds:[],notes:[]},
+  {number:3,title:'Condiciones del entorno y actividad económica',visualIds:[],notes:[]},
+  {number:4,title:'Incidencia: composición y horario de los registros',visualIds:[],notes:[]},
+  {number:5,title:'Evidencia visual del territorio',visualIds:[],notes:[]},
+  {number:6,title:'Cruce analítico y explicaciones a contrastar',visualIds:[],notes:[]},
+  {number:7,title:'Acciones y verificaciones propuestas',visualIds:[],notes:[]},
+  {number:8,title:'Alcance, incertidumbre y seguimiento',visualIds:[],notes:[]},
+ ]};
+ const pages=selection.pages!,budget=[0,3000,2000,1300,1000,600,3600,3400,2500],kept=new Map<string,DocumentClaim[]>(),seen=new Set<string>();
+ const selected:DocumentClaim[]=[],used=new Set<string>();
+ const add=(parent:DocumentClaim,page:number,text=parent.text,start=0)=>{
+  if(!text.trim()||seen.has(text)||text.length>budget[page])return false;
+  // Historic machine traces and academic passages remain in B; never delete
+  // their words to make an unsupported claim appear operational.
+  if(/\b[a-f0-9]{64}\b|\b[a-f0-9]{8}-[a-f0-9-]{27,}\b|^\s*[{[]|^Asistente de Inteligencia|Consultas y cobertura:|Referencias de adquisición:|Referencia (?:técnica|interna):|(?:projects|assistantAnalyses)\//i.test(text))return false;
+  try{assertInvisibleDoctrine(text);}catch{return false;}
+  if(parent.text.slice(start,start+text.length)!==text)throw Error('P5_BLOCKED:CLAIM_TEXT_CHANGED:'+parent.claimId);
+  const rows=kept.get(parent.sectionId)??[],span={start,end:start+text.length},claim={...structuredClone(parent),claimId:parent.claimId+'-executive-'+selection.paragraphs.length,paragraphIndex:rows.length,text,
+   provenance:{sources:(parent.provenance as any)?.sources??[],derivation:{schema:'DOCTRINAL_EXECUTIVE_LITERAL_SPAN_V1',parentClaimId:parent.claimId,sourceSpan:{...span,text}}},numericAssertions:parent.numericAssertions.filter(n=>text.includes(n.value))};
+  rows.push(claim);kept.set(parent.sectionId,rows);selected.push(claim);used.add(parent.claimId);seen.add(text);budget[page]-=text.length;
+  selection.paragraphs.push({reference:'R'+(selection.paragraphs.length+1),claimId:claim.claimId,sectionId:parent.sectionId as ExecutiveDocumentSectionId,page,originalParagraphIndex:parent.paragraphIndex,sourceClaimId:parent.claimId,sourceSectionId:parent.sectionId,sourceSpan:span});return true;
+ };
+ const claims=original.narrativeClaims;
+ const objective=claims.find(c=>c.sectionId==='initial-hypothesis'&&/^Objetivo del an[aá]lisis:/i.test(c.text))??claims.find(c=>c.sectionId==='initial-hypothesis');
+ if(objective){const first=[...new Intl.Segmenter('es',{granularity:'sentence'}).segment(objective.text)][0]?.segment.trim()??objective.text;const bounded=first.length<=540?first:first.slice(0,500).replace(/\s+\S*$/,'');add(objective,1,bounded);}
+ // Reviewed final analysis has priority. It is already admitted upstream; the
+ // projection never reads pending assistant rows or manufactures validation.
+ const fragments=claims.flatMap(c=>c.text.split(/\n\s*\n|\n/).map(t=>({parent:c,text:t.trim(),start:c.text.indexOf(t.trim())}))).filter(r=>r.text.length>20);
+ for(const r of fragments){
+  const t=r.text;
+  const page=/^(?:Dictamen operativo|Respuesta al objetivo|Confianza en el juicio|Acci[oó]n prioritaria)/i.test(t)?1:
+   /^(?:Acci[oó]n (?:policial|situacional|interinstitucional)|Comprobaci[oó]n para|Verificaci[oó]n propuesta)/i.test(t)?7:
+   /^(?:Explicaci[oó]n (?:principal|alternativa)|Supuesto sensible|Relaci[oó]n territorial|Cruce anal[ií]tico)/i.test(t)?6:0;
+  if(page)add(r.parent,page,t,r.start);
+  if(page===7&&/^Acci[oó]n /.test(t)){const end=t.indexOf(' Lugar:');if(end>0&&end<=260)add(r.parent,1,t.slice(0,end),r.start);}
+ }
+ for(const c of claims.filter(c=>c.sectionId==='territorial-situation')){
+  if(/^(?:Lectura para el objetivo|DENUE:)/.test(c.text))add(c,3);
+  else if(/^La unidad de estudio/.test(c.text))add(c,2);
+ }
+ // Only admitted analytical content belongs in the cross-source discussion.
+ // Diagnostic exclusion lists are preserved in B, not printed as the analysis.
+ for(const c of claims.filter(c=>c.sectionId==='multisource-analysis'&&!/no constan|no consta|^Limitaci[oó]n:|^Sin /i.test(c.text)))if(!used.has(c.claimId))add(c,6);
+ for(const c of claims.filter(c=>c.sectionId==='decision-implications'))if(!used.has(c.claimId))add(c,7);
+ for(const c of claims.filter(c=>c.sectionId==='validated-conclusions'&&!/^No consta/.test(c.text)))if(!used.has(c.claimId))add(c,8);
+ for(const r of fragments.filter(r=>/^(?:Limitaci[oó]n del producto|Alcance de la consulta|Probabilidad del escenario)/i.test(r.text)))add(r.parent,8,r.text,r.start);
+ if(!assets['executive-territorial-map']?.data?.byteLength)throw Error('EXECUTIVE_MAP_ASSET_REQUIRED');
+ const placements=source.visualPlacements.filter(v=>v.visualId==='principal-territorial-map').map(v=>({...v,visualId:'executive-territorial-map',headline:'Síntesis territorial',caption:'Geografía rectora validada sobre cartografía de referencia. Se omiten los puntos de establecimientos del mapa ejecutivo; el anexo conserva la consulta contextual completa.',cartographicMetadata:v.cartographicMetadata?{...v.cartographicMetadata,legendLabel:'Trazo de la geografía rectora; sin puntos DENUE.'}:undefined}));
+ if(placements.length!==1)throw Error('P5_BLOCKED:REQUIRED_VISUAL_NOT_SELECTED:principal-territorial-map');
+ pages[1].visualIds.push(placements[0].visualId);
+ const photos=annex.sections.filter(s=>s.sectionId==='field-photographs').flatMap(s=>s.records).filter(r=>r.visualReference).slice(0,6);
+ for(const [index,record] of photos.entries()){
+  const old=source.visualPlacements.find(v=>v.visualId===record.recordId);
+  const location=record.locationLabel||'Fotografía '+(index+1);
+  const documented=record.contextOriginal||record.summary;
+  const available=Math.max(70,205-location.length),span=documented.length>available?documented.slice(0,available).replace(/\s+\S*$/,'')+'…':documented;
+  const caption=location+'. Contexto aportado: '+span;
+  assertInvisibleDoctrine(caption);
+  placements.push({...old,visualId:record.recordId,sectionId:'key-evidence',placementRole:'SUPPORTING_EVIDENCE',visualClass:'FOTOGRAFIA_CAMPO',headline:record.title,caption,visibleSourceLabel:record.sourceType});pages[4].visualIds.push(record.recordId);
+ }
+ for(const chart of annex.technicalMetadata.executiveCharts??[]){
+  const page=chart.visualId.includes('incidence')?4:3;
+  placements.push({visualId:chart.visualId,sectionId:page===4?'territorial-situation':'territorial-situation',placementRole:'ANALYTICAL_SUPPORT',visualClass:'GRAFICA_ESTADISTICA',headline:chart.title,caption:chart.note,visibleSourceLabel:chart.source});pages[page-1].visualIds.push(chart.visualId);
+ }
+ if(!selection.paragraphs.some(r=>r.page===1&&r.claimId!==selection.paragraphs[0]?.claimId))pages[0].notes.push('El dictamen integrado está pendiente de revisión del analista; este producto conserva las observaciones disponibles y no constituye una conclusión institucional.');
+ if(!photos.length)pages[4].notes.push('No hay fotografías admitidas disponibles para el cuerpo ejecutivo. El anexo identifica el inventario y su estado.');
+ if(!selection.paragraphs.some(r=>r.page===6))pages[5].notes.push('No consta una síntesis integrada revisada. Debe completarse el contraste de las capas disponibles antes de presentar un dictamen definitivo.');
+ if(!selection.paragraphs.some(r=>r.page===7))pages[6].notes.push('No constan acciones específicas incorporadas y revisadas. Su definición requiere completar la síntesis y asignar lugar, horario, responsable propuesto y medida de cumplimiento.');
+ pages[7].notes.push('Registrar la decisión adoptada, la acción efectivamente realizada, su fecha y el resultado de las verificaciones. Comparar después los mismos ámbitos y periodos; un cambio descriptivo no demuestra por sí solo un efecto causal.','El anexo técnico de este mismo folio y versión conserva fuentes, fotografías, distribuciones completas, exclusiones y trazabilidad. Su manejo corresponde a los permisos del expediente.');
+ const required=placements.map(v=>v.visualId);
+ selection.omittedClaims=claims.filter(c=>!used.has(c.claimId)).map(c=>({claimId:c.claimId,reason:'TECHNICAL_BACKING'}));
+ selection.omittedVisualIds=source.visualPlacements.filter(v=>!required.includes(v.visualId)).map(v=>v.visualId);
+ model.sections=model.sections.map(s=>({...s,content:(kept.get(s.sectionId)??[]).map(c=>c.text),status:kept.has(s.sectionId)?s.status:'OPTIONAL_SUPPRESSED'}));
+ model.visualPlacements=placements;model.scinceCover=undefined;
+ model.semanticIntegrity={...structuredClone(original),narrativeClaims:selected,numericAssertions:selected.flatMap(c=>c.numericAssertions),requiredVisualIds:required,optionalVisualIds:[],visualDescriptions:placements.map(v=>({visualId:v.visualId,headline:v.headline,caption:v.caption})),renderedVisualIds:[],missingVisualAssetIds:[],status:'RESERVED'};
+ model.presentation.documentTitle='INFORME EJECUTIVO OPERATIVO';model.presentation.visibleText=model.sections.flatMap(s=>s.content);
+ model.paginationPolicy={...model.paginationPolicy,targetPageRange:'8-12',ordinaryMaximumPages:12,note:'ADR-PERF-00: ejecutivo de 8–12 páginas y anexo técnico separado; la conservación íntegra no implica volcar el respaldo en A.'};
+ model.technicalMetadata.operationalSelection=selection;model.technicalMetadata.operationalSynthesis=undefined;model.technicalMetadata.visualPlacementCount=placements.length;
+ model.semanticIntegrity=reconcileMaterializedDocument(model,assets);
+ return {model,selection};
 }
 
 /** One full source paragraph per claim, even when a quote, answer and check reuse
