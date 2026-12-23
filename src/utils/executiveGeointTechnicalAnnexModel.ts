@@ -130,6 +130,7 @@ export interface ExecutiveGeointTechnicalAnnexModel {
     inputMutated: boolean;
   };
   technicalMetadata: {
+    printProfile?:'CONSULTATION_WITH_COMPLETE_BACKING_V1';
     executiveCharts?:InstitutionalDescriptiveChart[];
     completeSourceDocumentModel?:ExecutiveGeointReportDocumentModel;
     operationalSelection?:import('./operationalExecutiveProjection').OperationalBriefSelection;

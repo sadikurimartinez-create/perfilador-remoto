@@ -4,7 +4,7 @@ export function redactInstitutionalExport(value:unknown):unknown{
  const seen=new WeakMap<object,unknown>();
  const credential=/^(?:token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|client[_-]?secret|private[_-]?key|authorization|cookie|set-cookie)$/i;
  const text=(s:string)=>s
-  .replace(/([?&](?:amp;)?(?:token|access_token|refresh_token|api_key|apikey|key|X-Goog-Signature|X-Goog-Credential|X-Goog-Security-Token|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=)[^&\s#"'<>]+/gi,'$1[credencial reservada]')
+  .replace(/([?&](?:amp;)?(?:token|access_token|refresh_token|api_key|apikey|key|X-Goog-Signature|X-Goog-Credential|X-Goog-Security-Token|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=)(?:\[credencial reservada\]|[^&\s#"'<>]+)/gi,'$1[credencial reservada]')
   .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.-]+/gi,'$1 [credencial reservada]')
   .replace(/https?:\/\/[^\s/@]+:[^\s/@]+@/gi,'https://[credencial reservada]@')
   .replace(/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC )?PRIVATE KEY-----/g,'[credencial reservada]');

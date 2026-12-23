@@ -1,7 +1,7 @@
 import type {ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjective';
 import {projectOperationalExecutive,operationalBackingReferences} from '@/utils/operationalExecutiveProjection';
 import {executiveDescriptiveCharts} from '@/utils/institutionalDescriptiveCharts';
-import {embedInstitutionalTechnicalBacking} from '@/utils/institutionalTechnicalBacking';
+import {embedInstitutionalTechnicalBacking,createInstitutionalTechnicalBacking,COMPACT_ANNEX_PROFILE} from '@/utils/institutionalTechnicalBacking';
 import {canonicalJsonChunks} from "@/utils/canonicalJsonChunks";
 import {
   collection,
@@ -42,8 +42,8 @@ type PackageDiagnostic=(stage:PackageDiagnosticStage)=>void;
 
 export type InstitutionalReportPackageState = "GENERATING" | "GENERATED" | "FAILED" | "CERTIFIED" | "PUBLISHED";
 export type InstitutionalReportArtifactState = "PENDING" | "STORED" | "FAILED";
-export type InstitutionalReportArtifactKind = "EXECUTIVE_REPORT" | "TECHNICAL_ANNEX" | "EXECUTIVE_PDF" | "TECHNICAL_ANNEX_PDF";
-export type InstitutionalReportArtifactKey = "executiveReport" | "technicalAnnex" | "executivePdf" | "technicalAnnexPdf";
+export type InstitutionalReportArtifactKind = "EXECUTIVE_REPORT" | "TECHNICAL_ANNEX" | "EXECUTIVE_PDF" | "TECHNICAL_ANNEX_PDF" | "TECHNICAL_DATA";
+export type InstitutionalReportArtifactKey = "executiveReport" | "technicalAnnex" | "executivePdf" | "technicalAnnexPdf" | "technicalData";
 export type ReportPackageStage =
   | "RESOLVE_ACTOR"
   | "BUILD_SNAPSHOT_HASHES"
@@ -176,6 +176,7 @@ export interface InstitutionalReportPackageArtifact {
 }
 
 export interface InstitutionalReportPackageManifest {
+  annexPrintProfile?:typeof COMPACT_ANNEX_PROFILE;
   objectiveNarrativeEdition?:typeof ANALYSIS_OBJECTIVE_NARRATIVE_EDITION;
   documentGovernance?:DocumentGovernance;
   deliveryContract?:'SINGLE_DOCUMENT_V1'|'DUAL_DOCUMENT_V1';
@@ -197,6 +198,7 @@ export interface InstitutionalReportPackageManifest {
     technicalAnnex: InstitutionalReportPackageArtifact;
     executivePdf?: InstitutionalReportPackageArtifact;
     technicalAnnexPdf?: InstitutionalReportPackageArtifact;
+    technicalData?: InstitutionalReportPackageArtifact;
   };
   formatContract?: "DOCX_ONLY" | "DOCX_PDF";
   pdfParity?: { status: "PASS" | "FAILED"; sourceDocxHashes: string[]; reason?: string };
@@ -440,7 +442,9 @@ async function validateInstitutionalPackageLineage(authorized: AuthorizedInstitu
     const currentScince = await admit(authorized.projectId, context.institutionalReportInput.geography);
     if(!equalCanonicalSemanticValues(currentScince,context.institutionalReportInput.scinceContext))throw Error('REPORT_PACKAGE_LINEAGE_MISMATCH:SCINCE_ADMISSION_CHANGED');
     const currentSnapshotHash=await buildInstitutionalSnapshotHash(context);
-    const actualHashes=await Promise.all([input.reportBlob,input.annexBlob,input.pdfArtifacts.executive,input.pdfArtifacts.annex].map(blob=>sha256Blob(blob)));
+    const compact=context.annexModel?.technicalMetadata?.printProfile===COMPACT_ANNEX_PROFILE;
+    if(compact&&!input.technicalDataBlob)throw Error('REPORT_TECHNICAL_DATA_REQUIRED');
+    const actualHashes=await Promise.all([input.reportBlob,input.annexBlob,input.pdfArtifacts.executive,input.pdfArtifacts.annex,...(compact?[input.technicalDataBlob]:[])].map(blob=>sha256Blob(blob)));
     if(currentSnapshotHash!==receipt.snapshotHash||actualHashes.some((hash,index)=>hash!==receipt.artifactHashes[index]))throw Error('REPORT_PACKAGE_LINEAGE_MISMATCH:SERVER_PACKAGE_CHANGED');
     return currentSnapshotHash;
   }
@@ -502,8 +506,9 @@ async function packRenderedDocument<T>(render:()=>{document:Parameters<typeof Pa
   const rendered=render();
   let bytes=await Packer.toBuffer(rendered.document);
   if(governance){assertDocumentGovernance(governance);if(!emblems)throw Error('DOCUMENT_EMBLEM_UNAVAILABLE');bytes=Buffer.from(await governDocx(new Uint8Array(bytes),governance,title,emblems,false,stampOnly));}
-  if(technicalBacking)bytes=Buffer.from(await embedInstitutionalTechnicalBacking(new Uint8Array(bytes),technicalBacking));
-  return {bytes,audit:rendered.renderAudit};
+  const backing=technicalBacking?await createInstitutionalTechnicalBacking(technicalBacking):undefined;
+  if(backing)bytes=Buffer.from(await embedInstitutionalTechnicalBacking(new Uint8Array(bytes),technicalBacking,backing));
+  return {bytes,audit:rendered.renderAudit,backing};
 }
 
 export type ReportPackageBuildStage = 'VISUALS_HYDRATED' | 'AUDIT_RECONCILED' | 'REPORT_RENDERED' | 'ANNEX_MODELED' | 'ANNEX_RENDERED' | 'REPORT_DOCX_READY' | 'ANNEX_DOCX_READY' | 'EXECUTIVE_PDF_READY' | 'ANNEX_PDF_READY' | 'LINEAGE_READY';
@@ -540,7 +545,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
       selectionPolicy:audit.displayPolicy,methodology:'B.4/B.5 governed contextual cartography',limitations:audit.disclosures,sourceReferences:audit.sourceReferences,traceabilityIds:audit.traceabilityIds}:null});
   // ADR-PERF-00: a decision product and a separate complete technical backing.
   // Preserve the full model before projecting A; never discard source material.
-  if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;annex.technicalMetadata.executiveCharts=executiveDescriptiveCharts(annex.sections.flatMap(s=>s.charts??[]));}
+  if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.printProfile=COMPACT_ANNEX_PROFILE;annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;annex.technicalMetadata.executiveCharts=executiveDescriptiveCharts(annex.sections.flatMap(s=>s.charts??[]));}
   context.annexModel=annex;if(annex.sections.some(section=>section.charts?.length)){if(!overrides.charts)throw Error('REPORT_SERVER_CHART_DEPENDENCY_REQUIRED');await overrides.charts(annex,context.visualAssetsById);}trace('ANNEX_MODELED');
   if(dual){
     if(annex.technicalMetadata.executiveCharts?.length){
@@ -569,7 +574,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   const reportBlob=new Blob([new Uint8Array(reportPacked.bytes)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
   trace('REPORT_DOCX_READY');await overrides.releaseMemory?.();
   const annexPacked=unified?reportPacked:await packRenderedDocument(()=>{
-    const rendered=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos});
+    const rendered=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...(dual?{printProfile:COMPACT_ANNEX_PROFILE,externalCover:true}:{})});
     assertReconciledDocumentSemanticAudit(annex.technicalMetadata.semanticIntegrity);return rendered;
   },source.project.documentGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined);
   const annexBlob=unified?reportBlob:new Blob([new Uint8Array(annexPacked.bytes)],{type:reportBlob.type});trace('ANNEX_DOCX_READY');await overrides.releaseMemory?.();
@@ -584,9 +589,10 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   await overrides.releaseMemory?.();
   trace('ANNEX_PDF_READY');
   context.lineage=await buildInstitutionalPackageLineage(source,context);trace('LINEAGE_READY');
-  const built={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,generatedAt,generatedBy:source.actor,generationContext:context,reportBlob,annexBlob,
+  const technicalDataBlob=dual&&annexPacked.backing?new Blob([new Uint8Array(annexPacked.backing)],{type:'application/zip'}):undefined;
+  const built={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,generatedAt,generatedBy:source.actor,generationContext:context,reportBlob,annexBlob,...(technicalDataBlob?{technicalDataBlob}:{}),
     pdfArtifacts:{executive:executive.blob,annex:technical.blob,parity:{status:'PASS' as const,sourceDocxHashes:[executive.parity.sourceDocxSha256,technical.parity.sourceDocxSha256]}}};
-  if(!overrides.models){constructedServerPackages.set(built,{snapshotHash:await buildInstitutionalSnapshotHash(context),lineage:structuredClone(context.lineage),sourceFingerprint:source.sourceFingerprint,actorUid:source.actor.uid,artifactHashes:[executive.parity.sourceDocxSha256,technical.parity.sourceDocxSha256,executive.parity.pdfSha256,technical.parity.pdfSha256]});}
+  if(!overrides.models){constructedServerPackages.set(built,{snapshotHash:await buildInstitutionalSnapshotHash(context),lineage:structuredClone(context.lineage),sourceFingerprint:source.sourceFingerprint,actorUid:source.actor.uid,artifactHashes:[executive.parity.sourceDocxSha256,technical.parity.sourceDocxSha256,executive.parity.pdfSha256,technical.parity.pdfSha256,...(technicalDataBlob?[await sha256Blob(technicalDataBlob)]:[])]});}
   return built;
 }
 
@@ -666,6 +672,7 @@ export class InstitutionalReportPackageService {
     generationContext: any;
     reportBlob: Blob;
     annexBlob: Blob;
+    technicalDataBlob?:Blob;
     pdfArtifacts?: { executive: Blob | null; annex: Blob | null; parity: { status: "PASS" | "FAILED"; sourceDocxHashes: string[]; reason?: string } };
   }): Promise<InstitutionalReportPackageManifest> {
     // Legacy packages may continue to use SINGLE_DOCUMENT_V1. A V1 analysis reference
@@ -709,6 +716,10 @@ export class InstitutionalReportPackageService {
       input.pdfArtifacts.executive ? sha256Blob(input.pdfArtifacts.executive) : Promise.resolve(""),
       input.pdfArtifacts.annex ? sha256Blob(input.pdfArtifacts.annex) : Promise.resolve(""),
     ]) : null;
+    const annexPrintProfile=input.generationContext.annexModel?.technicalMetadata?.printProfile;
+    if(annexPrintProfile===COMPACT_ANNEX_PROFILE&&(!input.technicalDataBlob?.size||input.technicalDataBlob.type!=='application/zip'))throw Error('REPORT_TECHNICAL_DATA_REQUIRED');
+    if(input.technicalDataBlob&&annexPrintProfile!==COMPACT_ANNEX_PROFILE)throw Error('REPORT_TECHNICAL_DATA_UNEXPECTED');
+    const dataHash=input.technicalDataBlob?await sha256Blob(input.technicalDataBlob):null;
     if(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'&&(reportHash===annexHash||pdfHashes&&pdfHashes[0]===pdfHashes[1]))throw Error('REPORT_DUAL_ARTIFACTS_MUST_DIFFER');
     if (input.pdfArtifacts?.parity.status === "PASS" && (input.pdfArtifacts.parity.sourceDocxHashes[0] !== reportHash || input.pdfArtifacts.parity.sourceDocxHashes[1] !== annexHash)) {
       throw new Error("REPORT_PACKAGE_PDF_SOURCE_HASH_MISMATCH");
@@ -737,6 +748,7 @@ export class InstitutionalReportPackageService {
           createdAt,
           updatedAt: createdAt,
           artifacts: {
+            ...(dataHash&&input.technicalDataBlob?{technicalData:{kind:'TECHNICAL_DATA' as const,filename:filenames.technicalAnnex.replace(/\.docx$/,'-datos.zip'),storagePath:root+'/'+filenames.technicalAnnex.replace(/\.docx$/,'-datos.zip'),sha256:dataHash,sizeBytes:input.technicalDataBlob.size,state:'PENDING' as const}}:{}),
             executiveReport: { kind: "EXECUTIVE_REPORT", filename: filenames.executiveReport, storagePath: `${root}/${filenames.executiveReport}`, sha256: reportHash, sizeBytes: input.reportBlob.size, state: "PENDING" },
             technicalAnnex: { kind: "TECHNICAL_ANNEX", filename: filenames.technicalAnnex, storagePath: `${root}/${filenames.technicalAnnex}`, sha256: annexHash, sizeBytes: input.annexBlob.size, state: "PENDING" },
             ...(input.pdfArtifacts && pdfHashes ? {
@@ -745,6 +757,7 @@ export class InstitutionalReportPackageService {
             } : {}),
           },
           formatContract: input.pdfArtifacts ? "DOCX_PDF" : "DOCX_ONLY",
+          ...(annexPrintProfile===COMPACT_ANNEX_PROFILE?{annexPrintProfile}:{}),
           ...(input.pdfArtifacts ? { pdfParity: input.pdfArtifacts.parity } : {}),
           lineage: {
             contract: input.generationContext.lineage,
@@ -777,6 +790,7 @@ export class InstitutionalReportPackageService {
       || manifest.artifacts.executiveReport.sha256 !== reportHash
       || manifest.artifacts.technicalAnnex.sha256 !== annexHash
       || (pdfHashes && (manifest.artifacts.executivePdf?.sha256 !== pdfHashes[0] || manifest.artifacts.technicalAnnexPdf?.sha256 !== pdfHashes[1]))
+      || (dataHash&&manifest.artifacts.technicalData?.sha256!==dataHash)
       || (mapSpecHash && manifest.cartographicSnapshot?.mapSpecHash !== mapSpecHash)) {
       throw new Error("REPORT_PACKAGE_IDEMPOTENCY_CONFLICT");
     }
@@ -816,12 +830,17 @@ export class InstitutionalReportPackageService {
           manifest = await this.repository.saveArtifact(input.projectId, packageId, key, { ...artifact, state: "STORED" }, this.now());
         }
       }
+      if(input.technicalDataBlob){
+        const artifact=manifest.artifacts.technicalData!;
+        await this.storage.storeImmutable(artifact.storagePath,input.technicalDataBlob,{sha256:artifact.sha256,packageId,version:manifest.version,kind:'TECHNICAL_DATA'});
+        manifest=await this.repository.saveArtifact(input.projectId,packageId,'technicalData',{...artifact,state:'STORED'},this.now());
+      }
       stage('PACKAGE_FINALIZATION');
       return await runReportPackageStage("MARK_GENERATED", () =>
         this.repository.markGenerated(input.projectId, packageId, this.now())
       );
     } catch (error) {
-      for (const key of ["executivePdf", "technicalAnnexPdf"] as const) {
+      for (const key of ["executivePdf", "technicalAnnexPdf", "technicalData"] as const) {
         const artifact = manifest.artifacts[key];
         if (artifact?.state === "PENDING") {
           try { manifest = await this.repository.saveArtifact(input.projectId, packageId, key, { ...artifact, state: "FAILED" }, this.now()); }
@@ -889,6 +908,11 @@ export class InstitutionalReportPackageService {
 }
 
 export function isCompleteInstitutionalReportPackage(manifest: InstitutionalReportPackageManifest): boolean {
+  if(manifest.annexPrintProfile!==undefined&&manifest.annexPrintProfile!==COMPACT_ANNEX_PROFILE)return false;
+  if(manifest.annexPrintProfile===COMPACT_ANNEX_PROFILE){
+    const data=manifest.artifacts.technicalData;
+    if(manifest.deliveryContract!=='DUAL_DOCUMENT_V1'||!data||data.kind!=='TECHNICAL_DATA'||data.state!=='STORED'||data.sizeBytes<=0||!/^sha256:[a-f0-9]{64}$/i.test(data.sha256)||!data.filename.endsWith('.zip')||Object.entries(manifest.artifacts).some(([key,artifact])=>key!=='technicalData'&&(artifact.storagePath===data.storagePath||artifact.filename===data.filename)))return false;
+  }
   if(manifest.deliveryContract!==undefined&&!['SINGLE_DOCUMENT_V1','DUAL_DOCUMENT_V1'].includes(manifest.deliveryContract))return false;
   if(manifest.deliveryContract==='SINGLE_DOCUMENT_V1'){
     const a=manifest.artifacts,b=a.executiveReport,c=a.technicalAnnex,p=a.executivePdf,q=a.technicalAnnexPdf;

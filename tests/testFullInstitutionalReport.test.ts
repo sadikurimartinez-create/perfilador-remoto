@@ -39,6 +39,14 @@ test('Perfilador projects an 8–12 page executive and preserves complete source
  expect(xml).toContain('INFORME EJECUTIVO OPERATIVO');
  expect(xml).not.toContain('0. Hipótesis inicial y trazabilidad');
  const annexZip=await JSZip.loadAsync(await built.annexBlob.arrayBuffer()),annexXml=await annexZip.file('word/document.xml')!.async('string');
+ expect(built.generationContext.annexModel.technicalMetadata.printProfile).toBe('CONSULTATION_WITH_COMPLETE_BACKING_V1');
+ expect(built.technicalDataBlob?.type).toBe('application/zip');
+ expect(Buffer.from(await built.technicalDataBlob!.arrayBuffer())).toEqual(await annexZip.file('institutional-backing.zip')!.async('nodebuffer'));
+ const backing=await JSZip.loadAsync(await built.technicalDataBlob!.arrayBuffer());
+ const complete=JSON.parse(await backing.file('institutional-trace.json')!.async('string'));
+ expect(complete.sections).toEqual(built.generationContext.annexModel.sections);
+ expect(backing.file('LEEME.txt')).not.toBeNull();
+ expect(annexXml).not.toContain('Párrafo íntegro en respaldo');
  for(const p of models.documentModel.visualPlacements)expect(xml.includes(p.visualId)||annexXml.includes(p.visualId)).toBe(true);
  expect(built.generationContext.documentModel.technicalMetadata.operationalSelection.profile).toBe('DOCTRINAL_8_12_V1');
  expect(built.generationContext.annexModel.technicalMetadata.completeSourceDocumentModel.sections.find((s:any)=>s.sectionId==='priority-findings')?.content).toEqual(models.documentModel.sections.find(s=>s.sectionId==='priority-findings')?.content);

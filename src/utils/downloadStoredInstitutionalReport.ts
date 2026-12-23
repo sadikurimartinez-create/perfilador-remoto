@@ -1,4 +1,4 @@
-export function storedInstitutionalReportDownloadUrl(projectId:string,packageId:string,format:'PDF'|'WORD',product?:'EXECUTIVE'|'TECHNICAL'){
+export function storedInstitutionalReportDownloadUrl(projectId:string,packageId:string,format:'PDF'|'WORD'|'ZIP',product?:'EXECUTIVE'|'TECHNICAL'){
  return '/api/institutional/reports/download?'+new URLSearchParams({projectId,packageId,format,...(product?{product}:{})}).toString();
 }
 export async function downloadStoredInstitutionalReport(projectId:string,packageId:string,format:'PDF'|'WORD',product?:'EXECUTIVE'|'TECHNICAL'){

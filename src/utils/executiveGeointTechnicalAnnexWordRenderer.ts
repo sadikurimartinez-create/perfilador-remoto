@@ -4,6 +4,8 @@ import {uniqueInstitutionalParagraphs} from './institutionalEditorialPolish';
 import {institutionalEditorialText,reportReference} from './institutionalEditorialPolish';
 import {institutionalContentKey} from './institutionalReportChapterPolicy';
 import {fitDocumentImage} from './documentImageBounds';
+import {COMPACT_ANNEX_PROFILE} from './institutionalTechnicalBacking';
+import {renderAnnexConsultation} from './technicalAnnexConsultationRenderer';
 import {
   AlignmentType,
   Document,
@@ -217,6 +219,7 @@ function renderSection(
   return children;
 }
 
+
 export function renderExecutiveGeointTechnicalAnnexWordDocument(
   annexModel: ExecutiveGeointTechnicalAnnexModel,
   options: {
@@ -224,6 +227,8 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
     projectName?: string;
     integrated?: boolean;
     editorialRevision?:'V5'|'FULL_V1';
+    printProfile?:typeof COMPACT_ANNEX_PROFILE;
+    externalCover?:boolean;
     alreadyRenderedVisualIds?:string[];
     alreadyCoveredContent?:string[];
     visualAssetsById?: Record<string, ExecutiveGeointWordVisualAsset | null | undefined>;
@@ -235,6 +240,8 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
     if (annexModel.technicalMetadata.reservedSections !== canonicalSemanticValue(annexModel.sections)) throw new Error("P5_BLOCKED:ANNEX_CONTENT_CHANGED");
   }
   const snapshot = canonicalSemanticDigest(annexModel, true);
+  const consultation=options.printProfile===COMPACT_ANNEX_PROFILE;
+  if(consultation&&annexModel.technicalMetadata.printProfile!==COMPACT_ANNEX_PROFILE)throw Error('ANNEX_PRINT_PROFILE_MISMATCH');
   FlowControlManager.reset();
   const inheritedVisualIds=new Set(options.integrated?options.alreadyRenderedVisualIds||[]:[]);
   const renderedVisualIds: string[] = [...inheritedVisualIds];
@@ -244,9 +251,9 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
   const bodySections = annexModel.sections.filter(section=>section.sectionId!=='identity').map(section=>options.integrated?{...section,content:section.content.filter(text=>!covered.has(contentKey(text)))}:section);
   const printableSections=options.editorialRevision==='V5'?bodySections.filter(section=>section.sectionId!=='technical-traceability'&&!(['denue-analytical','incidence','prospective-products'].includes(section.sectionId)&&!section.records.length&&!section.facts.length&&!section.tables.length&&section.content.every(text=>!text||text==='NO DISPONIBLE EN EL EXPEDIENTE'))).map(section=>section.sectionId==='multisource-correlation'?{...section,content:section.content.filter(text=>!/^Provenance|^Referencia de integración:|^Brecha:/.test(text))}:section.sectionId==='sources-limitations'?{...section,content:section.content.filter(text=>!/^Declaraciones de límite:|^Referencia SHA-256|^Red vial INEGI/.test(text)).map(text=>text.replace(/ · SWEEP-[A-Za-z0-9-]+/g,''))}:section):bodySections;
   const growthScenario=annexModel.sections.find(section=>section.censusGrowthScenario)?.censusGrowthScenario;
-  const sectionChildren=printableSections.filter(section=>options.editorialRevision!=='FULL_V1'||section.sectionId!=='technical-traceability').map(section=>options.editorialRevision==='V5'?institutionalDecisionSummary(section,growthScenario):section).filter(section=>section.content.length||section.records.length||section.facts.length||section.tables.length||section.charts?.length||section.sectionId==='canonical-geography').map(section=>({sectionId:section.sectionId,children:renderSection(section,annexModel,options.visualAssetsById||{},renderedVisualIds,missingVisualAssetIds,inheritedVisualIds)}));
+  const sectionChildren=consultation?[{sectionId:'technical-consultation',children:renderAnnexConsultation(annexModel,options.visualAssetsById||{},renderedVisualIds,missingVisualAssetIds,{para,renderAsset,visibleRecordLabel})}]:printableSections.filter(section=>options.editorialRevision!=='FULL_V1'||section.sectionId!=='technical-traceability').map(section=>options.editorialRevision==='V5'?institutionalDecisionSummary(section,growthScenario):section).filter(section=>section.content.length||section.records.length||section.facts.length||section.tables.length||section.charts?.length||section.sectionId==='canonical-geography').map(section=>({sectionId:section.sectionId,children:renderSection(section,annexModel,options.visualAssetsById||{},renderedVisualIds,missingVisualAssetIds,inheritedVisualIds)}));
   const children = [
-    ...(options.integrated?[]:[...(options.exportMode==='DRAFT'?[para('BORRADOR — NO ES PAQUETE INSTITUCIONAL')]:[]),
+    ...(options.integrated||options.externalCover?[]:[...(options.exportMode==='DRAFT'?[para('BORRADOR — NO ES PAQUETE INSTITUCIONAL')]:[]),
     ...InstitutionalBrandManager.createCoverIdentity(TECHNICAL_ANNEX_OFFICIAL_TITLE,options.institutionalLogos),
     para('Número de expediente: '+annexModel.identity.numeroExpediente,{bold:true,align:AlignmentType.CENTER,preserveSource:true}),
     para('Nombre del expediente: '+annexModel.identity.nombreExpediente,{align:AlignmentType.CENTER}),
@@ -256,7 +263,7 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
   ];
   const watermarkBuffer = InstitutionalBrandManager.generateWatermarkBuffer();
   const complete=annexModel.technicalMetadata.completeSourceDocumentModel;
-  if(complete){
+  if(complete&&!consultation){
     children.push(para('SOPORTE VISUAL ÍNTEGRO DE LA PROYECCIÓN EJECUTIVA',{bold:true,size:24}));
     for(const placement of complete.visualPlacements){if(renderedVisualIds.includes(placement.visualId))continue;const asset=options.visualAssetsById?.[placement.visualId];if(asset?.data?.byteLength){children.push(...renderAsset(asset,placement.caption,placement.placementRole==='PRINCIPAL_TERRITORIAL_MAP',placement.visualId));renderedVisualIds.push(placement.visualId);}else if(complete.semanticIntegrity?.requiredVisualIds.includes(placement.visualId)){missingVisualAssetIds.push(placement.visualId);}}
     const cover=complete.scinceCover,id='scince-cover-territorial-map',asset=options.visualAssetsById?.[id];

@@ -9,6 +9,7 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/utils/institutionalDescriptiveCharts.ts','src/utils/institutionalEditorialPolish.ts',
  'src/utils/operationalTerritorialReading.ts','src/utils/institutionalTechnicalBacking.ts',
  'src/utils/institutionalNativeDataArchive.ts',
+ 'src/utils/technicalAnnexConsultationRenderer.ts',
  'src/services/perfiladorMultimodalSweep.ts','src/services/perfiladorOrderedContext.ts',
  'src/services/perfiladorDirectMultimodalContext.ts','src/services/perfiladorBoundedMultimodalExecution.ts',
  'src/utils/institutionalMultisourceConvergence.ts','src/services/perfiladorAiGovernance.ts','src/utils/perfiladorGovernanceSources.ts',

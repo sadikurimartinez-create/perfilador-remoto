@@ -34,7 +34,7 @@ export async function executeInstitutionalReportDecision(operation: string, inpu
   // validated input/model hashes. Browser certification labels are never inputs.
   const packages = await new AdminInstitutionalReportPackageRepository().list(projectId);
   const manifest = packages.find(record => isCompleteInstitutionalReportPackage(record) &&
-    Object.values(record.artifacts).some(artifact => artifact?.storagePath === input.documentArtifactReference &&
+    Object.values(record.artifacts).some(artifact => artifact?.kind !== 'TECHNICAL_DATA' && artifact?.storagePath === input.documentArtifactReference &&
       (!input.documentArtifactHash || artifact.sha256 === input.documentArtifactHash)));
   if (!manifest) throw new Error("REPORT_DECISION_SERVER_PACKAGE_REQUIRED");
   const seals = (await getInstitutionalAdminDb().collection("projects").doc(projectId).collection("reportPackageInputs").doc(manifest.packageId).get()).data();

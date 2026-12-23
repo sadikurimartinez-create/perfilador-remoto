@@ -20,7 +20,7 @@ export async function GET(request:Request){
  const token=(await cookies()).get('ceipol_session')?.value;if(!token)return nativeDownloadError(401,'Tu sesión terminó. Inicia sesión para descargar el informe.');
  try{
   const keys=[...url.searchParams.keys()].sort();if(!['format|packageId|projectId','format|packageId|product|projectId'].includes(keys.join('|'))||url.search.length>4096)throw Error('REPORT_DOWNLOAD_INVALID');
-  const input={projectId:url.searchParams.get('projectId')!,packageId:url.searchParams.get('packageId')!,format:url.searchParams.get('format')! as 'PDF'|'WORD',...(url.searchParams.has('product')?{product:url.searchParams.get('product')! as 'EXECUTIVE'|'TECHNICAL'}:{})};
+  const input={projectId:url.searchParams.get('projectId')!,packageId:url.searchParams.get('packageId')!,format:url.searchParams.get('format')! as 'PDF'|'WORD'|'ZIP',...(url.searchParams.has('product')?{product:url.searchParams.get('product')! as 'EXECUTIVE'|'TECHNICAL'}:{})};
   const ticket=await authorizeStoredReportDownload(token,input),target=new URL(ticket.url);if(target.protocol!=='https:'||target.hostname!=='storage.googleapis.com')throw Error('REPORT_DOWNLOAD_INVALID');
   const response=NextResponse.redirect(target,303);for(const[key,value]of Object.entries(headers))response.headers.set(key,value);response.headers.set('Referrer-Policy','no-referrer');return response;
  }catch(error){const code=error instanceof Error&&/^REPORT_[A-Z_]+$/.test(error.message)?error.message:'REPORT_DOWNLOAD_UNAVAILABLE';console.error('[REPORT DOWNLOAD] code='+code);return nativeDownloadError(409,'No fue posible obtener el archivo. Regresa al historial e intenta nuevamente.');}

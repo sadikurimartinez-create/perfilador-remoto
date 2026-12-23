@@ -28,3 +28,11 @@ test('a private draft receives review feedback for a restricted citation instead
  expect(()=>parsePerfiladorMultimodalResult(draft,prepared,{intermediateDraft:true})).not.toThrow();
  expect(()=>parsePerfiladorMultimodalResult(draft,prepared)).toThrow('MULTIMODAL_OPERATIONAL_SOURCE_INVALID');
 });
+test('an incorporation receipt is provenance and cannot discharge the factual census cross-check',async()=>{
+ // Recreate the real administrative path that previously looked like a census observation.
+ const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Acceso observado',action:'Contrastar fuentes',environment:'Lugar documentado',imageBase64:'AAAA'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',stage:'report',inputFingerprint:'a'.repeat(64),sourceStatuses:{scince:'CURRENT'},aliases:[{alias:'R0',sourceId:'receipt'},{alias:'R1',sourceId:'census'}],aliasEvidence:[{alias:'R0',sourceId:'receipt',step:'scince',path:'iaAnalysis/scinceIncorporation/incorporatedAt',kind:'PERSISTED_SOURCE',text:'"2026-12-22T10:00:00Z"'},{alias:'R1',sourceId:'census',step:'scince',path:'iaAnalysis/scinceCanonicalSnapshot/referenceTotals',kind:'PERSISTED_SOURCE',text:'{"population":10}'}],payload:{}}},geography);
+ expect(prepared.sourceRestrictions.get('R0')).toBe('PROVENANCE_ONLY_NOT_OBSERVATIONAL_DATA');
+ expect(prepared.admittedLayers[0].sourceIds).toEqual(['R1']);
+ const draft=response();draft.geointProduct.relations[0].sourceIds=['R0'];
+ expect(()=>parsePerfiladorMultimodalResult(draft,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
