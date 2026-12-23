@@ -10,6 +10,9 @@ export function cumulativeSourceReview(item:any){
  return {status:decision.status,source:decision.source,legacyCompatibility:decision.isLegacyCompatibleApproval,validatedBy:merged.validatedBy??null,validatedAt:merged.validatedAt??merged.validationDate??null,validationComment:merged.validationComment??null,excludedFromAnalyticalUse:['REJECTED','RETURNED_FOR_REANALYSIS'].includes(decision.status)};
 }
 export function hasCumulativeHumanReview(row:any){return (row?.reviewed===true||row?.reviewStatus==='HUMAN_REVIEWED')&&typeof row.reviewedBy==='string'&&Boolean(row.reviewedBy.trim())&&typeof row.reviewedAt==='string'&&Number.isFinite(Date.parse(row.reviewedAt));}
+/** A final report synthesis is never its own multimodal predecessor, even if
+ * an otherwise empty later flow happens to have the same input fingerprint. */
+export function isPrecedingMultimodalAnalysis(row:any,projectId:string,inputFingerprint:string){return Boolean(row&&row.origin==='PERFILADOR_MULTIMODAL_SWEEP'&&row.projectId===projectId&&!row.supersededBy&&row.orderedFlowBinding?.schema==='ORDERED_FLOW_CONTEXT_V1'&&(row.orderedFlowBinding.stage??'multimodal')==='multimodal'&&row.orderedFlowBinding.inputFingerprint===inputFingerprint);}
 export function completeCumulativePredecessor(row:any,projectId:string,stage:string,fingerprint:string,records:OrderedInput[],boundedCoverageFingerprint?:string){
  const completeCoverage=row?.preparationProtocol===PERFILADOR_BOUNDED_INPUT_PROTOCOL
   ?row.totalBatches===1&&typeof boundedCoverageFingerprint==='string'&&row.sourceCoverageFingerprint===boundedCoverageFingerprint

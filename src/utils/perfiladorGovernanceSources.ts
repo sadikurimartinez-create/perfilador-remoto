@@ -1,33 +1,51 @@
-/** Exact installed normative-source versions used for controlled IA assistance. Not a certification claim. */
+/** Normative source references: DOCX raw bytes; Markdown normalized to LF. Not a certification claim. */
 export const PERFILADOR_GOVERNANCE_SOURCES=[
   {
     "id": "ADR-000",
     "path": "ADR-000 — Arquitectura Rectora del Perfilador CEIPOL.docx",
-    "sha256": "4b2118c577d985bc297b38d7d155b01653b49431e777b8253ff2388ce22111c5"
+    "sha256": "4b2118c577d985bc297b38d7d155b01653b49431e777b8253ff2388ce22111c5",
+    "canonicalization": "RAW_BINARY"
   },
   {
     "id": "MAN-001",
     "path": "MANUAL DE GOBERNANZA OPERACIONAL Y ANALÍTICA PERFILADOR.docx",
-    "sha256": "9f416e79d7398aade366be95d1f50fe2cd4bbef79838b6992a895c6f41307a4c"
+    "sha256": "9f416e79d7398aade366be95d1f50fe2cd4bbef79838b6992a895c6f41307a4c",
+    "canonicalization": "RAW_BINARY"
   },
   {
     "id": "MAN-002",
     "path": "MANUAL DE GOBERNANZA ALGORÍTMICA v2.0.docx",
-    "sha256": "279be2c5e65cfc18b23fede836f8094f24e04297f52795a0ccd20c26c7e5a56c"
+    "sha256": "279be2c5e65cfc18b23fede836f8094f24e04297f52795a0ccd20c26c7e5a56c",
+    "canonicalization": "RAW_BINARY"
   },
   {
     "id": "ADR-010",
     "path": "ADR-010-SOFT-GOVERNANCE-QUALITY-GATE.md",
-    "sha256": "8e62b5c17287d33ecc1e25a183279097a34c1534c24f34f293911d35022cd64e"
+    "sha256": "4bc7dace77b10f43b8bee4281898d21157cc6877f02e9b7e50cbc5d5e30ce957",
+    "canonicalization": "UTF8_LF"
   },
   {
     "id": "ADR-013",
     "path": "ADR-013-DOCUMENT-ENGINE-ARCHITECTURE.md",
-    "sha256": "9033127db43f41dce8d0ff491b7e3cc43f699ca8a91364ebe1a95c1d9205eefb"
+    "sha256": "055ded7e8426ff11b3ef0b70cb3a6ffff198658701eca835bbbdc340f5607d47",
+    "canonicalization": "UTF8_LF"
   },
   {
     "id": "ADR-026",
     "path": "ADR-026-DENUE-ANALYTICAL-RELEVANCE-GOVERNANCE.md",
-    "sha256": "21b3046594ba897fc278352d4cf4fdbfa0b59530932c7b3303459610d8a3f656"
+    "sha256": "21b3046594ba897fc278352d4cf4fdbfa0b59530932c7b3303459610d8a3f656",
+    "canonicalization": "UTF8_LF"
+  },
+  {
+    "id": "ADR-020.31-ADENDA-V2",
+    "path": "docs/ADR-020.31-ADDENDUM-OBJECTIVE-OPTIONAL-HYPOTHESES-V2.md",
+    "sha256": "ff92bf9f710df6fccc89fcda5420f286365c66c046cfdde33bee6fd1cd43724d",
+    "canonicalization": "UTF8_LF"
+  },
+  {
+    "id": "DIRECTORIO-MAESTRO-V2",
+    "path": "DIRECTORIO_MAESTRO_ADR_DOCUMENTOS_RECTORES_v2.0_OPERATIVO_E2E.md",
+    "sha256": "c29ab0f7627cc6ee48ae2a6adf4ea6d08d250bd0943fa13e3b429c4e63c444dd",
+    "canonicalization": "UTF8_LF"
   }
 ] as const;

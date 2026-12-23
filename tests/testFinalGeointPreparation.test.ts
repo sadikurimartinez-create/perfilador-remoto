@@ -8,6 +8,7 @@ import {authorizeInstitutionalProjectAccess} from '../src/services/institutional
 import {readOrderedFlowContext} from '../src/services/perfiladorOrderedContext';
 import {generatePerfiladorContext} from '../src/services/perfiladorContextGeneration';
 import {executeOrderedAnalysis} from '../src/services/perfiladorOrderedAnalysis';
+import {isPrecedingMultimodalAnalysis} from '../src/utils/perfiladorCumulativeGovernance';
 
 beforeEach(()=>{
  jest.clearAllMocks();
@@ -21,4 +22,11 @@ test('final synthesis preparation uses the cumulative report stage and makes zer
 });
 test('preparation cannot act as the human review of the final GEOINT proposal',async()=>{
  await expect(executeOrderedAnalysis({projectId:'qa',stage:'report',session:'session',operation:'REVIEW'})).rejects.toThrow('FLOW_PREPARATION_REVIEW_INVALID');expect(generatePerfiladorContext).not.toHaveBeenCalled();
+});
+
+test('final synthesis cannot feed itself when later input records are otherwise identical',()=>{
+ const previous={origin:'PERFILADOR_MULTIMODAL_SWEEP',projectId:'qa',orderedFlowBinding:{schema:'ORDERED_FLOW_CONTEXT_V1',stage:'multimodal',inputFingerprint:'same'}};
+ expect(isPrecedingMultimodalAnalysis(previous,'qa','same')).toBe(true);
+ expect(isPrecedingMultimodalAnalysis({...previous,orderedFlowBinding:{...previous.orderedFlowBinding,stage:'report'}},'qa','same')).toBe(false);
+ expect(isPrecedingMultimodalAnalysis({...previous,projectId:'other'},'qa','same')).toBe(false);
 });

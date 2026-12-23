@@ -1,4 +1,5 @@
 import fs from "node:fs";
+jest.mock('server-only',()=>({}),{virtual:true});
 import path from "node:path";
 import { evaluateIntelligenceEligibility } from "../src/utils/syntheticIntelligenceFirewall";
 import { runUnifiedCifaScan } from "../src/utils/cifaEngine";
@@ -45,9 +46,9 @@ describe("ADR-024.3 - CIFA productive migration and legacy containment", () => {
     );
 
     expect(result.sourceResults).toHaveLength(3);
-    expect(result.sourceResults.every((source) => source.acquisitionStatus === "NOT_CONFIGURED")).toBe(true);
+    expect(result.sourceResults.every((source) => source.acquisitionStatus === "UNAVAILABLE")).toBe(true);
     expect(result.sourceResults.every((source) => source.resultCount === 0 && source.isSimulated === false)).toBe(true);
-    expect(result.institutionalUse).toBe("NOT_CONFIGURED");
+    expect(result.institutionalUse).toBe("UNAVAILABLE");
     expect(JSON.stringify(result)).not.toContain("CIFA_MOCK_");
     expect(JSON.stringify(result)).not.toContain("Policía Estatal");
     expect(JSON.stringify(result)).not.toContain("Facebook Grupo Público");
@@ -84,14 +85,9 @@ describe("ADR-024.3 - CIFA productive migration and legacy containment", () => {
     expect(readSource("src/lib/route.ts")).toContain("BLOCKED_LEGACY_DIAGNOSTIC_NO_LINEAGE");
   });
 
-  test("CIFA panel consumes per-source statuses and productive provenance", () => {
-    const source = readSource("src/components/CifaCeipolPanel.tsx");
-
-    expect(source).toContain("results.sourceResults.map");
-    expect(source).toContain("source.acquisitionStatus");
-    expect(source).toContain("Anexar con Provenance");
-    expect(source).toContain("sourcesObserved");
-    expect(source).not.toContain("SIMULADO / NO INSTITUCIONAL");
-    expect(source).not.toContain("Mantener Diagnóstico");
+  test("unavailable acquisitions cannot become reportable facts through an approval flag", () => {
+    const result=evaluateIntelligenceEligibility({epistemicIntegrity:{acquisitionMode:'OBSERVED',acquisitionStatus:'UNAVAILABLE',semanticRole:'SOURCE_FACT',validationStatus:'APPROVED',isSimulated:false,sourceId:'unavailable-public-source',sourceType:'PUBLIC_SEARCH'}});
+    expect(result.eligibleForReport).toBe(false);
+    expect(result.blockingReasons).toContain('ACQUISITION_NOT_ACQUIRED:UNAVAILABLE');
   });
 });

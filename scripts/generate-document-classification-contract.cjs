@@ -11,6 +11,9 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/utils/institutionalNativeDataArchive.ts',
  'src/services/perfiladorMultimodalSweep.ts','src/services/perfiladorOrderedContext.ts',
  'src/services/perfiladorDirectMultimodalContext.ts','src/services/perfiladorBoundedMultimodalExecution.ts',
+ 'src/utils/institutionalMultisourceConvergence.ts','src/services/perfiladorAiGovernance.ts','src/utils/perfiladorGovernanceSources.ts',
+ 'src/app/api/perfilador/assistant/route.ts',
+ 'src/utils/perfiladorCumulativeGovernance.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

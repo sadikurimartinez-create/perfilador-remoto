@@ -141,8 +141,8 @@ export function classifyConvergenceTemporal(timestamp?: string | null, now: Date
   const raw = present(timestamp);
   if (!raw) return "UNKNOWN";
   const time = Date.parse(raw);
-  if (!Number.isFinite(time)) return "UNKNOWN";
-  const ageDays = Math.max(0, (now.getTime() - time) / 86400000);
+  if (!Number.isFinite(time) || !Number.isFinite(now.getTime()) || time > now.getTime()) return "UNKNOWN";
+  const ageDays = (now.getTime() - time) / 86400000;
   if (ageDays <= 30) return "CURRENT";
   if (ageDays <= 365) return "RECENT";
   return "HISTORICAL";
@@ -222,8 +222,9 @@ function aggregateSpatial(sources: ConvergenceSourceEntry[]): ConvergenceSpatial
   return "UNKNOWN";
 }
 
-function aggregateTemporal(sources: ConvergenceSourceEntry[]): ConvergenceCompatibility {
-  const classes = dedupe(sources.map((source) => source.temporalClass || classifyConvergenceTemporal(source.timestamp)));
+function aggregateTemporal(sources: ConvergenceSourceEntry[], now:Date): ConvergenceCompatibility {
+  if(!Number.isFinite(now.getTime()))return 'UNKNOWN';
+  const classes = dedupe(sources.map((source) => Number.isFinite(Date.parse(source.timestamp??''))&&Date.parse(source.timestamp!)>now.getTime()?'UNKNOWN':source.temporalClass || classifyConvergenceTemporal(source.timestamp,now)));
   if (classes.length === 0 || (classes.length === 1 && classes[0] === "UNKNOWN")) return "UNKNOWN";
   if (classes.includes("CURRENT") && classes.includes("HISTORICAL")) return "PARTIAL";
   if (classes.includes("UNKNOWN")) return "PARTIAL";
@@ -314,7 +315,7 @@ export function buildInstitutionalConvergence(input: {
   const contradictingSources = usableSources.filter((source) => source.assertion === "ABSENT");
   const supportingSources = usableSources.filter((source) => source.assertion !== "ABSENT");
   const spatialCompatibility = aggregateSpatial(usableSources);
-  const temporalCompatibility = aggregateTemporal(usableSources);
+  const temporalCompatibility = aggregateTemporal(usableSources,new Date(generatedAt));
   const semCompatibility = semanticCompatibility(usableSources);
   const dependencies = pairwise(usableSources).map(([a, b]) => classifySourceIndependence(a, b));
   const fieldStatus: FieldSupportStatus =

@@ -5,10 +5,23 @@ import {
   approveConvergenceResult,
   buildInstitutionalConvergence,
   classifySourceIndependence,
+  classifyConvergenceTemporal,
   convergenceToInstitutionalCorrelationItem,
   rejectConvergenceResult,
   type ConvergenceSourceEntry,
 } from "../src/utils/institutionalMultisourceConvergence";
+
+test('future and invalid timestamps cannot become current observations',()=>{
+ const now=new Date('2026-12-22T12:00:00Z');
+ expect(classifyConvergenceTemporal('2026-12-23T12:00:00Z',now)).toBe('UNKNOWN');
+ expect(classifyConvergenceTemporal('invalid',now)).toBe('UNKNOWN');
+ expect(classifyConvergenceTemporal('2026-12-21T12:00:00Z',now)).toBe('CURRENT');
+});
+
+test('an assigned current label cannot override a future source date',()=>{
+ const result=convergence({sources:[source(),source({sourceId:'future',sourceEvidenceId:'future-src',timestamp:'2099-01-01T00:00:00Z',temporalClass:'CURRENT'})]});
+ expect(result.temporalCompatibility).toBe('PARTIAL');
+});
 
 const lineage = buildEvidenceLineage({
   sourceId: "source-0253e",

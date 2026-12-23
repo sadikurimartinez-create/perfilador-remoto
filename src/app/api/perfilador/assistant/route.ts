@@ -11,6 +11,7 @@ import {generatePerfiladorContext} from '@/services/perfiladorContextGeneration'
 import {resolvePerfiladorSweepGeography} from '@/services/perfiladorMultimodalSweep';
 import {perfiladorInterestRadius} from '@/utils/perfiladorAnalysisArea';
 import {ASSISTANT_TASKS,parseAssistantResults} from '@/utils/perfiladorAssistant';
+import {DOCUMENT_CLASSIFICATION_CONTRACT_SHA256} from '@/utils/documentClassificationContract';
 export const runtime='nodejs';
 export const maxDuration=180;
 const reply=(v:unknown,status=200)=>NextResponse.json(v,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -42,6 +43,7 @@ export async function POST(request:Request){
    if(typeof body.id!=='string'||!/^[a-f0-9-]{36}$/.test(body.id))return reply({error:'Resultado inválido.'},400);
    const ref=db.doc(`projects/${access.projectId}/assistantAnalyses/${body.id}`);
    const submitted=(await ref.get()).data();
+   if(submitted?.orderedFlowBinding?.stage==='report'&&submitted.origin==='PERFILADOR_MULTIMODAL_SWEEP'&&submitted.documentContractSha256!==DOCUMENT_CLASSIFICATION_CONTRACT_SHA256)throw Error('ASSISTANT_CONTEXT_CHANGED');
    const checkOrdered=async()=>{if(submitted?.contextBasis){try{const basis=await readPerfiladorTaskContext(access.projectId,'capture');if(submitted.contextBasis.schema!=='PERFILADOR_TASK_CONTEXT_V1'||submitted.contextBasis.stage!=='capture'||basis.inputFingerprint!==submitted.contextBasis.inputFingerprint)throw Error('ASSISTANT_CONTEXT_CHANGED');}catch{throw Error('ASSISTANT_CONTEXT_CHANGED');}}if(managedSweep(submitted?.origin)&&!submitted?.orderedFlowBinding)throw Error('ASSISTANT_CONTEXT_CHANGED');if(!submitted?.orderedFlowBinding)return;const binding=submitted.orderedFlowBinding;if(binding.schema!=='ORDERED_FLOW_CONTEXT_V1'||!['scince','denue','multimodal','incidence','gangs','cifa','report'].includes(binding.stage)||(await readOrderedFlowContext(access.projectId,binding.stage)).fingerprint!==binding.inputFingerprint)throw Error('ASSISTANT_CONTEXT_CHANGED');if(Array.isArray(submitted.imageBindings))await assertStoredSweepImagesCurrent(access.projectId,submitted.imageBindings);};
    await checkOrdered();
    await db.runTransaction(async tx=>{
@@ -53,6 +55,7 @@ export async function POST(request:Request){
     if(!result||(result.actorId!==actor&&!managedSweep(result.origin))||result.projectId!==access.projectId||!project||project.deleted||project.lifecycleDeletionPending||['ARCHIVADO','CERRADO','EN REVISIÓN'].includes(project.estado)||project.status==='ARCHIVADO'||result.geographyFingerprint!==resolvePerfiladorSweepGeography(project.canonicalGeography).fingerprint||result.radiusMeters!==perfiladorInterestRadius(project))throw Error('ASSISTANT_CONTEXT_CHANGED');
     const now=new Date().toISOString();
     if(result.supersededBy)throw Error('ASSISTANT_CONTEXT_CHANGED');
+    if(result.orderedFlowBinding?.stage==='report'&&result.origin==='PERFILADOR_MULTIMODAL_SWEEP'&&result.documentContractSha256!==DOCUMENT_CLASSIFICATION_CONTRACT_SHA256)throw Error('ASSISTANT_CONTEXT_CHANGED');
     if(result.reviewed&&(!headRef||currentHeadId===body.id))return;
     if(!result.reviewed)tx.update(ref,{reviewed:true,reviewedBy:actor,reviewedAt:now});
     if(auditRef&&!audit?.exists)tx.create(auditRef,{action:result.origin==='PERFILADOR_CIFA_SWEEP'?'ASSISTANT_CIFA_REVIEWED':'ASSISTANT_MULTIMODAL_REVIEWED',projectId:access.projectId,analysisId:body.id,actorInstitutionalUserId:actor,role:access.actor.role,timestamp:now,queryFingerprint:result.queryFingerprint,inputFingerprint:result.orderedFlowBinding?.inputFingerprint});

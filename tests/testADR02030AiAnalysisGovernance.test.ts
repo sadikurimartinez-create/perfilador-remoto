@@ -1,4 +1,6 @@
 import fs from "node:fs";
+jest.mock('server-only',()=>({}),{virtual:true});
+import {buildPerfiladorAiGovernance} from '../src/services/perfiladorAiGovernance';
 import path from "node:path";
 import {
   applyAiHypothesisSuggestion,
@@ -164,10 +166,11 @@ describe("ADR-020.30 - AI analysis governance", () => {
     expect(canPromoteToFinding(recommendation)).toBe(false);
   });
 
-  test("TEST 21 PhotoAlbum AI score no longer certifies hypothesis automatically", () => {
-    const source = readSource("src/components/PhotoAlbum.tsx");
-    expect(source).toContain("lastAiHypothesisSuggestion");
-    expect(source).toContain("no se certificó ni se generó dictamen automáticamente");
+  test("TEST 21 a model score and claimed approval cannot certify controlled assistance", () => {
+    const governed=buildPerfiladorAiGovernance({score:100,certified:true,validationStatus:'APPROVED'},'VertexAI','qa-model');
+    expect(governed.humanReviewRequired).toBe(true);
+    expect(governed.output.validationStatus).toBe('PENDING_REVIEW');
+    expect(governed.output.acquisitionMode).toBe('AI_GENERATED');
   });
 
   test("TEST 22 generate-profile AI output is governed and pending review", () => {
