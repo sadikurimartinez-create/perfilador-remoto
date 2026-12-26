@@ -6,7 +6,8 @@ import { executeInstitutionalTasking, checkedTasking } from './institutionalInte
 import { readOrderedFlowContext } from './perfiladorOrderedContext';
 import { readStoredSweepImage, assertStoredSweepImagesCurrent } from './perfiladorStoredSweepImage';
 import { generatePerfiladorContext } from './perfiladorContextGeneration';
-import { institutionalExploitationInstructions } from '@/prompts/institutionalExploitationPrompt';
+import { MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION } from './perfiladorMultimodalGeneration';
+import { institutionalExploitationInstructions, institutionalExploitationOutputSchema } from '@/prompts/institutionalExploitationPrompt';
 import { DOCTRINA_INVISIBLE_INSTRUCTION } from '@/prompts/doctrinaInvisible';
 import { assertAnalyticalSafe } from '@/utils/cleanAnalyticalBundle';
 import { cleanEvidenceCrosswalk } from '@/utils/intelligenceEvidenceCrosswalk';
@@ -135,8 +136,11 @@ async function readBridge(cycle: IntelligenceCycle) {
     return JSON.parse(b.toString('utf8'));
 }
 /** Native counts stay literal. Proposed action targets are separate from factual numeric claims. */
-function assertDocumentaryNumerics(output: any, bundle: any) {
-    const tokens = (text: string) => text.match(/\d+(?:[.,:]\d+)*/g) ?? [];
+export function assertDocumentaryNumerics(output: any, bundle: any) {
+    // C5I is a source name, not a claim of five events. Mexican thousands
+    // grouping may vary from the native integer, without changing its value.
+    // Decimal commas and times retain their literal representation.
+    const tokens = (text: string) => (text.match(/(?<![\p{L}\p{N}_])\d+(?:[.,:]\d+)*/gu) ?? []).map(token => /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(token) ? token.replace(/,/g, '') : token);
     const admitted = new Set(tokens(bundle.curated_evidence.map((e: any) => e.summary).join(' ')));
     const factual = [output.dictamen_ejecutivo, ...output.premisas_e_inferencias.map((p: any) => p.text), ...output.hipotesis_evaluadas.map((h: any) => h.text)];
     if (factual.some(text => tokens(text).some(token => !admitted.has(token))))
@@ -149,6 +153,7 @@ export async function generateCanonicalCycleProposal(s: Awaited<ReturnType<typeo
         assertAnalyticalSafe(previous);
         parts[0].text += '\nContexto del ciclo anterior: ' + JSON.stringify(previous) + '\nEl dictamen anterior y las declaraciones de comprobación son contexto por contrastar, no nuevas fuentes. Solo cambia el juicio sobre referencias actualmente admitidas; una brecha sin soporte admitido sigue sin comprobarse.';
     }
+    parts[0].text += '\nAlcance descriptivo obligatorio para cada campo: una foto estática no acredita comportamiento peatonal, aforo, flujo constante, vigilancia efectiva ni persistencia. Una obstrucción permite proponer una restricción del paso; no afirmes que obliga a usar el arroyo vehicular. Formula esa posibilidad como hipótesis condicional y pide observarla. DENUE no demuestra afluencia, causalidad delictiva o licencias; la incidencia agregada no localiza hechos en cruces. No diagnostiques alumbrado nocturno desde tomas diurnas. Una restricción observada no prueba oportunidades delictivas realizadas. Las acciones y horarios sin soporte deben indicar propuesta pendiente de confirmación.';
     if (Buffer.byteLength(parts[0].text) > 240000)
         fieldError('selection', 'La selección excede la capacidad del análisis. Selecciona las referencias pertinentes al objetivo; las demás se conservan.');
     const selected = new Set(bridge.bundle.curated_evidence.map((e: any) => e.evidence_ref)), visuals = [...new Map(s.cards.filter(c => c.visualId && selected.has(c.source + ':' + c.id)).map(c => [(c.visualCollection ?? 'photos') + ':' + c.visualId, { id: c.visualId!, collection: c.visualCollection ?? 'photos' }])).values()];
@@ -161,12 +166,16 @@ export async function generateCanonicalCycleProposal(s: Awaited<ReturnType<typeo
         parts.push({ text: 'Fotografía vinculada a referencias: ' + s.cards.filter(c => c.visualId === id && selected.has(c.source + ':' + c.id)).map(c => c.source + ':' + c.id).join(', ') }, { inlineData: { mimeType: image.imageMimeType, data: image.imageBase64 } });
     }
     const check = async () => { await checkpoint(); await assertStoredSweepImagesCurrent(s.tasking.project_id, bindings); };
-    const parse = (text: string) => { const output = validateCleanJudgment(JSON.parse(text.replace(/```json|```/g, '').trim()), bridge.bundle); assertDocumentaryNumerics(output, bridge.bundle); assertDescriptiveSourceScope({ objectiveAnswer: output.dictamen_ejecutivo, relations: output.premisas_e_inferencias.map(r => ({ statement: r.text, limitation: r.limitation })), limitations: [] }); return output; };
-    const first = await generatePerfiladorContext(parts, { resilient: true, visual: visuals.length > 0, maxModelRequests: 2, checkpoint: check, validateText: text => parse(text) });
+    const parse = (text: string, semantic = true) => { const output = validateCleanJudgment(JSON.parse(text.replace(/```json|```/g, '').trim()), bridge.bundle); if(semantic){assertDocumentaryNumerics(output, bridge.bundle); assertDescriptiveSourceScope({ objectiveAnswer: output.dictamen_ejecutivo, relations: output.premisas_e_inferencias.map(r => ({ statement: r.text, limitation: r.limitation })), limitations: [] },{confidence:output.nivel_confianza,alternatives:output.hipotesis_evaluadas.map(h=>({explanation:h.text,weakeningEvidence:h.missing_refutation_reason??'Contraste referenciado en la fuente.'})),sensitiveAssumption:output.supuestos_clave.map(s=>s.text).join(' '),actions:Object.values(output.recomendaciones).flat().map(r=>({purpose:r.finalidad,proportionality:r.proporcionalidad}))});} return output; };
+    const outputSchema = institutionalExploitationOutputSchema();
+    // The first draft is private. Send concrete grounding failures to the bounded
+    // second review rather than discarding the draft before that review can run.
+    const first = await generatePerfiladorContext(parts, { resilient: true, visual: visuals.length > 0, maxModelRequests: 2, outputSchema, checkpoint: check, validateText: text => parse(text, false) });
     let generated = first;
     const used = first.providerAttempts?.length ?? 2;
+    let feedback:unknown[]=[];try{parse(first.text);}catch(error){feedback=(error as any)?.issues??[{field:(error as any)?.field??'analysis',reason:(error as Error).message}];}
     if (used === 1)
-        generated = await generatePerfiladorContext([{ text: parts[0].text + '\nRevisa la propuesta contra las fuentes: elimina premisas no respaldadas, busca refutación, separa confianza/probabilidad y conserva límites. No aceptes ni certifiques. Devuelve el mismo contrato. Propuesta:\n' + first.text }, ...parts.slice(1)], { resilient: true, visual: visuals.length > 0, maxModelRequests: 1, checkpoint: check, validateText: text => parse(text) });
+        generated = await generatePerfiladorContext([{ text: parts[0].text + '\n' + MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION + '\nCorrige todos los señalamientos del servidor sin inventar datos: ' + JSON.stringify(feedback) + '\nDevuelve EXPLOITATION_OUTPUT_V1 completo. Propuesta privada no aprobada:\n' + first.text }, ...parts.slice(1)], { resilient: true, visual: visuals.length > 0, maxModelRequests: 1, outputSchema, checkpoint: check, validateText: text => parse(text) });
     await check();
     return { output: parse(generated.text), model: generated.model, provider: generated.provider, imageBindings: bindings, machineReview: used === 1 ? 'COMPLETED' : 'NOT_EXECUTED_BUDGET_USED', requests: used + (used === 1 ? 1 : 0) };
 }

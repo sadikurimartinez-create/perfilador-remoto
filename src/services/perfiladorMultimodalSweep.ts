@@ -177,7 +177,7 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
   // This input contract has aggregate incidence and static photographs, not
   // geolocated incident microdata, traffic counts or behavioural observations.
   // Proposed tests may name the missing behaviour without asserting it.
-  const conditional=/\b(?:podr[ií]a|puede|pueden|posible|hip[oó]tesis|verificar|comprobar|confirmar|no permite|no demuestra|sin evidencia)\b/i.test(text);
+  const conditional=/\b(?:podr[ií]an?|puede|pueden|posible|hip[oó]tesis|verificar|comprobar|confirmar|no permite|no demuestra|sin evidencia)\b/i.test(text);
   if(!conditional&&/(?:delitos?|violencia|hechos delictivos?|inciden(?:tes|cia)).{0,100}(?:puntos espec[ií]ficos|cruces concretos|tramos espec[ií]ficos|forma aislada|recurrente)|(?:puntos espec[ií]ficos|tramos espec[ií]ficos).{0,70}(?:delitos?|violencia)/i.test(text))reason='AGGREGATE_INCIDENCE_HAS_NO_EVENT_LOCATION';
   if(!conditional&&/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)/i.test(text))reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';
   if(reason)issues.push({field,reason});
@@ -192,7 +192,7 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
   judgment.alternatives.forEach((a:any,i:number)=>{
    check(a.explanation,'operationalJudgment.alternatives.'+i+'.explanation');
    check(a.weakeningEvidence,'operationalJudgment.alternatives.'+i+'.weakeningEvidence');
-   if(!/\b(?:puede|pueden|podr[ií]a|posible|hip[oó]tesis|si se confirma)\b/i.test(a.explanation))issues.push({field:'operationalJudgment.alternatives.'+i+'.explanation',reason:'ALTERNATIVE_MUST_BE_CONDITIONAL_NOT_A_NEW_FACT'});
+   if(!/\b(?:puede|pueden|podr[ií]an?|posible|hip[oó]tesis|si se confirma)\b/i.test(a.explanation))issues.push({field:'operationalJudgment.alternatives.'+i+'.explanation',reason:'ALTERNATIVE_MUST_BE_CONDITIONAL_NOT_A_NEW_FACT'});
   });
   check(judgment.sensitiveAssumption,'operationalJudgment.sensitiveAssumption');
   judgment.actions.forEach((a:any,i:number)=>{
