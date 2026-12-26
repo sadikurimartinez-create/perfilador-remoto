@@ -198,7 +198,7 @@ export class HeaderFooterManager {
     });
   }
 
-  public static createDefaultFooter(dateText: string, safeName: string, options: { includeDate?: boolean } = {}): Footer {
+  public static createDefaultFooter(dateText: string, safeName: string, options: { includeDate?: boolean; handlingCode?:number } = {}): Footer {
     const footerAlign = this.getAlignment(DEFAULT_COMPOSITION_CONFIG.footerAlignment);
     const prefix = options.includeDate === false ? "" : `${dateText} | `;
     return new Footer({
@@ -212,7 +212,7 @@ export class HeaderFooterManager {
             new TextRun({ children: [PageNumber.CURRENT], color: "5B6573", size: 14, font: "Calibri" }),
             new TextRun({ text: " de ", color: "5B6573", size: 14, font: "Calibri" }),
             new TextRun({ children: [PageNumber.TOTAL_PAGES], color: "5B6573", size: 14, font: "Calibri" }),
-            new TextRun({ text: ` | EXP: ${safeName.slice(0, 30)}`, color: "5B6573", size: 14, font: "Calibri" })
+            new TextRun({ text: ` | EXP: ${safeName.slice(0, 30)}${options.handlingCode?' | Manejo '+options.handlingCode:''}`, color: "5B6573", size: 14, font: "Calibri" })
           ]
         })
       ]

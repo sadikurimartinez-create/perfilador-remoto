@@ -34,6 +34,7 @@ export interface AuthorizedInstitutionalReportSource {
 type Dependencies = {
   diagnosticStage?: (stage: 'REPORT_SOURCE_AUTHORIZATION'|'REPORT_SOURCE_PROJECT_READ'|'REPORT_SOURCE_PROJECT_AVAILABILITY'|'REPORT_SOURCE_GEOGRAPHY_RECONCILIATION'|'REPORT_SOURCE_INPUT_PROJECTION'|'REPORT_SOURCE_EVIDENCE_NORMALIZATION'|'REPORT_SOURCE_SERIALIZATION')=>void;
   authorize: typeof authorizeInstitutionalProjectAccess;
+  readCycle?:(id:string,session:unknown)=>Promise<unknown>;
   readProject: (id: string) => Promise<Record<string, any> | null>;
   readNativeReviewSources:(id:string)=>Promise<NativeReviewSourceProjection>;
 };
@@ -143,6 +144,9 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   const hasPandillasCross=Array.isArray(stored.evidence)&&stored.evidence.some((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS');
   let boundStored=hasPandillasCross?{stored,pandillasCrossReportEvidence:(project.evidence||[]).filter((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS'),currentPandillasCross:project.perfiladorPandillasCross?.fingerprint??null}:stored;
   if((stored.reviewedAssistantAnalyses??[]).some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))boundStored={stored:boundStored,orderedAssistantProjection:{version:'ORDERED_ASSISTANT_SOURCE_SCOPE_V3',excluded:project.reportAnalyticalExclusions,eligible:(project.reviewedAssistantAnalyses??[]).filter((row:any)=>row.orderedFlowBinding).map((row:any)=>({id:row.id,inputFingerprint:row.orderedFlowBinding.inputFingerprint,reviewedAt:row.reviewedAt})).sort((a:any,b:any)=>String(a.id).localeCompare(String(b.id)))}};
+  delete project.serverCanonicalCycle;
+  const cycleReader=deps.readCycle??(overrides.readProject?undefined:async(id:string,session:unknown)=>(await import('./perfiladorIntelligenceCycleService')).resolveAcceptedIntelligenceCycle(id,String(session??'')));
+  if(cycleReader&&project.documentGovernance?.module==='Per'){const admitted=await cycleReader(access.projectId,input.sessionToken);if(admitted){project.serverCanonicalCycle=admitted;boundStored={stored:boundStored,serverCanonicalCycle:admitted};}}
   const sourceFingerprint = `sha256:${createHash("sha256").update(serialized(nativeReviewSources?{stored:boundStored,nativeReviewSources}:boundStored)).digest("hex")}`;
   return { projectId: access.projectId, project: JSON.parse(serialized(project)),
     actor: { uid: `user:${access.actor.institutionalUserId}`, displayName: access.actor.username },

@@ -129,7 +129,8 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
   rows.push(claim);kept.set(parent.sectionId,rows);selected.push(claim);used.add(parent.claimId);seen.add(text);budget[page]-=text.length;
   selection.paragraphs.push({reference:'R'+(selection.paragraphs.length+1),claimId:claim.claimId,sectionId:parent.sectionId as ExecutiveDocumentSectionId,page,originalParagraphIndex:parent.paragraphIndex,sourceClaimId:parent.claimId,sourceSectionId:parent.sectionId,sourceSpan:span});return true;
  };
- const claims=original.narrativeClaims;
+ const canonical=(source.technicalMetadata as any).analyticalCycleBinding;
+ const claims=original.narrativeClaims.filter(c=>!canonical||c.analysisIds.includes(canonical.cycleId)||['initial-hypothesis','territorial-situation','key-evidence'].includes(c.sectionId)).sort((a,b)=>canonical?Number(b.analysisIds.includes(canonical.cycleId))-Number(a.analysisIds.includes(canonical.cycleId)):0);
  const objective=claims.find(c=>c.sectionId==='initial-hypothesis'&&/^Objetivo del an[aá]lisis:/i.test(c.text))??claims.find(c=>c.sectionId==='initial-hypothesis');
  if(objective){const first=[...new Intl.Segmenter('es',{granularity:'sentence'}).segment(objective.text)][0]?.segment.trim()??objective.text;const bounded=first.length<=540?first:first.slice(0,500).replace(/\s+\S*$/,'');add(objective,1,bounded);}
  // Reviewed final analysis has priority. It is already admitted upstream; the
@@ -153,6 +154,13 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
  for(const c of claims.filter(c=>c.sectionId==='decision-implications'))if(!used.has(c.claimId))add(c,7);
  for(const c of claims.filter(c=>c.sectionId==='validated-conclusions'&&!/^No consta/.test(c.text)))if(!used.has(c.claimId))add(c,8);
  for(const r of fragments.filter(r=>/^(?:Limitaci[oó]n del producto|Probabilidad del escenario)/i.test(r.text)))add(r.parent,8,r.text,r.start);
+ if(canonical){
+  const accepted=claims.filter(c=>c.analysisIds.includes(canonical.cycleId));
+  const required=[/^Dictamen operativo:/,/^Confianza en el juicio:/,/^Probabilidad del escenario:/];
+  if(required.some(pattern=>!accepted.some(c=>pattern.test(c.text)&&used.has(c.claimId)))
+   ||!accepted.some(c=>/^Relación territorial/.test(c.text)&&used.has(c.claimId))
+   ||!accepted.some(c=>/^Acción /.test(c.text)&&selection.paragraphs.some(p=>p.sourceClaimId===c.claimId&&p.page===7)))throw Error('CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE');
+ }
  if(!assets['executive-territorial-map']?.data?.byteLength)throw Error('EXECUTIVE_MAP_ASSET_REQUIRED');
  const placements:ExecutiveGeointReportDocumentModel['visualPlacements']=source.visualPlacements.filter(v=>v.visualId==='principal-territorial-map').map(v=>({...v,visualId:'executive-territorial-map',headline:'Síntesis territorial',caption:'Geografía rectora validada sobre cartografía de referencia. Se omiten los puntos de establecimientos del mapa ejecutivo; el anexo conserva la consulta contextual completa.',cartographicMetadata:v.cartographicMetadata?{...v.cartographicMetadata,legendLabel:'Trazo de la geografía rectora; sin puntos DENUE.'}:undefined}));
  if(placements.length!==1)throw Error('P5_BLOCKED:REQUIRED_VISUAL_NOT_SELECTED:principal-territorial-map');

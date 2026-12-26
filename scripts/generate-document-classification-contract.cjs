@@ -19,6 +19,13 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/utils/institutionalExportRedaction.ts','src/services/institutionalVisualAuthorityService.ts','src/document-engine/ChartRenderer.ts',
  'src/prompts/doctrinaInvisible.ts','src/utils/operationalExecutiveProjection.ts','src/services/perfiladorMultimodalGeneration.ts','src/services/perfiladorContextGeneration.ts',
  'src/services/scinceStoredFreshness.ts','src/lib/scinceHumanContextActions.ts',
+ 'src/utils/canonicalCycleDocument.ts','src/utils/perfiladorAnalyticalBridge.ts',
+ 'src/utils/perfiladorCycleSourcePlan.ts','src/utils/perfiladorCycleControls.ts',
+ 'src/services/perfiladorIntelligenceCycleService.ts','src/services/perfiladorCycleDeliveryArtifact.ts',
+ 'src/utils/intelligenceJudgmentValidation.ts','src/utils/intelligenceEvidenceCrosswalk.ts',
+ 'src/prompts/institutionalExploitationPrompt.ts','src/types/perfiladorIntelligenceCycle.ts',
+ 'src/lib/diagnosticAiTransport.ts','src/lib/googleApiFailureDiagnostic.ts',
+ 'src/services/institutionalPrivateReviewSnapshot.ts','src/services/institutionalReportAdminRepository.ts','src/services/institutionalReportReviewContextService.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import {canonicalJsonChunks} from '@/utils/canonicalJsonChunks';
 function semanticHash(value:unknown){const digest=createHash('sha256');for(const bytes of canonicalJsonChunks(value))digest.update(bytes);return digest.digest('hex');}
 import { getInstitutionalAdminDb, getInstitutionalAdminBucket } from "@/lib/firebaseAdmin";
+import {preparePrivateInstitutionalReviewSnapshot} from './institutionalPrivateReviewSnapshot';
 import {encodeInstitutionalReviewSnapshot} from './institutionalReportReviewSnapshot';
 import { isCompleteInstitutionalReportPackage, type InstitutionalReportPackageRepository, type InstitutionalReportPackageStorage,
   type InstitutionalReportPackageManifest, type InstitutionalReportArtifactKey, type InstitutionalReportPackageArtifact } from "./institutionalReportPackageService";
@@ -11,6 +12,8 @@ export class AdminInstitutionalReportPackageRepository implements InstitutionalR
   private db = getInstitutionalAdminDb();
   private ref(projectId: string, packageId: string) { return this.db.collection("projects").doc(projectId).collection("reportPackages").doc(packageId); }
   async reserve(projectId: string, packageId: string, create: (version: number) => InstitutionalReportPackageManifest) {
+    const privateReview=this.generationContext?.documentModel?.technicalMetadata?.analyticalCycleBinding?await preparePrivateInstitutionalReviewSnapshot(projectId,packageId,this.generationContext):undefined;
+    const inputSeals=this.generationContext?{inputHash:semanticHash(this.generationContext.institutionalReportInput),modelHash:semanticHash(this.generationContext.documentModel)}:undefined;
     return this.db.runTransaction(async transaction => {
       const ref = this.ref(projectId, packageId);
       const existing = await transaction.get(ref);
@@ -19,13 +22,13 @@ export class AdminInstitutionalReportPackageRepository implements InstitutionalR
       const version = ((await transaction.get(allocator)).data()?.lastVersion ?? 0) + 1;
       if (!Number.isSafeInteger(version) || version < 1) throw new Error("REPORT_PACKAGE_VERSION_INVALID");
       const manifest = create(version);
-      const reviewSnapshot=manifest.generationScope&&this.generationContext?encodeInstitutionalReviewSnapshot(projectId,packageId,version,this.generationContext):undefined;
+      const reviewSnapshot=privateReview?{...privateReview,packageVersion:version}:manifest.generationScope&&this.generationContext?encodeInstitutionalReviewSnapshot(projectId,packageId,version,this.generationContext):undefined;
       transaction.set(allocator, { lastVersion: version, updatedAt: manifest.createdAt });
       transaction.create(ref, manifest);
       if (this.generationContext) transaction.create(this.db.collection("projects").doc(projectId).collection("reportPackageInputs").doc(packageId), {
         packageId, projectId,
-        inputHash: semanticHash(this.generationContext.institutionalReportInput),
-        modelHash: semanticHash(this.generationContext.documentModel),
+        inputHash: inputSeals!.inputHash,
+        modelHash: inputSeals!.modelHash,
         sourceFingerprint: this.generationContext.sourceAuthority.sourceFingerprint,
         ...(manifest.generationScope?{generationScope:manifest.generationScope}:{}),
         ...(reviewSnapshot?{reviewSnapshot}:{}),

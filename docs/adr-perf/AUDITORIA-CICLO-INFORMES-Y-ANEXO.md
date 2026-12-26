@@ -2,6 +2,8 @@
 
 ## Dictamen
 
+**Actualización del 26 de diciembre de 2026:** la rama de trabajo incorpora la [adenda de conciliación, difusión y retroalimentación](ADENDA-CIERRE-CICLO-CONTROLADO.md). Los hallazgos de abajo documentan la línea base publicada; no deben leerse como la descripción de los nuevos componentes locales. Las pruebas locales no sustituyen su validación productiva. La comprobación conectada quedó bloqueada por HTTP 402 (`RESOURCE_EXHAUSTED`, créditos de prepago de AI Studio agotados); no se inició publicación. No se declara cerrado el cumplimiento operativo de las siete fases.
+
 La presentación y la trazabilidad han mejorado, pero **no se acredita todavía conformidad integral de las siete fases**. Generar un PDF correcto no demuestra evaluación de todos los insumos, aceptación del análisis, difusión autorizada ni impacto operativo. Las dos rutas de análisis existentes requieren conciliación; no se recomienda construir un tercer motor.
 
 Alcance: código publicado en `5d6b14b` y ajuste posterior del anexo de consulta en esta rama. Se revisaron los ADR-PERF-00 a 08, los ocho Documentos Fundamentales y los componentes/rutas citados abajo. Se contrastó la maqueta con el expediente materializado `AO-241126-01-Per`, sin cambiar sus registros o decisiones. El análisis usado en esa prueba sigue pendiente de revisión humana; no es una nueva emisión oficial ni una admisión productiva fresca.

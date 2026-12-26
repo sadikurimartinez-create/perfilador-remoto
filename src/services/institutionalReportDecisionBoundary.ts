@@ -38,12 +38,13 @@ export async function executeInstitutionalReportDecision(operation: string, inpu
       (!input.documentArtifactHash || artifact.sha256 === input.documentArtifactHash)));
   if (!manifest) throw new Error("REPORT_DECISION_SERVER_PACKAGE_REQUIRED");
   const seals = (await getInstitutionalAdminDb().collection("projects").doc(projectId).collection("reportPackageInputs").doc(manifest.packageId).get()).data();
+  if (!seals) throw new Error("REPORT_DECISION_SNAPSHOT_MISMATCH");
   const selectedSourceFingerprint=manifest.generationScope&&resolveSelectedSourceFingerprint?await resolveSelectedSourceFingerprint():undefined;
   assertInstitutionalDecisionSnapshot(manifest,seals,input,projectId,sourceFingerprint,selectedSourceFingerprint);
   const artifact = Object.values(manifest.artifacts).find(item => item?.storagePath === input.documentArtifactReference)!;
   // Generation is a fact of the complete immutable server package, never a browser label.
   const trusted = { ...input, projectId, documentArtifactHash: artifact.sha256,
-    institutionalDocumentModel: { ...input.institutionalDocumentModel, generated: true, status: 'GENERATED',
+    institutionalDocumentModel: { ...input.institutionalDocumentModel,...(manifest.analyticalCycleBinding?{modelId:'PERFILADOR-CYCLE-MODEL-'+seals.modelHash}:{}), generated: true, status: 'GENERATED',
       metadata: { ...input.institutionalDocumentModel.metadata, projectId, generatedAt: input.institutionalReportInput.generatedAt },
       sourceSnapshotId: input.institutionalReportInput.generatedAt } };
   switch (operation) {

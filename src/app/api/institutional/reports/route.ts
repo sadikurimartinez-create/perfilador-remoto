@@ -166,14 +166,16 @@ export async function POST(request: Request) {
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
+    if(error instanceof Error&&error.message==='CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED')return NextResponse.json({error:error.message,fields:[{field:'canonical-intelligence-cycle',code:'HUMAN_ACCEPTANCE_REQUIRED'}],artifactsGenerated:false},{status:409,headers});
+
     if(error instanceof InstitutionalReportVisualCoverageError){
       headers['X-Report-Error-Code']='REPORT_VISUAL_COVERAGE_INCOMPLETE';
       return NextResponse.json({error:'REPORT_VISUAL_COVERAGE_INCOMPLETE',fields:error.fields,artifactsGenerated:false},{status:409,headers});
     }
     const exactCode=error instanceof Error?error.message:'';
-    if(['EXECUTIVE_EDITORIAL_PAGE_RANGE','NON_OPERATIONAL_PROSE','EXECUTIVE_MAP_ASSET_REQUIRED'].includes(exactCode)){
+    if(['EXECUTIVE_EDITORIAL_PAGE_RANGE','NON_OPERATIONAL_PROSE','EXECUTIVE_MAP_ASSET_REQUIRED','CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE'].includes(exactCode)){
       headers['X-Report-Error-Code']=exactCode;
-      return NextResponse.json({error:exactCode,field:exactCode==='EXECUTIVE_EDITORIAL_PAGE_RANGE'?'executiveReport':exactCode==='EXECUTIVE_MAP_ASSET_REQUIRED'?'executiveMap':'operationalNarrative',artifactsGenerated:false},{status:422,headers});
+      return NextResponse.json({error:exactCode,field:exactCode==='CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE'?'canonical-intelligence-cycle':exactCode==='EXECUTIVE_EDITORIAL_PAGE_RANGE'?'executiveReport':exactCode==='EXECUTIVE_MAP_ASSET_REQUIRED'?'executiveMap':'operationalNarrative',artifactsGenerated:false},{status:422,headers});
     }
     if(['TASKING_CONFIRMED_CURRENT_REQUIRED','TASKING_NOT_CONFIRMED','TASKING_ACCESS_DENIED','DOCUMENT_CLASSIFICATION_REQUIRED','DOCUMENT_IDENTITY_INVALID','DOCUMENT_REQUEST_CONFLICT','DOCUMENT_MODULE_CONFLICT','CLASSIFICATION_INPUT_CHANGED','CLASSIFICATION_DECISION_REQUIRED','CLASSIFICATION_AUDIT_INVALID','MULTIMODAL_IMAGE_CHANGED'].includes(exactCode))headers['X-Report-Error-Code']=exactCode;
     // Report only actionable, known WA/tasking states. Unknown failures keep the closed boundary.

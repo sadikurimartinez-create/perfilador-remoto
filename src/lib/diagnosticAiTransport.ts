@@ -1,4 +1,5 @@
 import 'server-only';
+import {googleApiFailureDiagnostic} from './googleApiFailureDiagnostic';
 /** Short connected Google requests reuse their authorized connection and reserve
  * time for another model. The caller validates semantics before success. */
 export async function requestGoogleModelWithFailover(input:{endpoint:string;model:string;headers:Record<string,string>;body:unknown;checkpoint?:()=>Promise<void>;signal?:AbortSignal;deadlineMs?:number;maximumAttempts?:number;attemptTimeoutMs?:number;validate?:(response:Response)=>Promise<void>},fetcher:typeof fetch=fetch,wait:(ms:number)=>Promise<void>=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
@@ -6,7 +7,7 @@ export async function requestGoogleModelWithFailover(input:{endpoint:string;mode
  if(url.protocol!=='https:'||url.search||url.hash||!(/^(generativelanguage\.googleapis\.com|(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com)$/.test(url.hostname)))throw Error('GOOGLE_AI_CONNECTION_INVALID');
  const models=[...new Set([input.model,...(process.env.PERFILADOR_AI_ALTERNATE_MODELS??'gemini-3.1-flash-lite,gemini-3.5-flash').split(',').map(s=>s.trim()).filter(Boolean)])].slice(0,3);
  if(models.some(model=>!/^[A-Za-z0-9_.-]+$/.test(model))||!url.pathname.endsWith('/models/'+input.model+':generateContent'))throw Error('GOOGLE_AI_MODEL_INVALID');
- const deadline=Date.now()+Math.max(1000,Math.min(90000,input.deadlineMs??45000)),plan=[...models,models[models.length-1]].slice(0,input.maximumAttempts===undefined?4:Math.max(1,Math.min(4,Math.floor(input.maximumAttempts)))),attempts:Array<{model:string;httpStatus:number;category:string;validationCode?:string}>=[];
+ const deadline=Date.now()+Math.max(1000,Math.min(90000,input.deadlineMs??45000)),plan=[...models,models[models.length-1]].slice(0,input.maximumAttempts===undefined?4:Math.max(1,Math.min(4,Math.floor(input.maximumAttempts)))),attempts:Array<{model:string;httpStatus:number;category:string;validationCode?:string;apiFailure?:Awaited<ReturnType<typeof googleApiFailureDiagnostic>>}>=[];
  for(let i=0;i<plan.length;i++){
   if(input.signal?.aborted)throw new DOMException('Cancelled','AbortError');
   if(Date.now()+1000>=deadline)break;
@@ -22,7 +23,7 @@ export async function requestGoogleModelWithFailover(input:{endpoint:string;mode
     attempts.push({model,httpStatus:response.status,category:'SUCCESS'});
     return {response,model,attempts};
    }
-   retry=[408,429,500,502,503,504,404].includes(response.status);attempts.push({model,httpStatus:response.status,category:retry?'TRANSIENT':'REJECTED'});await response.body?.cancel();
+   retry=[408,429,500,502,503,504,404].includes(response.status);const secrets=Object.values(input.headers).flatMap(v=>[v,...v.startsWith('Bearer ')?[v.slice(7)]:[]]);const apiFailure=await googleApiFailureDiagnostic(response,secrets);attempts.push({model,httpStatus:response.status,category:retry?'TRANSIENT':'REJECTED',apiFailure});
   }catch(error){
    if(checkpointFailed)throw error;
    if(input.signal?.aborted)throw error;

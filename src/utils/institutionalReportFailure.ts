@@ -1,4 +1,6 @@
 const messages:Record<string,[string,string]>={
+ CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE:['La síntesis aceptada no cabe completa en los apartados esenciales del ejecutivo. Revisa dictamen, incertidumbre, interpretación y acciones; conserva esta edición y prepara una síntesis más breve en un nuevo ciclo.','canonical-intelligence-cycle'],
+ CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED:['Falta el análisis aceptado del ciclo vigente. Abre Revisión analítica, evalúa las fuentes y solicita la aceptación del supervisor; tus datos se conservan.','canonical-intelligence-cycle'],
  EXECUTIVE_MAP_ASSET_REQUIRED:['No se preparó el mapa ejecutivo limpio de esta geografía. Reintenta la preparación visual; no se sustituyó por un mapa con puntos de establecimientos.','institutional-report-downloads'],
  EXECUTIVE_EDITORIAL_PAGE_RANGE:['El ejecutivo no cumple la extensión de 8 a 12 páginas. Revisa la síntesis y la selección visual; el detalle completo se conserva en el anexo.','institutional-report-downloads'],
  NON_OPERATIONAL_PROSE:['El texto contiene una referencia académica incompatible con el informe operativo. Revisa la síntesis; conserva el sustento doctrinal en el respaldo interno.','perfilador-step-album'],

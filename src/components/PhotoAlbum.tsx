@@ -6,6 +6,7 @@ import {PerfiladorFlowSection,PerfiladorReportActions,usePerfiladorWorkflow} fro
 import {registeredSweepProgress} from '@/utils/perfiladorWorkflow';
 import {ReplacedPhotoHistory} from "./ReplacedPhotoHistory";
 import {storedInstitutionalReportDownloadUrl,downloadStoredInstitutionalReport} from '@/utils/downloadStoredInstitutionalReport';
+import {PerfiladorIntelligenceCyclePanel} from './PerfiladorIntelligenceCyclePanel';
 import {InstitutionalReportDownloads} from './InstitutionalReportDownloads';
 import {ReportReadinessIssues} from './ReportReadinessIssues';
 import {focusValidationTarget} from './FieldValidation';
@@ -4043,7 +4044,7 @@ return (
                 {pendingEvidenceState.status==='ERROR'&&<button type="button" onClick={pendingEvidenceState.retry} className="ml-2 underline">Reintentar comprobación</button>}
               </div>}
 
-      {project&&<PerfiladorMultimodalPanel analysisStage="report" projectId={project.id} actorId={String(user?.id||"")} photos={normalizedAlbum} readOnly={isReadOnly||reportGenerationBusy} onBusyChange={setIsPreparingGeoint} revision={JSON.stringify(project)}/>}
+      {project&&<PerfiladorIntelligenceCyclePanel key={project.id} projectId={project.id} readOnly={reportGenerationBusy} planningPending={localPlanningPending} onBusyChange={setIsPreparingGeoint}/>}
       <PerfiladorReportActions><InstitutionalReportDownloads busy={reportGenerationBusy} analysisBusy={isPreparingGeoint} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} /></PerfiladorReportActions>
       <button type="button" className="rounded border border-cyan-600 px-4 py-2" onClick={()=>focusValidationTarget('institutional-report-downloads')}>Ir a los botones PDF y Word</button>
               <PerfiladorFlowSection step="album"><div id="report-readiness-analysis">{!institutionalProducts.readyForInstitutionalReport && (

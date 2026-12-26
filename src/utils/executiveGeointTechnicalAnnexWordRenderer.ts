@@ -295,8 +295,8 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
           first: HeaderFooterManager.createFirstPageHeader(),
         },
         footers: {
-          default: HeaderFooterManager.createDefaultFooter(annexModel.identity.fecha, annexModel.identity.numeroExpediente, { includeDate: false }),
-          first: HeaderFooterManager.createFirstPageFooter(),
+          default: HeaderFooterManager.createDefaultFooter(annexModel.identity.fecha, annexModel.identity.numeroExpediente, { includeDate: false,handlingCode:(annexModel.technicalMetadata.completeSourceDocumentModel?.technicalMetadata as any)?.analyticalCycleBinding?.technicalHandlingCode }),
+          first: annexModel.technicalMetadata.completeSourceDocumentModel?.technicalMetadata.analyticalCycleBinding?.technicalHandlingCode?HeaderFooterManager.createDefaultFooter(annexModel.identity.fecha, annexModel.identity.numeroExpediente, {includeDate:false,handlingCode:annexModel.technicalMetadata.completeSourceDocumentModel?.technicalMetadata.analyticalCycleBinding?.technicalHandlingCode}):HeaderFooterManager.createFirstPageFooter(),
         },
         children,
       },

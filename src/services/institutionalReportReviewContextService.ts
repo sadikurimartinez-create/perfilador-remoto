@@ -5,7 +5,7 @@ import {AdminInstitutionalReportPackageRepository} from './institutionalReportAd
 import {getInstitutionalAdminDb} from '@/lib/firebaseAdmin';
 import {reportContextId} from '@/modules/pandillas/pandillasReportDraftContract';
 import {isCompleteInstitutionalReportPackage} from './institutionalReportPackageService';
-import {decodeInstitutionalReviewSnapshot} from './institutionalReportReviewSnapshot';
+import {readInstitutionalReviewSnapshot} from './institutionalPrivateReviewSnapshot';
 import {assertInstitutionalDecisionSnapshot} from './institutionalReportDecisionSnapshot';
 import {canonicalSemanticValue} from '@/utils/institutionalDocumentSemanticIntegrity';
 export function createInstitutionalReportReviewContextService(overrides:Partial<{
@@ -21,7 +21,7 @@ export function createInstitutionalReportReviewContextService(overrides:Partial<
   const grant=await deps.authorize({sessionToken:token,projectId,action:'GENERATE_REPORT'});if(!grant.allowed||grant.projectId!==projectId||!grant.actor.institutionalUserId)throw Error();
   const manifest=await deps.manifest(projectId,packageId),seals=await deps.seals(projectId,packageId);
   if(!manifest||manifest.projectId!==projectId||manifest.packageId!==packageId||!['GENERATED','CERTIFIED','PUBLISHED'].includes(manifest.state)||!isCompleteInstitutionalReportPackage(manifest))throw Error();
-  const snapshot=decodeInstitutionalReviewSnapshot(seals?.reviewSnapshot,projectId,packageId,manifest.version);
+  const snapshot=await readInstitutionalReviewSnapshot(seals?.reviewSnapshot,projectId,packageId,manifest.version);
   const source=await deps.resolve({projectId,sessionToken:token,...(manifest.generationScope?{includeNativeReviewSources:true}:{})});
   if(source.projectId!==projectId||source.action!=='GENERATE_REPORT'||source.actor.uid!==`user:${grant.actor.institutionalUserId}`)throw Error();
   // Historical review is allowed for the currently authorized reader. Verify

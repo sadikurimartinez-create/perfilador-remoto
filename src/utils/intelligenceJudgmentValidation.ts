@@ -3,9 +3,15 @@ import { OUTPUT,type ExploitationOutput } from '@/types/intelligenceExploitation
 import type { MultisourcePackage } from '@/types/multisourceAnalyticalAssembly';
 import { assertPromptSafe,checkedPackage,exactObject,evidenceRefs,prose,fail } from './intelligenceExploitationContract';
 import {validateHypotheses} from './intelligenceHypothesisContrast';
-import {validateLens} from './intelligenceEvidenceCrosswalk';
+import {cleanEvidenceCrosswalk} from './intelligenceEvidenceCrosswalk';
+import {assertCleanAnalyticalBundle} from './cleanAnalyticalBundle';
+import type {CleanAnalyticalProfile} from '@/types/sourceCuration';
 export function validateJudgment(v:unknown,input:MultisourcePackage):ExploitationOutput{
- const p=checkedPackage(input);assertPromptSafe(v);
+ const p=checkedPackage(input);return validateCleanJudgment(v,p.bundle,p.intelligence_gaps);
+}
+/** Shared judgment validator; the bridge counts documentary references, not native events. */
+export function validateCleanJudgment(v:unknown,bundle:CleanAnalyticalProfile,gaps=bundle.intelligence_gaps):ExploitationOutput{
+ assertCleanAnalyticalBundle(bundle);assertPromptSafe(v);
  exactObject(v,['schema','review_status','status','reason','dictamen_ejecutivo','nivel_confianza','probabilidad_escenario','premisas_e_inferencias','hipotesis_evaluadas','supuestos_clave','recomendaciones','brechas_verificacion']);
  if(v.schema!==OUTPUT||v.review_status!=='PENDING'||!['PROPOSED','INSUFFICIENT'].includes(v.status as string))fail();
  prose(v.reason);prose(v.dictamen_ejecutivo);
@@ -15,7 +21,7 @@ export function validateJudgment(v:unknown,input:MultisourcePackage):Exploitatio
  if(v.nivel_confianza.level==='ALTO')fail('INDEPENDENCE_NOT_ACCREDITED');
  exactObject(v.probabilidad_escenario,['level','reason']);prose(v.probabilidad_escenario.reason);
  if(![null,'MUY_IMPROBABLE','IMPROBABLE','EQUILIBRADO','PROBABLE','MUY_PROBABLE'].includes(v.probabilidad_escenario.level as null|string))fail();
- const refs=new Set(p.bundle.curated_evidence.map(e=>e.evidence_ref));
+ const rows=cleanEvidenceCrosswalk(bundle),refs=new Set(rows.map(e=>e.evidence_ref));
  for(const key of ['premisas_e_inferencias','hipotesis_evaluadas','supuestos_clave','brechas_verificacion'])if(!Array.isArray(v[key])||(v[key] as unknown[]).length>100)fail();
  exactObject(v.recomendaciones,['policial','situacional','interinstitucional']);
  if(v.status==='INSUFFICIENT'){
@@ -26,7 +32,8 @@ export function validateJudgment(v:unknown,input:MultisourcePackage):Exploitatio
   validateHypotheses(v.hipotesis_evaluadas,refs);
  }
  for(const x of v.premisas_e_inferencias as unknown[]){
-  exactObject(x,['evidence_refs','lens','nature','text','limitation']);validateLens(x.lens,x.evidence_refs,p);
+  exactObject(x,['evidence_refs','lens','nature','text','limitation']);evidenceRefs(x.evidence_refs,refs);
+  if(!x.evidence_refs.every(ref=>rows.find(r=>r.evidence_ref===ref)!.eligible_lenses.includes(x.lens as any)))fail('LENS_WITHOUT_PREMISES');
   if(!['CONCLUSION_OPERATIVA','HIPOTESIS_TRABAJO','ESTIMACION'].includes(x.nature as string))fail();
   prose(x.text);prose(x.limitation);
  }
@@ -40,11 +47,11 @@ export function validateJudgment(v:unknown,input:MultisourcePackage):Exploitatio
   }
  }
  if(v.status==='INSUFFICIENT'?actions!==0:actions===0)fail();
- const gaps=v.brechas_verificacion as unknown[];
- if(gaps.length>4||(p.intelligence_gaps.length>0&&gaps.length<2)||(!p.intelligence_gaps.length&&gaps.length))fail('GAP_VERIFICATION_REQUIRED');
+ const checks=v.brechas_verificacion as unknown[];
+ if(checks.length>4||(gaps.length>0&&checks.length<2)||(!gaps.length&&checks.length))fail('GAP_VERIFICATION_REQUIRED');
  const seen=new Set<string>();
- for(const x of gaps){exactObject(x,['gap_code','source','lugar','horario','evidencia_requerida','review_status']);
-  if(x.review_status!=='PENDING'||!p.intelligence_gaps.some(g=>g.code===x.gap_code&&g.source===x.source))fail('UNKNOWN_GAP');
+ for(const x of checks){exactObject(x,['gap_code','source','lugar','horario','evidencia_requerida','review_status']);
+  if(x.review_status!=='PENDING'||!gaps.some(g=>g.code===x.gap_code&&g.source===x.source))fail('UNKNOWN_GAP');
   ['lugar','horario','evidencia_requerida'].forEach(k=>prose(x[k]));
   const key=JSON.stringify(x);if(seen.has(key))fail();seen.add(key);
  }

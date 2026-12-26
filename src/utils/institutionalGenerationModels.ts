@@ -1,3 +1,4 @@
+import {attachCanonicalCycleDocument} from './canonicalCycleDocument';
 import {prepareNativeCanonicalDigest} from './canonicalSemanticDigest';
 import { buildInstitutionalReportInput } from "./institutionalReportPublicationContract";
 import { buildInstitutionalFinalDocumentModels } from "./institutionalFinalDocumentModels";
@@ -119,6 +120,7 @@ export async function buildInstitutionalGenerationModels(payload: any, projectNa
   });
   const { executiveModel, visualComposition, principalTerritorialMapSpec, documentModel } = finalModels;
   institutionalReportInput = finalModels.institutionalReportInput;
+  if(payload.serverCanonicalCycle)attachCanonicalCycleDocument(documentModel,payload.serverCanonicalCycle);
   return { institutionalReportInput, generatedAt, numeroExpediente, projectId, executiveModel, visualComposition, principalTerritorialMapSpec, documentModel, denueAnalyticalPublication,...(payload.documentGovernance?{documentGovernance:payload.documentGovernance}:{}) };
   } catch (cause) {
     throw new ReportModelsBoundaryError(boundaryCode, cause);

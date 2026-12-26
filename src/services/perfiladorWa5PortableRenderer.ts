@@ -1,9 +1,12 @@
 import 'server-only';
+import {createHash} from 'node:crypto';
 import {AlignmentType,Document,Footer,Header,HeadingLevel,ImageRun,PageNumber,Packer,Paragraph,TextRun} from 'docx';
 import {jsPDF} from 'jspdf';
 import {PDFDocument} from 'pdf-lib';
 import type {Product,Visual} from '@/types/doctrinalProductPackage';
 import {sanitizeInstitutionalWaText} from '@/utils/multisourceAnalyticalSafety';
+import {assertInvisibleDoctrine} from '@/prompts/doctrinaInvisible';
+import {assertAnalyticalSafe} from '@/utils/cleanAnalyticalBundle';
 
 const safeA=(text:string)=>{
   if(sanitizeInstitutionalWaText(text,4)!==text||/\b[a-f0-9]{64}\b|doc_b|original_text|[A-Za-z]:[\\/]|(?:src|scripts|artifacts)\//i.test(text))throw Error('WA5_V1_EXECUTIVE_PRIVATE_CONTENT');
@@ -15,10 +18,13 @@ const imageBytes=(v:Visual)=>{
 
 /** Portable PDF has exactly one physical page per approved model page. Word has explicit
  * breaks and conservative bounded content; native Word pagination remains a separate gate. */
-export async function renderWa5PortableProduct(product:Product){
-  if(product.kind==='A'&&(product.pages.length<8||product.pages.length>12))return {state:'EDITORIAL_INSUFFICIENCY' as const,word:Buffer.alloc(0),pdf:Buffer.alloc(0),layout:{pages:0,engine:'jsPDF portable',font:'Helvetica',objectLines:0,captions:[],anchorPages:[],rectorPage:0}};
+export async function renderWa5PortableProduct(product:Product,options:{shortProfile?:'BRIEFING'|'SANITIZED'}={}){
+  const short=options.shortProfile;
+  if(short&&(product.pages.length<1||product.pages.length>(short==='BRIEFING'?1:2)))throw Error('SHORT_DELIVERY_PAGE_LIMIT');
+  if(!short&&product.kind==='A'&&(product.pages.length<8||product.pages.length>12))return {state:'EDITORIAL_INSUFFICIENCY' as const,word:Buffer.alloc(0),pdf:Buffer.alloc(0),layout:{pages:0,engine:'jsPDF portable',font:'Helvetica',objectLines:0,captions:[],anchorPages:[],rectorPage:0}};
   if(!product.pages.length||product.pages.length>120)throw Error('WA5_V1_PAGE_LIMIT');
   const pdf=new jsPDF({unit:'pt',format:'letter',compress:true});
+  if(short){pdf.setCreationDate(new Date(product.identity.date+'T12:00:00Z'));pdf.setFileId(createHash('sha256').update(JSON.stringify({product,short})).digest('hex').slice(0,32));}
   pdf.setProperties({title:product.kind==='A'?'Informe ejecutivo operativo':'Respaldo técnico',subject:product.identity.folio,author:product.identity.institution});
   const pages=product.kind==='A'?product.pages:product.pages.flatMap(page=>{
     const parts:{title:string;lines:string[];visuals:Visual[]}[]=[];let lines:string[]=[];let count=0;
@@ -35,9 +41,10 @@ export async function renderWa5PortableProduct(product:Product){
     if(index)pdf.addPage('letter','portrait');
     const physical=index+1;
     const visible=[page.title,...page.lines,...page.visuals.map(v=>v.caption)];
-    if(product.kind==='A')visible.forEach(safeA);
+    if(product.kind==='A'&&!short)visible.forEach(safeA);
+    if(short)visible.forEach(text=>{assertInvisibleDoctrine(text);assertAnalyticalSafe(text);});
     if(!page.title.trim()||!page.lines.some(line=>line.trim()))throw Error('WA5_V1_EMPTY_PAGE');
-    pdf.setFont('helvetica','bold');pdf.setFontSize(8);pdf.text(`${product.identity.classification} · ${product.identity.institution} · ${product.identity.folio} · v${product.binding.version}`,46,34);
+    pdf.setFont('helvetica','bold');pdf.setFontSize(8);pdf.text(`${product.identity.classification} · ${product.identity.institution} · ${product.identity.folio} · v${product.binding.version}${short?' · Manejo '+product.identity.handling:''}`,46,34);
     pdf.setFontSize(14);pdf.text(page.title,46,64,{maxWidth:520});
     let y=85;
     const heading=new Paragraph({pageBreakBefore:index>0,text:page.title,heading:HeadingLevel.HEADING_1});wordChildren.push(heading);
@@ -63,7 +70,7 @@ export async function renderWa5PortableProduct(product:Product){
     }
     pdf.setFontSize(8);pdf.text(`Página ${physical} de ${pages.length}`,510,760);
   }
-  if(product.kind==='A'&&(![2,3].includes(rectorPage)||objectLines<1||objectLines>6))throw Error('WA5_V1_EDITORIAL_CONTRACT');
+  if(!short&&product.kind==='A'&&(![2,3].includes(rectorPage)||objectLines<1||objectLines>6))throw Error('WA5_V1_EDITORIAL_CONTRACT');
   const header=new Header({children:[new Paragraph({text:`${product.identity.classification} · ${product.identity.institution}`,alignment:AlignmentType.RIGHT})]});
   const footer=new Footer({children:[new Paragraph({children:[new TextRun(`${product.identity.folio} · v${product.binding.version} · ${product.kind} · `),new TextRun({children:[PageNumber.CURRENT]})]})]});
   const word=await Packer.toBuffer(new Document({creator:product.identity.author,title:product.pages[0].title,sections:[{headers:{default:header},footers:{default:footer},children:wordChildren}]}));

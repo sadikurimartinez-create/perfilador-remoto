@@ -11,6 +11,7 @@ const escape=(value:string)=>value.replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;'
 export const documentCoverFields=(g:DocumentGovernance)=>[
  ['Folio del expediente',g.folio],['Versión',documentVersionLabel(g.version)],['Fecha de emisión',new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(g.issuedAt))],
  ['Módulo',DOCUMENT_MODULES[g.module]],['Emitió',g.authorName.trim()],['Clasificación de acceso',g.classification],
+ ...((g as any).handlingCode?[["Código de manejo",String((g as any).handlingCode)],["Audiencia",String((g as any).handlingAudience||'Uso autorizado')]]:[]),
 ];
 export async function loadBrowserDocumentEmblems(module:DocumentGovernance['module'],classification?:DocumentGovernance['classification']):Promise<DocumentEmblems>{
  const values=await Promise.all(['logo-ssp.png','logo-ceipol.png',MODULE_EMBLEMS[module]].map(async name=>{const r=await fetch('/logos/'+name);if(!r.ok)throw Error('DOCUMENT_EMBLEM_UNAVAILABLE');return new Uint8Array(await r.arrayBuffer());}));
@@ -128,6 +129,7 @@ export async function governPdf(bytes:Uint8Array,g:DocumentGovernance,title:stri
   page.drawText(label,{x:width/2-textWidth*.35,y:height/2-textWidth*.35,size:fontSize,font,color:rgb(.17,.29,.4),opacity:.12,rotate:degrees(45)});
   page.drawRectangle({x:40,y:16,width:width-80,height:28,color:rgb(1,1,1)});
   page.drawText(documentVersionId(g),{x:54,y:25,size:8,font,color:rgb(.25,.34,.42)});
+  if((g as any).handlingCode)page.drawText('Manejo '+String((g as any).handlingCode),{x:width/2-25,y:25,size:8,font,color:rgb(.25,.34,.42)});
   const number=`${pdf.getPages().indexOf(page)+1} / ${pdf.getPageCount()}`;page.drawText(number,{x:width-54-font.widthOfTextAtSize(number,8),y:25,size:8,font,color:rgb(.25,.34,.42)});
  }
  pdf.setTitle(title);pdf.setSubject(`${documentVersionId(g)} | ${g.classification}`);pdf.setAuthor(g.authorName);pdf.setModificationDate(new Date(g.issuedAt));

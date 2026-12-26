@@ -11,6 +11,8 @@ import {uniqueInstitutionalParagraphs} from '../src/utils/institutionalEditorial
 import {canonicalDataZipNative} from '../src/utils/institutionalNativeDataArchive';
 import {canonicalSemanticValue} from '../src/utils/institutionalDocumentSemanticIntegrity';
 import {PDFDocument} from 'pdf-lib';
+import {cycleFixture} from './helpers/intelligenceCycleFixture';
+import {attachCanonicalCycleDocument} from '../src/utils/canonicalCycleDocument';
 
 test('print normalization removes exact repeated paragraphs and preserves distinct qualifications',()=>{
  const text='Objetivo humano.\n\nDecisión que apoyará: prevención.\n\nLímite de la fuente.\n\nDecisión que apoyará: prevención.\n\nLímite diferente.';
@@ -56,4 +58,22 @@ test('Perfilador projects an 8–12 page executive and preserves complete source
  expect(built.pdfArtifacts.parity.status).toBe('PASS');
  expect(built.pdfArtifacts.executive.size).toBeGreaterThan(1000);
  expect(JSON.stringify(data)).toBe(before);
+},240000);
+
+test('the common accepted analysis feeds the paired PDF/Word and stays complete in the technical archive',async()=>{
+ const f=p6Fixture('POLYGON',{objectiveOnly:true}),admission=cycleFixture(f.data.projectId),at=f.data.generatedAt;
+ const governance={policy:DOCUMENT_GOVERNANCE_POLICY,module:'Per' as const,initials:'QA',sequence:2,createdAt:at,issuedAt:at,version:2,classification:'Confidencial' as const,authorId:'qa',authorName:'QA · prueba sin emisión',requestId:'qa-common-cycle',folio:documentFolio('QA',at,2,'Per')};
+ const value={cycle:admission.cycle,bridge:admission.bridge},data={...f.data,numeroExpediente:governance.folio,documentGovernance:governance,serverCanonicalCycle:value};
+ f.document.identity.numeroExpediente=governance.folio;attachCanonicalCycleDocument(f.document,value);
+ const models={institutionalReportInput:data,executiveModel:f.executive,visualComposition:f.composition,documentModel:f.document,principalTerritorialMapSpec:f.mapSpec};
+ const source:any={projectId:data.projectId,project:data,actor:{uid:'user:qa',displayName:'QA'},sourceFingerprint:'sha256:'+'a'.repeat(64),action:'GENERATE_REPORT'};
+ const emblems={sspe:readFileSync(resolve('tests/fixtures/p6/logo-ssp.png')),ceipol:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),module:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),watermark:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png'))};
+ const built=await rebuildAuthorizedInstitutionalPackage(source,{now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:{...structuredClone(f.assets),'executive-territorial-map':structuredClone(f.assets['principal-territorial-map'])}}),documentEmblems:emblems});
+ const docx=await JSZip.loadAsync(await built.reportBlob.arrayBuffer()),xml=await docx.file('word/document.xml')!.async('string');
+ expect(xml).toContain(admission.output.dictamen_ejecutivo);
+ expect(xml).toContain('Verificar la continuidad de la acera');
+ expect(built.generationContext.documentModel.technicalMetadata.analyticalCycleBinding.outputHash).toBe(admission.cycle.analysis!.outputHash);
+ const zip=await JSZip.loadAsync(await built.technicalDataBlob!.arrayBuffer()),backing=JSON.parse(await zip.file('institutional-trace.json')!.async('string'));
+ expect(backing.technicalMetadata.acceptedCanonicalAnalyticalBacking.cycle.analysis.output).toEqual(admission.output);
+ const pages=(await PDFDocument.load(await built.pdfArtifacts.executive.arrayBuffer())).getPageCount();expect(pages).toBeGreaterThanOrEqual(8);expect(pages).toBeLessThanOrEqual(12);
 },240000);

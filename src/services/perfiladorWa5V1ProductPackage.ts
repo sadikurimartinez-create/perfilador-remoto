@@ -108,40 +108,8 @@ export async function generatePerfiladorWa5V1Products(input:Input){
       existing.classification!==input.classification||existing.audience!==input.audience)throw Error('WA5_V1_PACKAGE_IMMUTABILITY');
     return {status:'GENERATED' as const,manifest:existing};
   }
-  const prepared=await prepareDoctrinalPackage(input.projectId,input.session,{
-    authority:()=>authority(input,value.edition,value.acceptance),
-    edition:async()=>value.edition,backing:async()=>value.backing,render:renderWa5PortableProduct,
-  });
-  if(prepared.state!=='PREPARED')return {status:'EDITORIAL_INSUFFICIENCY' as const,artifactsGenerated:false};
-  const now=new Date().toISOString(),name=safeFilename(value.edition.identity.folio),buffer=prepared.files;
-  const pdfPages=(await PDFDocument.load(buffer.executivePdf)).getPageCount();
-  if(pdfPages<8||pdfPages>12)throw Error('WA5_V1_EDITORIAL_PAGE_COUNT');
-  const entries=[['executiveReport','EXECUTIVE_REPORT',buffer.executiveWord,'docx'],['executivePdf','EXECUTIVE_PDF',buffer.executivePdf,'pdf'],
-    ['technicalAnnex','TECHNICAL_ANNEX',buffer.technicalWord,'docx'],['technicalAnnexPdf','TECHNICAL_ANNEX_PDF',buffer.technicalPdf,'pdf']] as const;
-  const artifacts={} as Wa5V1ProductManifest['artifacts'];
-  for(const [key,kind,bytes,ext] of entries)artifacts[key]={kind,storagePath:path(input.projectId,input.analysisRef,`${key}.${ext}`),
-    sha256:sha(bytes),sizeBytes:bytes.length,filename:`${name}-v1-${key}.${ext}`};
-  const manifest:Wa5V1ProductManifest={schema:'WA5_V1_DOCTRINAL_PACKAGE_V1',packageId,projectId:input.projectId,
-    analysisRef:input.analysisRef,version:1,state:'GENERATED',classification:input.classification,audience:input.audience,
-    taskingVersion:value.privateData.tasking.version,geographyRevision:value.privateData.tasking.bindings.geography_revision,
-    sourceFingerprint:value.source.sourceFingerprint,editionDigest:digest(value.edition),backingDigest:digest(value.backing),
-    acceptanceDigest:prepared.manifest.acceptance,acceptedBy:value.acceptance.acceptedBy,generatedAt:now,
-    layoutValidation:'PDF_PHYSICAL_WORD_STRUCTURAL_V1',pdfPages,handlingCode:value.edition.identity.handling,artifacts};
-  for(const [key,,bytes,ext] of entries){
-    await authority(input,value.edition,value.acceptance);
-    const artifact=artifacts[key],file=getInstitutionalAdminBucket().file(artifact.storagePath);
-    try{await file.save(bytes,{resumable:false,preconditionOpts:{ifGenerationMatch:0},metadata:{contentType:ext==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',metadata:{sha256:artifact.sha256,analysisRef:input.analysisRef}}});}
-    catch(error:any){if(![409,412].includes(Number(error?.code)))throw error;const [old]=await file.download();
-      // A previous attempt may have persisted this blob before its manifest. Use the
-      // immutable bytes already under custody, never replace them on a retry.
-      artifact.sha256=sha(old);artifact.sizeBytes=old.length;}
-  }
-  await authority(input,value.edition,value.acceptance);
-  try{await ref.create(manifest);}catch(error){const old=(await ref.get()).data() as Wa5V1ProductManifest|undefined;
-    if(!old||old.editionDigest!==manifest.editionDigest||old.backingDigest!==manifest.backingDigest||
-      old.sourceFingerprint!==manifest.sourceFingerprint)throw error;
-    return {status:'GENERATED' as const,manifest:old};}
-  return {status:'GENERATED' as const,manifest};
+  throw Error('WA5_V1_USE_UNIFIED_CYCLE');
+
 }
 
 /** Called before the historical package lookup; returns null only when this is not a V1 package. */

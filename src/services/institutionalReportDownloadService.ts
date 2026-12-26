@@ -10,6 +10,12 @@ export async function authorizeStoredReportDownload(token:string,input:{projectI
  const access=await deps.authorize({sessionToken:token,projectId:input.projectId,action:'READ'});if(!access.allowed)throw Error('REPORT_DOWNLOAD_DENIED');
  const v1=input.format==='ZIP'?null:await authorizePerfiladorWa5V1Download(token,{...input,format:input.format});if(v1)return v1;
  const manifest=await deps.repository().get(input.projectId,input.packageId);if(!manifest||manifest.projectId!==input.projectId||manifest.packageId!==input.packageId||!isCompleteInstitutionalReportPackage(manifest))throw Error('REPORT_DOWNLOAD_UNAVAILABLE');
+ // These are internal review copies. Official deliveries use the cycle endpoint,
+ // with recipient, handling, authorization and a download audit record.
+ if(manifest.analyticalCycleBinding){
+  const supervisor=['ADMIN','SUPER_ADMIN'].includes(access.actor.role);
+  if(input.product==='TECHNICAL'&&!supervisor||!supervisor&&manifest.generatedBy.uid!=='user:'+access.actor.institutionalUserId)throw Error('REPORT_DOWNLOAD_DENIED');
+ }
  const artifact=input.format==='ZIP'?manifest.artifacts.technicalData:input.product==='TECHNICAL'?(input.format==='PDF'?manifest.artifacts.technicalAnnexPdf!:manifest.artifacts.technicalAnnex):(input.format==='PDF'?manifest.artifacts.executivePdf!:manifest.artifacts.executiveReport);
  if(!artifact)throw Error('REPORT_DOWNLOAD_UNAVAILABLE');
  const file=deps.bucket().file(artifact.storagePath),[metadata]=await file.getMetadata();

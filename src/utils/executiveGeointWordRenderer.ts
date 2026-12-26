@@ -541,8 +541,8 @@ export function renderExecutiveGeointWordDocument(
           first: HeaderFooterManager.createFirstPageHeader(),
         },
         footers: {
-          default: HeaderFooterManager.createDefaultFooter(documentModel.identity.fechaEmision, visibleNumeroExpediente, { includeDate: false }),
-          first: HeaderFooterManager.createFirstPageFooter(),
+          default: HeaderFooterManager.createDefaultFooter(documentModel.identity.fechaEmision, visibleNumeroExpediente, { includeDate: false, handlingCode:documentModel.technicalMetadata?.analyticalCycleBinding?.handlingCode }),
+          first: documentModel.technicalMetadata?.analyticalCycleBinding?.handlingCode?HeaderFooterManager.createDefaultFooter(documentModel.identity.fechaEmision, visibleNumeroExpediente, {includeDate:false,handlingCode:documentModel.technicalMetadata?.analyticalCycleBinding?.handlingCode}):HeaderFooterManager.createFirstPageFooter(),
         },
         children,
       },

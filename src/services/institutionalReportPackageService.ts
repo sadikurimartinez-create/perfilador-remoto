@@ -177,6 +177,7 @@ export interface InstitutionalReportPackageArtifact {
 
 export interface InstitutionalReportPackageManifest {
   annexPrintProfile?:typeof COMPACT_ANNEX_PROFILE;
+  analyticalCycleBinding?:ReturnType<typeof import('@/utils/canonicalCycleDocument').canonicalCycleBinding>;
   objectiveNarrativeEdition?:typeof ANALYSIS_OBJECTIVE_NARRATIVE_EDITION;
   documentGovernance?:DocumentGovernance;
   deliveryContract?:'SINGLE_DOCUMENT_V1'|'DUAL_DOCUMENT_V1';
@@ -537,12 +538,17 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   context.documentModel.visualPlacements=context.documentModel.visualPlacements.map((p:any)=>({...p,assetState:context.visualAssetsById[p.visualId]?.data?'ASSET_RENDERED':'ASSET_MISSING'}));
   context.documentModel.semanticIntegrity=reconcileMaterializedDocument(context.documentModel,context.visualAssetsById);trace('AUDIT_RECONCILED');
   const dual=source.project.documentGovernance?.module==='Per'&&!source.reportScope;
+  if(dual&&!overrides.models&&!context.documentModel.technicalMetadata.analyticalCycleBinding)throw Error('CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED');
+  const binding=context.documentModel.technicalMetadata.analyticalCycleBinding;
+  const technicalPresentationGovernance=binding?{...source.project.documentGovernance,handlingCode:binding.technicalHandlingCode,handlingAudience:'Custodia técnica interna'}:source.project.documentGovernance;
+  const presentationGovernance=binding?{...source.project.documentGovernance,handlingCode:binding.handlingCode,handlingAudience:binding.audience}:source.project.documentGovernance;
   const unified=!!source.project.documentGovernance&&source.project.documentGovernance.module!=='Pan'&&!source.reportScope&&!dual;
   if(unified||dual)context.documentModel.technicalMetadata.editorialContract='INSTITUTIONAL_CHAPTERS_V5';
   const audit=context.principalTerritorialMapSpec?.denueRenderAudit;
   const annex=buildExecutiveGeointTechnicalAnnexModel(context.institutionalReportInput,context.executiveModel,context.visualComposition,context.documentModel,{
     denueContextualSummary:audit?{contextualUniverseCount:audit.denueAvailableCount,contextualDisplayedCount:audit.denueRenderedCount,
       selectionPolicy:audit.displayPolicy,methodology:'B.4/B.5 governed contextual cartography',limitations:audit.disclosures,sourceReferences:audit.sourceReferences,traceabilityIds:audit.traceabilityIds}:null});
+  if(dual&&source.project.serverCanonicalCycle){annex.technicalMetadata.acceptedCanonicalAnalyticalBacking=structuredClone(source.project.serverCanonicalCycle);}
   // ADR-PERF-00: a decision product and a separate complete technical backing.
   // Preserve the full model before projecting A; never discard source material.
   if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.printProfile=COMPACT_ANNEX_PROFILE;annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;annex.technicalMetadata.executiveCharts=executiveDescriptiveCharts(annex.sections.flatMap(s=>s.charts??[]));}
@@ -567,24 +573,24 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   if(unified)context.deliveryContract='SINGLE_DOCUMENT_V1';
   const supplement=unified?renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,integrated:true,editorialRevision:'V5',alreadyRenderedVisualIds:['principal-territorial-map','scince-cover-territorial-map'].filter(id=>context.visualAssetsById[id]?.data?.byteLength),alreadyCoveredContent:context.documentModel.sections.flatMap((s:any)=>s.content)}):null;
   const reportPacked=await packRenderedDocument(()=>{
-    const rendered=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...((unified||dual)?{chapterLayout:dual?'DOCTRINAL_V1' as const:'V3' as const,documentGovernance:context.documentGovernance,documentEmblems:context.documentEmblems}:{}),...(supplement?{supplementary:{children:supplement.children,sections:supplement.sectionChildren,...supplement.renderAudit}}:{})});trace('REPORT_RENDERED');
+    const rendered=renderExecutiveGeointWordDocument(context.documentModel,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...((unified||dual)?{chapterLayout:dual?'DOCTRINAL_V1' as const:'V3' as const,documentGovernance:presentationGovernance,documentEmblems:context.documentEmblems}:{}),...(supplement?{supplementary:{children:supplement.children,sections:supplement.sectionChildren,...supplement.renderAudit}}:{})});trace('REPORT_RENDERED');
     context.documentModel.semanticIntegrity=reconcileDocumentSemanticAudit(context.documentModel.semanticIntegrity,rendered.renderAudit,context.documentModel.sections,context.documentModel.visualPlacements);
     assertReconciledDocumentSemanticAudit(context.documentModel.semanticIntegrity);return rendered;
-  },source.project.documentGovernance,'Informe institucional',overrides.documentEmblems,unified||dual);
+  },presentationGovernance,'Informe institucional',overrides.documentEmblems,unified||dual);
   const reportBlob=new Blob([new Uint8Array(reportPacked.bytes)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
   trace('REPORT_DOCX_READY');await overrides.releaseMemory?.();
   const annexPacked=unified?reportPacked:await packRenderedDocument(()=>{
     const rendered=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...(dual?{printProfile:COMPACT_ANNEX_PROFILE,externalCover:true}:{})});
     assertReconciledDocumentSemanticAudit(annex.technicalMetadata.semanticIntegrity);return rendered;
-  },source.project.documentGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined);
+  },technicalPresentationGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined);
   const annexBlob=unified?reportBlob:new Blob([new Uint8Array(annexPacked.bytes)],{type:reportBlob.type});trace('ANNEX_DOCX_READY');await overrides.releaseMemory?.();
-  const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,...(source.project.documentGovernance?{documentGovernance:source.project.documentGovernance}:{}),
+  const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,...(source.project.documentGovernance?{documentGovernance:presentationGovernance}:{}),
     state:'GENERATED' as const,certified:false as const,published:false as const};
   const executive=await renderInstitutionalPdfFromDocx(new Uint8Array(await reportBlob.arrayBuffer()),{...common,kind:'EXECUTIVE_REPORT',documentModel:context.documentModel,...(unified?{integratedDocument:true,dataAppendixModel:annex}:{}),
     requiredVisualIds:unified?[...new Set([...context.documentModel.semanticIntegrity.requiredVisualIds,...institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds)])]:context.documentModel.semanticIntegrity.requiredVisualIds,renderedVisualIds:reportPacked.audit.renderedVisualIds,missingVisualAssetIds:reportPacked.audit.missingVisualAssetIds});
   await overrides.releaseMemory?.();
   trace('EXECUTIVE_PDF_READY');
-  const technical=unified?executive:await renderInstitutionalPdfFromDocx(new Uint8Array(await annexBlob.arrayBuffer()),{...common,kind:'TECHNICAL_ANNEX',documentModel:annex,semanticIntegrity:annex.technicalMetadata.semanticIntegrity,
+  const technical=unified?executive:await renderInstitutionalPdfFromDocx(new Uint8Array(await annexBlob.arrayBuffer()),{...common,documentGovernance:technicalPresentationGovernance,kind:'TECHNICAL_ANNEX',documentModel:annex,semanticIntegrity:annex.technicalMetadata.semanticIntegrity,
     requiredVisualIds:institutionalAnnexRequiredVisualIds(annex,context.documentModel.semanticIntegrity.requiredVisualIds),renderedVisualIds:annexPacked.audit.renderedVisualIds,missingVisualAssetIds:annexPacked.audit.missingVisualAssetIds});
   await overrides.releaseMemory?.();
   trace('ANNEX_PDF_READY');
@@ -743,6 +749,7 @@ export class InstitutionalReportPackageService {
           ...(input.generationContext.deliveryContract==='DUAL_DOCUMENT_V1'?{renderingContract:'DOCTRINAL_EXECUTIVE_8_12_V1' as const}:input.generationContext.documentModel?.technicalMetadata?.editorialContract==='INSTITUTIONAL_CHAPTERS_V5'?{renderingContract:'DECISION_SUMMARY_V2' as const}:{}),
           ...(input.generationContext.deliveryContract?{deliveryContract:input.generationContext.deliveryContract}:{}),
           ...(input.generationContext.documentModel?.technicalMetadata?.objectiveNarrativeEdition?{objectiveNarrativeEdition:input.generationContext.documentModel.technicalMetadata.objectiveNarrativeEdition}:{}),
+          ...(input.generationContext.documentModel?.technicalMetadata?.analyticalCycleBinding?{analyticalCycleBinding:input.generationContext.documentModel.technicalMetadata.analyticalCycleBinding}:{}),
           snapshotHash,
           ...(input.generationContext.lineage?.selectionScope?{generationScope:structuredClone(input.generationContext.lineage.selectionScope)}:{}),
           createdAt,
@@ -914,6 +921,7 @@ export function isCompleteInstitutionalReportPackage(manifest: InstitutionalRepo
     if(manifest.deliveryContract!=='DUAL_DOCUMENT_V1'||!data||data.kind!=='TECHNICAL_DATA'||data.state!=='STORED'||data.sizeBytes<=0||!/^sha256:[a-f0-9]{64}$/i.test(data.sha256)||!data.filename.endsWith('.zip')||Object.entries(manifest.artifacts).some(([key,artifact])=>key!=='technicalData'&&(artifact.storagePath===data.storagePath||artifact.filename===data.filename)))return false;
   }
   if(manifest.deliveryContract!==undefined&&!['SINGLE_DOCUMENT_V1','DUAL_DOCUMENT_V1'].includes(manifest.deliveryContract))return false;
+  if(manifest.analyticalCycleBinding){const b=manifest.analyticalCycleBinding;if(b.schema!=='CANONICAL_CYCLE_DOCUMENT_BINDING_V1'||!Number.isSafeInteger(b.version)||b.version<1||!b.cycleId||!/^[a-f0-9]{64}$/.test(b.outputHash)||!/^[a-f0-9]{64}$/.test(b.inputFingerprint)||!b.acceptedBy||!Number.isFinite(Date.parse(b.acceptedAt))||![1,2,3,4,5].includes(b.handlingCode)||![4,5].includes(b.technicalHandlingCode))return false;}
   if(manifest.deliveryContract==='SINGLE_DOCUMENT_V1'){
     const a=manifest.artifacts,b=a.executiveReport,c=a.technicalAnnex,p=a.executivePdf,q=a.technicalAnnexPdf;
     if(!c||!p||!q||b.storagePath!==c.storagePath||b.filename!==c.filename||b.sha256!==c.sha256||b.sizeBytes!==c.sizeBytes||p.storagePath!==q.storagePath||p.filename!==q.filename||p.sha256!==q.sha256||p.sizeBytes!==q.sizeBytes)return false;

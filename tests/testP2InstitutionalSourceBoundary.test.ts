@@ -2,6 +2,7 @@ jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("@/services/institutionalProjectAccessService", () => ({ authorizeInstitutionalProjectAccess: jest.fn() }));
 jest.mock("@/lib/firebaseAdmin", () => ({ getInstitutionalAdminDb: jest.fn() }));
 import { resolveAuthorizedInstitutionalReportSource } from "../src/services/institutionalReportSourceService";
+import {adminFixture} from './helpers/p8InstitutionalAdminFixture';
 import { getInstitutionalAdminDb } from "../src/lib/firebaseAdmin";
 
 const allowed = { allowed: true, projectId: "p1", actor: { institutionalUserId: "7", username: "Servidor", role: "ADMIN" } };
@@ -37,16 +38,19 @@ describe("P2 GENERATE_REPORT server source boundary", () => {
     const b = await resolveAuthorizedInstitutionalReportSource({ projectId: "p1", sessionToken: "cookie" }, deps({ id: "p1", findings: [{ id: "f1", text: "two" }] }));
     expect(a.sourceFingerprint).not.toEqual(b.sourceFingerprint);
   });
+  test('a browser-written canonical cycle is discarded and only the trusted server reader can admit it',async()=>{
+    const forged={id:'forged',acceptance:{actor:'browser'}};
+    const unavailable=await resolveAuthorizedInstitutionalReportSource({projectId:'p1',sessionToken:'cookie'},deps({id:'p1',documentGovernance:{module:'Per'},serverCanonicalCycle:forged}));
+    expect(unavailable.project.serverCanonicalCycle).toBeUndefined();
+    const trusted={cycle:{id:'server-bound'},bridge:{schema:'trusted-test-port'}};
+    const available=await resolveAuthorizedInstitutionalReportSource({projectId:'p1',sessionToken:'cookie'},{...deps({id:'p1',documentGovernance:{module:'Per'},serverCanonicalCycle:forged}),readCycle:async()=>trusted});
+    expect(available.project.serverCanonicalCycle).toEqual(trusted);expect(available.sourceFingerprint).not.toBe(unavailable.sourceFingerprint);
+  });
   test("default server reader includes persisted subcollections and excludes deleted items", async () => {
-    const collections = jest.fn((name: string) => ({ get: jest.fn(async () => ({ docs: name === "photos" ? [
-      { id: "photo1", data: () => ({ url: "persisted-url", humanValidationStatus: "PENDING_REVIEW" }) },
-      { id: "deleted1", data: () => ({ deleted: true }) },
-    ] : [{ id: "doc1", data: () => ({ type: "application/pdf" }) }] })) }));
-    (getInstitutionalAdminDb as jest.Mock).mockReturnValue({ collection: () => ({ doc: () => ({
-      get: async () => ({ exists: true, id: "p1", data: () => ({ numeroExpediente: "N1" }) }), collection: collections,
-    }) }) });
+    const fixture=adminFixture({'projects/p1':{numeroExpediente:'N1'},'projects/p1/photos/photo1':{url:'persisted-url',humanValidationStatus:'PENDING_REVIEW'},'projects/p1/photos/deleted1':{deleted:true},'projects/p1/documents/doc1':{type:'application/pdf'},'projects/p1/geographicEntities/geo1':{}});
+    (getInstitutionalAdminDb as jest.Mock).mockReturnValue(fixture.db);
     const result = await resolveAuthorizedInstitutionalReportSource({ projectId: "p1", sessionToken: "cookie" }, { authorize: deps().authorize });
-    expect(collections.mock.calls.map(call => call[0])).toEqual(["photos", "documents", "geographicEntities"]);
+    expect(result.project.institutionalGeographicEntityIds).toEqual(['geo1']);
     expect(result.project.photoEvidence).toHaveLength(1);
     expect(result.project.photoEvidence[0]).toMatchObject({ id: "photo1", previewUrl: "persisted-url", humanValidationStatus: "PENDING_REVIEW" });
     expect(result.project.documents[0].id).toBe("doc1");

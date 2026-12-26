@@ -1,4 +1,5 @@
 {
+  "ignoreCommand": "node scripts/ignore-unconfigured-preview.cjs",
   "buildCommand": "node scripts/build-incidence-release.cjs",
   "functions": {
     "src/app/api/institutional/reports/route.ts": {
