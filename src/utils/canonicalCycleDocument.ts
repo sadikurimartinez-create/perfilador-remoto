@@ -26,8 +26,8 @@ export function canonicalOutputParagraphs(a: CanonicalCycleAdmission) {
     ];
 }
 /** Only server-resolved, explicitly accepted data can be attached. Original sections stay in B. */
-export function attachCanonicalCycleDocument(model: ExecutiveGeointReportDocumentModel, admission: CanonicalCycleAdmission) {
-    const binding = canonicalCycleBinding(admission), c = admission.cycle, audit = model.semanticIntegrity!;
+export function attachCanonicalCycleDocument(model: ExecutiveGeointReportDocumentModel, admission: CanonicalCycleAdmission,completeDocumentaryCustody=false) {
+    const binding = {...canonicalCycleBinding(admission),...(completeDocumentaryCustody?{technicalHandlingCode:5 as const}:{})}, c = admission.cycle, audit = model.semanticIntegrity!;
     if (c.projectId !== model.technicalMetadata.sourceProjectId)
         throw Error('CYCLE_DOCUMENT_PROJECT_MISMATCH');
     const referenceId = 'canonical-cycle-' + c.id;

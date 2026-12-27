@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="d29b37017429d37872ef92d278e2ddc24206969b504ed2d4f14cb3e485636306";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="fe9ae8980a417b9da2c51cd446d085ca627f5d4de5ef1528bbbabb99ae2080ef";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -42,6 +42,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "cd9241f5e591a295e9be8f86d6f15a3b2691e45d8ecd6ce8c907b57ccb046ec1"
   },
   {
+    "path": "src/services/institutionalDocumentaryOriginals.ts",
+    "sha256": "4991d22b1ab38159c6535f661edaa2eb5d219f923574891c65c72cd521210820"
+  },
+  {
     "path": "src/services/institutionalEvidenceReviewBoundary.ts",
     "sha256": "2079b59e3f3e0accaf02f130fd743bf38d33b76bef2f00321bfc61b032ce9107"
   },
@@ -59,7 +63,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/institutionalReportPackageService.ts",
-    "sha256": "2d5f19c05fad5a664f7895336e339d8173007de36228cd66f6401cd12b9a6d6c"
+    "sha256": "9883e5d8e1c74c808c142692ef93754978dc0c35c62783fe75ff568f9bbc92bd"
   },
   {
     "path": "src/services/institutionalReportReviewContextService.ts",
@@ -67,11 +71,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/institutionalReportSourceService.ts",
-    "sha256": "68ae0ac7c220b1ff1ee9f1c1194f362f23ff59fac5574c247420cdb32fd2d98c"
+    "sha256": "ef02feb3df470aa9964f6f89b3bb9ed4e4fac261747affc6736e80ec699a7983"
   },
   {
     "path": "src/services/institutionalVisualAuthorityService.ts",
-    "sha256": "f9ba29e25c7e565711feff6782c61a59ea3678122c4083ba39a4c459b449c01d"
+    "sha256": "c7bbc4734d5a3eaf026476ecf41af9b6b837e0c45433196bafe22ed3324f8d1a"
   },
   {
     "path": "src/services/perfiladorAiGovernance.ts",
@@ -123,7 +127,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorIntelligenceCycleService.ts",
-    "sha256": "dc42462eb3ecca01b043f75b86e1a4f877870601d5200c2b0568ad46127a575a"
+    "sha256": "8beb099f63403fa1a34a9299d62422bace196a16e7f6a1cb3b54056748147e15"
   },
   {
     "path": "src/services/perfiladorMultimodalGeneration.ts",
@@ -155,7 +159,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/types/perfiladorIntelligenceCycle.ts",
-    "sha256": "9110f2c70d71d3642b44e277e0baab5a113b94870d8290648a6733677c759c0a"
+    "sha256": "b1d4bfcc51d6ef6acb2332a88db02274a93c2527d20e3c13369b425a5687bec4"
   },
   {
     "path": "src/utils/analysisAreaPolicy.ts",
@@ -163,7 +167,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/canonicalCycleDocument.ts",
-    "sha256": "3bbbf89b17a2fe258c10aedf5db505030ab8b7c02cfb44a38721169048e8a295"
+    "sha256": "08fe876d1bfecfe91e43246d171e2cb63ad677acbb429df56ca81b7855726ead"
   },
   {
     "path": "src/utils/denueCircleScope.ts",
@@ -187,11 +191,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/executiveGeointTechnicalAnnexModel.ts",
-    "sha256": "e8ad26225449cea564207d61d2a57a831482e28c33da26c1c0055678035c6f1a"
+    "sha256": "c1fa68505e0e70d16a925bf6cf2e2a819789630ac495268b0f0e280168273641"
   },
   {
     "path": "src/utils/executiveGeointTechnicalAnnexWordRenderer.ts",
-    "sha256": "1b98f4dd72e9357cf34025320a7f354334f2610fbbb3997c9c03c81023682520"
+    "sha256": "e3afd5a429ed79fa9a09495209871336c6b238d1b4d5e00017877e26519ac7f5"
   },
   {
     "path": "src/utils/executiveGeointWordRenderer.ts",
@@ -231,7 +235,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/institutionalGenerationModels.ts",
-    "sha256": "57545e34fb0db6a1b52ee139603ed53e9b2cdd827d10734fb14b327cc66df0c9"
+    "sha256": "4156bb879b1f0a5da1a8129c000afa0ac60e7b04aaf61972f206e3bca1c7db6d"
   },
   {
     "path": "src/utils/institutionalMultisourceConvergence.ts",
@@ -247,7 +251,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/institutionalTechnicalBacking.ts",
-    "sha256": "7238ae20b0d1dbbc29a1aa1943fe288409654bb52ccc5fa1acc7f2d147f0f5e7"
+    "sha256": "df1f5e146c3e1d896c8ed042465537b500edae3937c45627247c0239cbe89236"
   },
   {
     "path": "src/utils/intelligenceEvidenceCrosswalk.ts",
@@ -259,7 +263,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/operationalExecutiveProjection.ts",
-    "sha256": "6724db506d41f2f87b962325d027698c8a64b42dc47d60f7f63a04a675913eed"
+    "sha256": "1c6cec2752a14157b41a3bea70e181e9b242d52c14825d06175951abe7c92b44"
   },
   {
     "path": "src/utils/operationalTerritorialReading.ts",
@@ -271,7 +275,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorAnalyticalBridge.ts",
-    "sha256": "86b89f583f04d25590f760cc157b0c72f1ee603131d40507f59150c7f422d453"
+    "sha256": "dc77be837b9ef375e087103afc8f03572f385be2b3a2021863ea2e6f650d0b10"
   },
   {
     "path": "src/utils/perfiladorCrimeSelection.ts",
@@ -310,8 +314,16 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "a054825406bf93e279e6c58fe6299c6a9f2bf80c01a4a5cbbe97de69d3c21db8"
   },
   {
+    "path": "src/utils/reportDocumentaryInventory.ts",
+    "sha256": "5b61006776ba007be979139d1edc8e76a881ec0865a63f6e8a8d90898b9b2a1d"
+  },
+  {
     "path": "src/utils/reportReadyGovernance.ts",
     "sha256": "a54a4a2cd5f229f6afc30fa29db8e7d2c55c7eb130f8267771d46106d0c5a700"
+  },
+  {
+    "path": "src/utils/reportVisualCoverageError.ts",
+    "sha256": "5a5ed6055c1069ac131e54362e306e16cfaec0288e21a5f7e61b66db7d0d8fbf"
   },
   {
     "path": "src/utils/scinceCompactSnapshot.ts",
@@ -331,7 +343,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/technicalAnnexConsultationRenderer.ts",
-    "sha256": "70c16be648d99e901d02e41d887dca92e004d05bb6be10278ab7e91782c78127"
+    "sha256": "ec4ca25925b49ecd12238cc8ec9c59712dead6a99f7d97b2cb97e097197b10ac"
   },
   {
     "path": "src/utils/unifiedReportPresentation.ts",

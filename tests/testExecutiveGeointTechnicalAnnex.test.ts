@@ -258,9 +258,11 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
     expect(technical?.content.join(" ")).toContain("Expediente:");
   });
 
-  test("16 no se duplican imagenes por fingerprint cuando es detectable", () => {
+  test("16 capturas distintas conservan sus fichas aunque compartan imagen; el espejo del mismo registro no se duplica", () => {
     const records = annex().sections.find((s) => s.sectionId === "evidence-inventory")?.records || [];
-    expect(records.filter((record) => record.visualReference === "asset://photo-1")).toHaveLength(1);
+    expect(records.filter((record) => record.visualReference === "asset://photo-1").map(r=>r.recordId)).toEqual(['ev-1','ev-dup']);
+    const value=input();value.evidence=[value.evidence[0],structuredClone(value.evidence[0])];
+    expect(annex(value).sections.find(s=>s.sectionId==='field-photographs')!.records).toHaveLength(1);
   });
 
   test("17 anexo no muta input", () => {
@@ -415,7 +417,7 @@ describe("Fase F - ExecutiveGeointTechnicalAnnex", () => {
     const fake = { id: "fake", imageUrl: "asset://photo", isStreetView: true, traceabilityIds: ["trace-fake"] };
     const model = annex(input({ streetView: [fake], evidence: input().evidence }));
     expect(model.sections.find((s) => s.sectionId === "street-view")?.records).toHaveLength(0);
-    expect(model.sections.find((s) => s.sectionId === "field-photographs")?.records).toHaveLength(1);
+    expect(model.sections.find((s) => s.sectionId === "field-photographs")?.records).toHaveLength(2);
     expect(model.sections.find((s) => s.sectionId === "street-view")?.content).toContain("NO DISPONIBLE EN EL EXPEDIENTE");
     expect(annex(input({ streetView: [{ ...fake, url: "https://example.org/streetview.png" }] }))
       .sections.find((s) => s.sectionId === "street-view")?.records).toHaveLength(0);

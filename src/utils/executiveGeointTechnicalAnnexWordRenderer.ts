@@ -179,7 +179,7 @@ function renderSection(
     ...(section.sectionId === 'scince' ? renderScinceFacts(section.facts) : renderFactTable(section.facts)),
     ...renderGovernedTables(section.tables),
     ...(section.tables.some(table=>/^Cuadro [12]\./.test(table.headers[0]))?[para('Cifras aproximadas del entorno en 2020; pueden incluir población fuera del área. Edad, vivienda y servicios conservan su año censal. «Al menos» indica información incompleta. En el cuadro urbano se cuentan manzanas según la presencia del servicio en sus calles. «No especificado» y «No aplica» se conservan por separado. Detalle y fuentes en los datos integrados.',{size:16})]:[]),
-    ...(["field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)
+    ...(["documentary-captures", "field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)
       ? []
       : renderRecords(section.records)),
   ];
@@ -198,7 +198,7 @@ function renderSection(
       missingVisualAssetIds.push(id);
     }
   }
-  if (["field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)) {
+  if (["documentary-captures", "field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)) {
     for (const record of section.records) {
       const asset = assets[record.recordId];
       if(inheritedVisualIds.has(record.recordId)){children.push(...renderEvidenceDossier(record),para('Referencia gráfica incorporada en el apartado de evidencia de este informe.'));continue;}
@@ -275,7 +275,7 @@ export function renderExecutiveGeointTechnicalAnnexWordDocument(
   }
   if (options.exportMode !== "DRAFT") {
     const required = annexModel.technicalMetadata.semanticIntegrity!.requiredVisualIds;
-    const nativeIds = annexModel.sections.filter(section => ["field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)).flatMap(section => section.records.map(record => record.recordId));
+    const nativeIds = annexModel.sections.filter(section => ["documentary-captures", "field-photographs", "street-view", "incidence", "temporal-comparisons"].includes(section.sectionId)).flatMap(section => section.records.map(record => record.recordId));
     for (const id of [annexModel.executiveReportReference.principalMapId, ...nativeIds.filter(id => required.includes(id))]) {
       if (!renderedVisualIds.includes(id) || missingVisualAssetIds.includes(id)) throw new Error(`P5_BLOCKED:REQUIRED_VISUAL_NOT_RENDERED:${id}`);
     }

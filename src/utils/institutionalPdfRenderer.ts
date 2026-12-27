@@ -36,9 +36,9 @@ export interface InstitutionalPdfRenderResult {
   trace: InstitutionalPdfTrace;
   parity: { status: "PASS"; sourceDocxSha256: string; pdfSha256: string; textBlocks: string[]; imageHashes: string[]; visualIds: string[]; pageCount: number; format: "LETTER"; orientation: "PORTRAIT" };
 }
-export function institutionalAnnexRequiredVisualIds(annex: { executiveReportReference: { principalMapId: string }; sections: Array<{ sectionId: string; records: Array<{ recordId: string }>; charts?:Array<{visualId:string}> }> }, executiveRequiredIds: string[]): string[] {
-  const records = annex.sections.filter(section => ["field-photographs", "street-view", "incidence"].includes(section.sectionId)).flatMap(section => section.records);
-  return [...new Set([annex.executiveReportReference.principalMapId, ...annex.sections.flatMap(section=>(section.charts||[]).map(chart=>chart.visualId)), ...records.filter(record => executiveRequiredIds.includes(record.recordId)).map(record => record.recordId), ...annex.sections.filter(section => section.sectionId === "temporal-comparisons").flatMap(section => section.records.map(record => record.recordId))])];
+export function institutionalAnnexRequiredVisualIds(annex: { executiveReportReference: { principalMapId: string }; sections: Array<{ sectionId: string; records: Array<{ recordId: string;visualReference?:string|null }>; charts?:Array<{visualId:string}> }> }, executiveRequiredIds: string[]): string[] {
+  const records = annex.sections.filter(section => ["field-photographs", "street-view", "incidence","temporal-comparisons"].includes(section.sectionId)).flatMap(section => section.records);
+  return [...new Set([annex.executiveReportReference.principalMapId,...annex.sections.filter(s=>s.sectionId==='documentary-captures').flatMap(s=>s.records.map(r=>r.recordId)), ...annex.sections.flatMap(section=>(section.charts||[]).map(chart=>chart.visualId)), ...records.filter(record => record.visualReference||executiveRequiredIds.includes(record.recordId)).map(record => record.recordId)])];
 }
 const children = (node: Element | undefined, name?: string): Element[] => (node?.elements || []).filter(item => !name || item.name === name);
 function descendants(node: Element | undefined, name: string): Element[] {
@@ -485,7 +485,10 @@ export async function renderInstitutionalPdfFromDocx(bytes: Uint8Array, trace: I
     data=new Uint8Array(await governPdf(data,trace.documentGovernance,trace.kind==='EXECUTIVE_REPORT'?'Informe institucional':'Anexo técnico',logos,true,['INSTITUTIONAL_CHAPTERS_V3','INSTITUTIONAL_CHAPTERS_V4','INSTITUTIONAL_CHAPTERS_V5'].includes((trace.documentModel as any)?.technicalMetadata?.editorialContract||'')));
   }
   const attachment=await scinceDataAttachment(trace,true);
-  if(attachment){const document=await PDFDocument.load(data,{updateMetadata:false});await document.attach(attachment,"Datos-SCINCE.zip",{mimeType:"application/zip",description:"Detalle completo de datos y fuentes SCINCE",creationDate,modificationDate:creationDate});
+  const technicalBacking=trace.kind==='TECHNICAL_ANNEX'?await (await JSZip.loadAsync(bytes)).file('institutional-backing.zip')?.async('uint8array'):undefined;
+  if(attachment||technicalBacking){const document=await PDFDocument.load(data,{updateMetadata:false});
+    if(attachment)await document.attach(attachment,"Datos-SCINCE.zip",{mimeType:"application/zip",description:"Detalle completo de datos y fuentes SCINCE",creationDate,modificationDate:creationDate});
+    if(technicalBacking)await document.attach(technicalBacking,'Datos-completos.zip',{mimeType:'application/zip',description:'El mismo respaldo íntegro del Word: datos, contextos y originales documentales. Conserva su manejo y clasificación.',creationDate,modificationDate:creationDate});
     const ref=document.catalog.get(PDFName.of('Metadata'));
     if(ref instanceof PDFRef){const stream=document.context.lookup(ref);if(stream instanceof PDFRawStream)document.context.assign(ref,document.context.flateStream(decodePDFRawStream(stream).decode(),{Type:'Metadata',Subtype:'XML'}));}
     data=new Uint8Array(await document.save({useObjectStreams:true}));}

@@ -26,7 +26,7 @@ import {executeInstitutionalReportDecision} from '../src/services/institutionalR
 import {resolveAuthorizedInstitutionalReportSource} from '../src/services/institutionalReportSourceService';
 import {readAcceptedPerfiladorWa5V1Private} from '../src/services/perfiladorWa5V1Integration';
 import {resolveAnalyticalTechnicalAnnex} from '../src/services/analyticalTechnicalAnnex';
-import {intelligenceCycleCommand,resolveAcceptedIntelligenceCycle,authorizeCycleDeliveryDownload} from '../src/services/perfiladorIntelligenceCycleService';
+import {intelligenceCycleCommand,resolveAcceptedIntelligenceCycle,authorizeCycleDeliveryDownload,generateCanonicalCycleProposal} from '../src/services/perfiladorIntelligenceCycleService';
 import {cycleFixture,at} from './helpers/intelligenceCycleFixture';
 import {adminFixture} from './helpers/p8InstitutionalAdminFixture';
 import {cycleHash} from '../src/utils/perfiladorAnalyticalBridge';
@@ -53,6 +53,13 @@ function setup(){
  return {...f,db,files,seedCycle,manifest,issue,signed};
 }
 beforeEach(()=>jest.clearAllMocks());
+test('visual synthesis accepts more than six selected photographs and preserves collection identity',async()=>{
+ const f=setup(),ref=f.bridge.bundle.curated_evidence[0].evidence_ref;
+ const cards=Array.from({length:9},(_,i)=>({...f.cards[0],id:ref.slice(ref.indexOf(':')+1),source:ref.split(':')[0],visualId:'image-'+i,visualCollection:i===8?'documents':'photos'}));
+ await generateCanonicalCycleProposal({tasking:f.tasking,cards} as any,f.bridge,async()=>{});
+ expect(readStoredSweepImage).toHaveBeenCalledTimes(9);expect(readStoredSweepImage).toHaveBeenCalledWith(projectId,'image-8','documents');
+ const parts=(generatePerfiladorContext as jest.Mock).mock.calls[0][0];expect(parts.filter((p:any)=>p.inlineData)).toHaveLength(9);
+});
 test('an unqualified rival cannot turn commercial presence into a new causal fact',async()=>{const f=setup();await command('START');const view=await command('READ',{query:'',source:'',offset:0});await command('EVALUATE',{inputFingerprint:view.inputFingerprint,choice:f.evaluation.choices});const bad=structuredClone(f.output);bad.hipotesis_evaluadas[1].text='La presencia de establecimientos comerciales es la causa directa de los incidentes.';(generatePerfiladorContext as jest.Mock).mockResolvedValue({text:JSON.stringify(bad),provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{},{}]});await expect(command('ANALYZE')).rejects.toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');expect((await command('READ',{query:'',source:'',offset:0})).cycle.analysis).toBeUndefined();});
 test.each([true,false])('private first-pass grounding failures reach review; only a corrected final result can persist (%s)',async repaired=>{const f=setup();await command('START');const view=await command('READ',{query:'',source:'',offset:0});await command('EVALUATE',{inputFingerprint:view.inputFingerprint,choice:f.evaluation.choices});const bad={...structuredClone(f.output),dictamen_ejecutivo:'La iluminación deficiente incrementa la exposición del territorio.'},reply=(output:any)=>({text:JSON.stringify(output),provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{httpStatus:200,category:'SUCCESS'}]});(generatePerfiladorContext as jest.Mock).mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(repaired?f.output:bad));if(repaired){const result=await command('ANALYZE');expect(result.cycle.analysis.output).toEqual(f.output);}else{await expect(command('ANALYZE')).rejects.toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');expect((await command('READ',{query:'',source:'',offset:0})).cycle.analysis).toBeUndefined();}expect(generatePerfiladorContext).toHaveBeenCalledTimes(2);expect((generatePerfiladorContext as jest.Mock).mock.calls[1][0][0].text).toContain('CURRENT_LIGHTING_UNVERIFIED');});
 test('native factual counts allow Mexican thousands formatting and source labels without accepting invented amounts',async()=>{const {assertDocumentaryNumerics}=await import('../src/services/perfiladorIntelligenceCycleService');const bundle={curated_evidence:[{summary:'Total de registros: 1183. Unidades: 835.'}]},output={dictamen_ejecutivo:'C5I conserva 1,183 registros y DENUE 835 unidades.',premisas_e_inferencias:[],hipotesis_evaluadas:[]};expect(()=>assertDocumentaryNumerics(output,bundle)).not.toThrow();for(const text of ['Se registran 1,184 reportes.','Se registran 1,18 reportes.','Se contabilizan 10km de recorrido.'])expect(()=>assertDocumentaryNumerics({...output,dictamen_ejecutivo:text},bundle)).toThrow('CYCLE_UNSUPPORTED_NUMERIC_CLAIM');});

@@ -10,7 +10,9 @@ import {documentFolio,DOCUMENT_GOVERNANCE_POLICY} from '../src/utils/documentGov
 import {uniqueInstitutionalParagraphs} from '../src/utils/institutionalEditorialPolish';
 import {canonicalDataZipNative} from '../src/utils/institutionalNativeDataArchive';
 import {canonicalSemanticValue} from '../src/utils/institutionalDocumentSemanticIntegrity';
-import {PDFDocument} from 'pdf-lib';
+import {PDFDocument,PDFName,PDFDict,PDFArray,PDFRawStream,decodePDFRawStream} from 'pdf-lib';
+import {buildReportDocumentaryInventory} from '../src/utils/reportDocumentaryInventory';
+import {materializeDocumentaryOriginals} from '../src/services/institutionalDocumentaryOriginals';
 import {cycleFixture} from './helpers/intelligenceCycleFixture';
 import {attachCanonicalCycleDocument} from '../src/utils/canonicalCycleDocument';
 
@@ -29,14 +31,16 @@ test('native backing preserves every canonical source value including shared sub
 test('Perfilador projects an 8–12 page executive and preserves complete source material in the separate annex',async()=>{
  const f=p6Fixture('POLYGON',{objectiveOnly:true}),at=f.data.generatedAt;
  const governance={policy:DOCUMENT_GOVERNANCE_POLICY,module:'Per' as const,initials:'QA',sequence:1,createdAt:at,issuedAt:at,version:1,classification:'Confidencial' as const,authorId:'qa',authorName:'Analista QA',requestId:'qa-full-report',folio:documentFolio('QA',at,1,'Per')};
- const data={...f.data,numeroExpediente:governance.folio,documentGovernance:governance};
+ const attached=await PDFDocument.create();attached.addPage([100,100]);const originalBytes=await attached.save();
+ const documentaryInventory=buildReportDocumentaryInventory({documents:[{id:'original-pdf',type:'application/pdf',name:'Anexo original.pdf',context:'Contexto íntegro del anexo original para el analista.',storagePath:'projects/'+f.data.projectId+'/documents/original.pdf'}]},f.data.projectId);
+ const data={...f.data,numeroExpediente:governance.folio,documentGovernance:governance,documentaryInventory};
  // P6 provides admitted document/visual models; this test exercises their final
  // composition, not source authorization or a new admission decision.
  f.document.identity.numeroExpediente=governance.folio;
  const models={institutionalReportInput:data,executiveModel:f.executive,visualComposition:f.composition,documentModel:f.document,principalTerritorialMapSpec:f.mapSpec};
  const before=JSON.stringify(data),source:any={projectId:data.projectId,project:data,actor:{uid:'user:qa',displayName:'Analista QA'},sourceFingerprint:'sha256:'+'a'.repeat(64),action:'GENERATE_REPORT'};
  const emblems={sspe:readFileSync(resolve('tests/fixtures/p6/logo-ssp.png')),ceipol:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),module:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png')),watermark:readFileSync(resolve('tests/fixtures/p6/logo-ceipol.png'))};
- const built=await rebuildAuthorizedInstitutionalPackage(source,{now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:{...structuredClone(f.assets),'executive-territorial-map':structuredClone(f.assets['principal-territorial-map'])}}),documentEmblems:emblems});
+ const built=await rebuildAuthorizedInstitutionalPackage(source,{originals:(items,id)=>materializeDocumentaryOriginals(items,id,async()=>originalBytes),now:()=>at,models:async()=>({...models,projectId:data.projectId,generatedAt:at,numeroExpediente:governance.folio}),visuals:async()=>({visualAssetsById:{...structuredClone(f.assets),'executive-territorial-map':structuredClone(f.assets['principal-territorial-map'])}}),documentEmblems:emblems});
  const zip=await JSZip.loadAsync(await built.reportBlob.arrayBuffer()),xml=await zip.file('word/document.xml')!.async('string');
  expect(xml).toContain('INFORME EJECUTIVO OPERATIVO');
  expect(xml).not.toContain('0. Hipótesis inicial y trazabilidad');
@@ -45,6 +49,14 @@ test('Perfilador projects an 8–12 page executive and preserves complete source
  expect(built.technicalDataBlob?.type).toBe('application/zip');
  expect(Buffer.from(await built.technicalDataBlob!.arrayBuffer())).toEqual(await annexZip.file('institutional-backing.zip')!.async('nodebuffer'));
  const backing=await JSZip.loadAsync(await built.technicalDataBlob!.arrayBuffer());
+ expect(await backing.file('originales/documentary-documents-original-pdf.bin')!.async('uint8array')).toEqual(originalBytes);
+ expect(annexXml).toContain('Contexto íntegro del anexo original para el analista.');
+ const pdf=await PDFDocument.load(await built.pdfArtifacts.annex.arrayBuffer());
+ const embedded=pdf.catalog.lookup(PDFName.of('Names'),PDFDict).lookup(PDFName.of('EmbeddedFiles'),PDFDict).lookup(PDFName.of('Names'),PDFArray);
+ let pdfBacking:Uint8Array|undefined;
+ for(let i=0;i<embedded.size();i+=2){const name:any=pdf.context.lookup(embedded.get(i));if(name.decodeText()==='Datos-completos.zip'){
+   const spec=pdf.context.lookup(embedded.get(i+1),PDFDict),stream=spec.lookup(PDFName.of('EF'),PDFDict).lookup(PDFName.of('F'),PDFRawStream);pdfBacking=decodePDFRawStream(stream).decode();}}
+ expect(pdfBacking).toEqual(new Uint8Array(await built.technicalDataBlob!.arrayBuffer()));
  const complete=JSON.parse(await backing.file('institutional-trace.json')!.async('string'));
  expect(complete.sections).toEqual(built.generationContext.annexModel.sections);
  expect(backing.file('LEEME.txt')).not.toBeNull();

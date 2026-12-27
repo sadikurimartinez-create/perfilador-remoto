@@ -11,7 +11,7 @@ export type EvidenceCard = {
     summary: string;
     place: string | null;
     visualId?: string;
-    visualCollection?: 'photos' | 'intelligence_cycle_evidence';
+    visualCollection?: 'photos' | 'documents' | 'intelligence_cycle_evidence';
     limitation: string;
 };
 export type EvaluationChoice = {

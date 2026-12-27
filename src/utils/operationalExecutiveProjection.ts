@@ -166,6 +166,8 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
  if(placements.length!==1)throw Error('P5_BLOCKED:REQUIRED_VISUAL_NOT_SELECTED:principal-territorial-map');
  pages[1].visualIds.push(placements[0].visualId);
  const photos=annex.sections.filter(s=>s.sectionId==='field-photographs').flatMap(s=>s.records).filter(r=>r.visualReference).slice(0,6);
+ const gallery=annex.sections.find(s=>s.sectionId==='documentary-captures')?.records??[];
+ if(gallery.length)pages[4].notes.push('Selección para la decisión. El anexo técnico de esta misma versión contiene la galería documental completa de '+gallery.length+' capturas con sus contextualizaciones íntegras.');
  for(const [index,record] of photos.entries()){
   const old=source.visualPlacements.find(v=>v.visualId===record.recordId);
   const location=record.locationLabel||'Fotografía '+(index+1);

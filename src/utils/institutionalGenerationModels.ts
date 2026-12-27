@@ -120,7 +120,7 @@ export async function buildInstitutionalGenerationModels(payload: any, projectNa
   });
   const { executiveModel, visualComposition, principalTerritorialMapSpec, documentModel } = finalModels;
   institutionalReportInput = finalModels.institutionalReportInput;
-  if(payload.serverCanonicalCycle)attachCanonicalCycleDocument(documentModel,payload.serverCanonicalCycle);
+  if(payload.serverCanonicalCycle)attachCanonicalCycleDocument(documentModel,payload.serverCanonicalCycle,!!institutionalReportInput.documentaryInventory?.length);
   return { institutionalReportInput, generatedAt, numeroExpediente, projectId, executiveModel, visualComposition, principalTerritorialMapSpec, documentModel, denueAnalyticalPublication,...(payload.documentGovernance?{documentGovernance:payload.documentGovernance}:{}) };
   } catch (cause) {
     throw new ReportModelsBoundaryError(boundaryCode, cause);

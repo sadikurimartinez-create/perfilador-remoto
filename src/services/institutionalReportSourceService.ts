@@ -1,4 +1,5 @@
 import {materializeWorkflowReferences} from './perfiladorWorkflowMinimum';
+import {buildReportDocumentaryInventory} from '@/utils/reportDocumentaryInventory';
 import {isSharedIncidenceReportSchema,SHARED_INCIDENCE_REPORT_SCHEMA,sharedIncidenceScopeMatches} from '@/utils/sharedIncidenceReportSnapshot';
 import {readPersistedAnalysisObjective} from '@/services/institutionalAnalysisObjective';
 import {filterCurrentOrderedAnalyses} from '@/services/perfiladorOrderedContext';
@@ -53,7 +54,7 @@ const defaults: Dependencies = {
     const reference = getInstitutionalAdminDb().collection("projects").doc(id);
     const snapshot = await reference.get();
     if (!snapshot.exists) return null;
-    const [photos, documents, geographicEntities, temporal, assistant,analysisObjective] = await Promise.all([reference.collection("photos").get(), reference.collection("documents").get(), reference.collection("geographicEntities").get(), reference.collection("geoint_temporal_comparisons").get(), reference.collection('assistantAnalyses').where('reviewed','==',true).get(),readPersistedAnalysisObjective(id)]);
+    const [photos, documents, geographicEntities, temporal, assistant,analysisObjective,cycleEvidence] = await Promise.all([reference.collection("photos").get(), reference.collection("documents").get(), reference.collection("geographicEntities").get(), reference.collection("geoint_temporal_comparisons").get(), reference.collection('assistantAnalyses').where('reviewed','==',true).get(),readPersistedAnalysisObjective(id),reference.collection('intelligence_cycle_evidence').get()]);
     const sourceProject={...snapshot.data()};delete sourceProject.analysisObjective;delete sourceProject.analysisObjectiveStatus;
     const rawSources=new Map<string,any>([...photos.docs.map(doc=>['photos/'+doc.id,doc.data()] as [string,any]),...documents.docs.map(doc=>['documents/'+doc.id,doc.data()] as [string,any])]);
     const observations=await materializePerfiladorContextObservations(id,sourceProject,getInstitutionalAdminDb(),rawSources);
@@ -61,6 +62,7 @@ const defaults: Dependencies = {
     return { ...admitted, id: snapshot.id,...(analysisObjective?{analysisObjective}:{}), institutionalGeographicEntityIds: geographicEntities.docs.map(doc => doc.id).sort(),
       reviewedAssistantAnalyses: assistant.docs.map(doc=>({...doc.data(),id:doc.id})),
       storedTemporalComparisons: temporal.docs.map(doc => ({ ...doc.data(), id: doc.id })),
+      institutionalCycleEvidence:cycleEvidence.docs.map(doc=>({...doc.data(),id:doc.id})),
       album: photos.docs.map(doc => ({ ...doc.data(), id: doc.id })).filter((item: Record<string, unknown>) => item.deleted !== true),
       documents: documents.docs.map(doc => ({ ...doc.data(), id: doc.id })).filter((item: Record<string, unknown>) => item.deleted !== true) };
   },
@@ -106,6 +108,10 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   if(stored.iaAnalysis)stored.iaAnalysis=await decodeScinceAnalysisFromStorage(stored.iaAnalysis);
   if(stored.denueContextRef){const context=await readPerfiladorDenueContext(access.projectId,stored);stored.denuePois=context.pois;stored.denueContextStatus=context.stale?'STALE':'CURRENT';}
   const project = await resolvePerfiladorPandillasReportBindings(projectPersistedInstitutionalInputs(stored).project, input.sessionToken);
+  // Never accept a persisted/client assertion of completeness. Retain active
+  // historical captures as documentary records, without promoting their facts.
+  delete project.serverDocumentaryInventory;
+  if(stored.documentGovernance?.module==='Per')project.serverDocumentaryInventory=buildReportDocumentaryInventory(stored,access.projectId);
   // Consumers receive the full sealed documentary observation, not just its
   // compact readiness reference. No root write or legacy promotion occurs.
   const contextObservations=(stored.approvedFindingRefs??[]).filter((v:any)=>v.schemaVersion==='PERFILADOR_CONTEXT_OBSERVATION_V1'&&v.usedInReport!==false);

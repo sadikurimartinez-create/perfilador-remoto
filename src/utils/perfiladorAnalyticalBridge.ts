@@ -57,6 +57,9 @@ function literalText(raw: string): string {
 }
 export function documentaryEvidenceCards(records: OrderedInput[], place: string | null): EvidenceCard[] {
     const cards: EvidenceCard[] = [];
+    const imageDocuments=new Set<string>();
+    for(const r of records){const m=/^(documents|intelligence_cycle_evidence)\/([^/]+)/.exec(r.path);if(!m||r.kind!=='PERSISTED_SOURCE')continue;
+      try{const value=JSON.parse(r.content);if(/^image\//.test(value.mimeType??value.type??value.multimodalEvidence?.mimeType??''))imageDocuments.add(m[1]+'/'+m[2]);}catch{if(/\/(?:mimeType|type)$/.test(r.path)&&/^image\//.test(r.content))imageDocuments.add(m[1]+'/'+m[2]);}}
     for (const r of records) {
         const source = mapping[r.step];
         if (!source || r.kind !== 'PERSISTED_SOURCE' || /scinceIncorporation|incorporationMetadata|(?:^|\/)(?:lineage|provenance|metadata|sourceReview|sourceIdentity|inputFingerprint|generatedAt|createdAt|updatedAt|validatedAt|validatedBy|evidenceReview|humanValidationStatus|validationStatus|captureDate|capturedAt|timestamp)(?:\/|$)/i.test(r.path))
@@ -74,17 +77,9 @@ export function documentaryEvidenceCards(records: OrderedInput[], place: string 
         catch {
             continue;
         }
-        const match = /^(photos|intelligence_cycle_evidence)\/([^/]+)/.exec(r.path);
+        const match = /^(photos|documents|intelligence_cycle_evidence)\/([^/]+)/.exec(r.path);
         let visualId = match?.[2];
-        if (match?.[1] === 'intelligence_cycle_evidence') {
-            try {
-                if (!/^image\//.test(JSON.parse(r.content).mimeType ?? ''))
-                    visualId = undefined;
-            }
-            catch {
-                visualId = undefined;
-            }
-        }
+        if(match&&match[1]!=='photos'&&!imageDocuments.has(match[1]+'/'+match[2]))visualId=undefined;
         const parts: string[] = [];
         let remaining = summary;
         while (remaining.length) {
@@ -101,7 +96,7 @@ export function documentaryEvidenceCards(records: OrderedInput[], place: string 
             remaining = remaining.slice(end);
         }
         for (const [part, text] of parts.entries())
-            cards.push({ id: 'ref-' + cycleHash(r.id + ':' + part).slice(0, 20), source, nativeRef: r.id, originalSha256: cycleHash(r), inheritedHandling: inheritedCodes(r.content), summary: (parts.length > 1 ? 'Parte ' + (part + 1) + '/' + parts.length + ': ' : '') + text, place, ...(visualId ? { visualId, visualCollection: match![1] as 'photos' | 'intelligence_cycle_evidence' } : {}), limitation: source === 'C5I' ? 'Referencia agregada: conserva periodo y cobertura; no localiza hechos ni acredita hora individual.' : source === 'SCINCE' ? 'Referencia censal de su año y unidades; no acredita condiciones actuales de una calle.' : source === 'DENUE' ? 'Directorio de establecimientos; no acredita aforo, horarios, licencias ni vigilancia.' : source === 'FIELD' ? 'Contextualización declarada por el analista; la toma no prueba persistencia ni causalidad.' : 'Referencia documental bajo su clase de fuente; no equivale a un hecho judicialmente probado.' });
+            cards.push({ id: 'ref-' + cycleHash(r.id + ':' + part).slice(0, 20), source, nativeRef: r.id, originalSha256: cycleHash(r), inheritedHandling: inheritedCodes(r.content), summary: (parts.length > 1 ? 'Parte ' + (part + 1) + '/' + parts.length + ': ' : '') + text, place, ...(visualId ? { visualId, visualCollection: match![1] as 'photos' | 'documents' | 'intelligence_cycle_evidence' } : {}), limitation: source === 'C5I' ? 'Referencia agregada: conserva periodo y cobertura; no localiza hechos ni acredita hora individual.' : source === 'SCINCE' ? 'Referencia censal de su año y unidades; no acredita condiciones actuales de una calle.' : source === 'DENUE' ? 'Directorio de establecimientos; no acredita aforo, horarios, licencias ni vigilancia.' : source === 'FIELD' ? 'Contextualización declarada por el analista; la toma no prueba persistencia ni causalidad.' : 'Referencia documental bajo su clase de fuente; no equivale a un hecho judicialmente probado.' });
     }
     return cards;
 }

@@ -88,6 +88,7 @@ export interface ReportItemEligibilityAssessment {
 }
 
 export interface InstitutionalReportInput {
+  documentaryInventory?:import('./reportDocumentaryInventory').ReportDocumentaryItem[];
   pandillasContextReferences?:import('@/modules/pandillas/perfiladorCross').PandillasContextReference[];
   reviewedAssistantLines?: string[];
   reviewedAssistantSources?: any[];
@@ -700,6 +701,7 @@ export function buildInstitutionalReportInput(project: any, options: { generated
     sourceOrchestration,
     inputStates,
     projectId: reportReadyAssessment.projectId,
+    documentaryInventory:project?.documentGovernance?.module==='Per'&&Array.isArray(project?.serverDocumentaryInventory)?structuredClone(project.serverDocumentaryInventory):[],
     pandillasContextReferences: project?.perfiladorPandillasCross?.contextualReferences??[],
     reviewedAttachments: reviewedPerfiladorAttachments(project?.documents, reportReadyAssessment.projectId),
     reviewedAssistantLines: reviewedAssistantLines(project?.reviewedAssistantAnalyses,reportReadyAssessment.projectId),

@@ -1,9 +1,10 @@
-import {Paragraph,ImageRun,Table,TableRow,TableCell,WidthType,BorderStyle,AlignmentType} from 'docx';
+import {Paragraph} from 'docx';
 import type {ExecutiveGeointTechnicalAnnexModel} from './executiveGeointTechnicalAnnexModel';
 import type {ExecutiveGeointWordVisualAsset} from './executiveGeointWordRenderer';
 import {renderStructuredTable} from './documentTableRenderer';
-import {fitDocumentImage} from './documentImageBounds';
 import {formatInstitutionalDate} from './institutionalDocumentIdentity';
+const documentaryDate=(value:string|undefined)=>!value?'no consignada':/T\d{2}:\d{2}/.test(value)&&Number.isFinite(Date.parse(value))?
+  new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value))+' (America/Mexico_City)':formatInstitutionalDate(value);
 
 /** A reading view, never a replacement for the immutable complete annex model.
  * All source values remain in the attached and separately downloadable data ZIP. */
@@ -25,21 +26,39 @@ export function renderAnnexConsultation(annex:ExecutiveGeointTechnicalAnnexModel
   out.push(para('Ámbito territorial y referencia cartográfica',{bold:true,size:22}));
   for(const text of sections.find(s=>s.sectionId==='canonical-geography')?.content??[])out.push(para(text));
   draw(annex.executiveReportReference.principalMapId,'Mapa territorial del expediente. '+(annex.executiveReportReference.principalMapScaleLabel?'Escala: '+annex.executiveReportReference.principalMapScaleLabel+'.':''),true,320);
-  const photos=sections.filter(s=>['field-photographs','street-view','temporal-comparisons','incidence'].includes(s.sectionId)).flatMap(s=>s.records).filter(r=>r.visualReference||assets[r.recordId]?.data?.byteLength);
+  const inventory=sections.find(s=>s.sectionId==='documentary-captures')?.records??[];
+  const coveredIds=new Set(inventory.flatMap(r=>(r.technicalIds.identityIds as string[])??[]));
+  const photos=[...inventory,...sections.filter(s=>['field-photographs','street-view','temporal-comparisons','incidence'].includes(s.sectionId)).flatMap(s=>s.records).filter(r=>!coveredIds.has(r.recordId)&&(r.visualReference||assets[r.recordId]?.data?.byteLength))];
   const uniquePhotos=[...new Map(photos.map(r=>[r.recordId,r])).values()];
   if(uniquePhotos.length){
-    out.push(para('Catálogo visual',{bold:true,size:22}),para('Las fichas completas, contextualizaciones, instrucciones, decisiones y límites de cada toma se conservan en apartados/ y en institutional-trace.json. Una toma estática no acredita persistencia ni causalidad.'));
-    const rows:TableRow[]=[];
-    for(let i=0;i<uniquePhotos.length;i+=2){const cells=uniquePhotos.slice(i,i+2).map(r=>{
-      const asset=assets[r.recordId];if(!asset?.data?.byteLength){missing.push(r.recordId);throw Error('ANNEX_REQUIRED_ASSET_MISSING:'+r.recordId);}rendered.push(r.recordId);
-      return new TableCell({width:{size:50,type:WidthType.PERCENTAGE},margins:{top:100,bottom:100,left:100,right:100},children:[
-        new Paragraph({alignment:AlignmentType.CENTER,children:[new ImageRun({data:asset.data,type:asset.type==='jpeg'?'jpg':asset.type||'png',transformation:fitDocumentImage(asset.width,asset.height,215,160),altText:{title:r.recordId,name:r.recordId,description:r.title}})]}),
-        para((r.referenceLabel||r.recordId)+' · '+visibleRecordLabel(r.title),{size:18}),
-        para('Fuente: '+visibleRecordLabel(r.sourceType)+'. '+(r.registeredAt||r.capturedAt?formatInstitutionalDate(r.registeredAt||r.capturedAt):'Fecha no registrada')+'.',{size:16}),
-      ]});});
-      if(cells.length===1)cells.push(new TableCell({children:[new Paragraph('')]}));rows.push(new TableRow({cantSplit:true,children:cells}));
+    out.push(para('Catálogo visual completo · '+uniquePhotos.length+' capturas',{bold:true,size:22}),para('Cada captura conserva aquí su contextualización íntegra y estado documental. Una toma estática no acredita persistencia ni causalidad. El respaldo ZIP conserva además el linaje y los metadatos completos.'));
+    const narrative=(label:string,value:string|undefined)=>{if(!value?.trim())return;
+      // Flowing paragraphs, not an unsplittable table cell or an editorial cap.
+      const chunks=value.match(/[\s\S]{1,1200}(?:\s|$)|[\s\S]{1,1200}/g)??[value];
+      chunks.forEach((chunk,i)=>out.push(para((i===0?label+': ':'')+chunk,{preserveSource:true})));
+    };
+    for(const [index,r]of uniquePhotos.entries()){
+      out.push(para('Fotografía '+(index+1)+' · '+visibleRecordLabel(r.title),{bold:true}));
+      draw(r.recordId,'Fotografía '+(index+1)+' · '+visibleRecordLabel(r.sourceType),false,190);
+      out.push(para('Captura: '+documentaryDate(r.capturedAt)+' · Registro: '+documentaryDate(r.registeredAt),{size:16}));
+      const provenance=r.provenance as any;
+      if(provenance?.geographyRole)out.push(para('Función geográfica: '+visibleRecordLabel(provenance.geographyRole),{size:16}));
+      if(provenance?.reviewState)out.push(para('Revisión registrada: '+visibleRecordLabel(provenance.reviewState),{size:16}));
+      narrative('Ubicación',r.locationLabel);
+      const coordinates=r.coordinates as any;
+      if(Number.isFinite(coordinates?.lat)&&Number.isFinite(coordinates?.lng))out.push(para('Coordenadas registradas: '+coordinates.lat+', '+coordinates.lng,{size:16}));
+      narrative('Contextualización aportada por el analista',r.contextOriginal||r.summary);
+      narrative('Instrucción registrada; no constituye un hecho observado',r.instructionOriginal);
+      narrative('Análisis validado',r.validatedAnalysis);
+      narrative('Estado documental',r.traceabilityStatus);
+      for(const limit of r.limitations)narrative('Límite',limit);
     }
-    out.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},borders:Object.fromEntries(['top','bottom','left','right','insideHorizontal','insideVertical'].map(k=>[k,{style:BorderStyle.NONE}])),rows}));
+  }
+  const attachments=sections.find(s=>s.sectionId==='documentary-attachments');
+  if(attachments?.records.length){out.push(para(attachments.title,{bold:true,size:22}),...attachments.content.map(t=>para(t)));
+    for(const r of attachments.records){out.push(para(r.title,{bold:true,preserveSource:true}),para('Original en el ZIP: originales/'+r.recordId+'.bin',{size:16}));
+      for(const chunk of (r.contextOriginal||'Sin contextualización registrada.').match(/[\s\S]{1,1200}(?:\s|$)|[\s\S]{1,1200}/g)??[])out.push(para(chunk,{preserveSource:true}));
+      out.push(para(r.traceabilityStatus||'Registro documental; no acredita admisión analítica.',{size:16}));}
   }
   for(const section of sections){if(!section.charts?.length)continue;
     out.push(para(section.title+' · distribuciones completas',{bold:true,size:22}));

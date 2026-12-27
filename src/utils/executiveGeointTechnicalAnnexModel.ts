@@ -37,6 +37,8 @@ export type TechnicalAnnexSectionId =
   | "canonical-geography"
   | "evidence-inventory"
   | "field-photographs"
+  | "documentary-captures"
+  | "documentary-attachments"
   | "street-view"
   | "territorial-sources"
   | "scince"
@@ -238,17 +240,6 @@ function visualReference(item: any): string | null {
   return candidates.find((value) => typeof value === "string" && value.trim())?.trim() || null;
 }
 
-function imageFingerprint(item: any): string {
-  return firstText(
-    item?.fingerprint,
-    item?.sha256,
-    item?.pHash,
-    item?.imageFingerprint,
-    item?.forensicIntegrity?.sha256,
-    item?.multimodalEvidence?.forensicIntegrity?.sha256
-  ) || visualReference(item) || itemId(item, "");
-}
-
 function sourceType(item: any, fallback: string): string {
   return firstText(item?.sourceType, item?.providerType, item?.sourceProvider, item?.category, item?.tipo, item?.technicalMetadata?.sourceType, fallback);
 }
@@ -346,7 +337,9 @@ function dedupeImageRecords(records: TechnicalAnnexRecord[]): TechnicalAnnexReco
   const seen = new Set<string>();
   const result: TechnicalAnnexRecord[] = [];
   for (const record of records) {
-    const key = imageFingerprint({ ...record, ...record.technicalIds });
+    // Two captures can share identical pixels and still carry different dates,
+    // locations or analyst context. Deduplicate only the same source record.
+    const key = record.recordId;
     if (record.visualReference && seen.has(key)) continue;
     if (record.visualReference) seen.add(key);
     result.push(record);
@@ -411,6 +404,21 @@ export function buildExecutiveGeointTechnicalAnnexModel(
     .filter((item) => visualReference(item) && !hasStreetViewProvenance(item) && item?.sourceType !== "GOOGLE_STREET_VIEW")
     .map((item, index) => evidenceRecord(item, "FOTOGRAFIA_DE_CAMPO", selectedIds, `foto-${index + 1}`)))
     .filter((item) => isTraceable({ ...item, ...item.technicalIds }));
+  const documentaryRecords=(institutionalInput.documentaryInventory??[]).map(item=>{
+    const analytical=fieldPhotoRecords.find(r=>r.recordId===item.sourceId);
+    const record=evidenceRecord({id:item.itemId,title:item.title,context:item.context,
+      sourceType:item.kind==='IMAGE'?'CAPTURA_DOCUMENTAL':'ANEXO_DOCUMENTAL',
+      visualReference:item.kind==='IMAGE'?item.reference:null,coordinates:item.coordinates,
+      capturedAt:item.capturedAt,locationName:item.locationLabel},'REGISTRO_DOCUMENTAL',new Set<string>(),item.itemId);
+    return {...record,recordId:analytical?.recordId??record.recordId,visualReference:item.kind==='IMAGE'?(item.reference||null):null,
+      registeredAt:item.registeredAt,referenceLabel:item.itemId,reportUsage:analytical?.reportUsage??'NO' as const,selectedForExecutiveBody:analytical?.selectedForExecutiveBody??false,
+      contextOriginal:item.context,instructionOriginal:'',technicalIds:{...record.technicalIds,documentarySourceId:item.sourceId,identityIds:item.identityIds,collection:item.collection,mimeType:item.mimeType,rawSha256:item.sha256,storagePath:item.storagePath},
+      provenance:{projectId:institutionalInput.projectId,documentaryItemId:item.itemId,geographyId:item.geographyId,geographyRole:item.geographyRole,reviewState:item.reviewState,historical:item.historical},
+      traceabilityStatus:analytical?'ADMITIDA AL INSUMO ANALÍTICO':'REGISTRO DOCUMENTAL; NO ACREDITA ADMISIÓN ANALÍTICA',
+      limitations:[...(item.historical?['Captura histórica sustituida; no representa la configuración geográfica vigente.']:[]),
+        ...(!analytical?['Se reproduce para integridad documental; su inclusión no acredita validación del contenido ni una inferencia.']:[])],
+    };
+  });
   const streetViewRecords = dedupeImageRecords(institutionalInput.streetView.filter(governedStreetView)
     .map((item, index) => ({
       ...evidenceRecord(item, "GOOGLE_STREET_VIEW", selectedIds, `street-view-${index + 1}`),
@@ -597,6 +605,10 @@ export function buildExecutiveGeointTechnicalAnnexModel(
       evidenceRecords.length ? [`Evidencias inventariadas: ${evidenceRecords.length}`] : [], evidenceRecords),
     section("field-photographs", "EVIDENCIA FOTOGRÁFICA DE CAMPO", "TECHNICAL_SUPPORT",
       fieldPhotoRecords.length ? [`Fotografías de campo elegibles: ${fieldPhotoRecords.length}`] : [], fieldPhotoRecords),
+    section('documentary-captures','GALERÍA DOCUMENTAL COMPLETA','TECHNICAL_SUPPORT',
+      ['Todas las capturas activas de geografía e imágenes independientes, incluidas las históricas conservadas. El estado documental no sustituye la curación analítica.'],documentaryRecords.filter(r=>r.sourceType==='CAPTURA_DOCUMENTAL')),
+    section('documentary-attachments','ANEXOS DOCUMENTALES ORIGINALES','AUDIT_TRACEABILITY',
+      ['El respaldo ZIP de esta misma versión incorpora los archivos originales bajo originales/. Las fichas siguientes conservan su contexto y estado; no equivalen a aceptación analítica.'],documentaryRecords.filter(r=>r.sourceType==='ANEXO_DOCUMENTAL')),
     section("street-view", "GOOGLE STREET VIEW", "TECHNICAL_SUPPORT",
       streetViewRecords.length ? [`Capturas gobernadas: ${streetViewRecords.length}`] : (institutionalInput.reviewedPerfiladorSweepLines?.length ? ["El expediente conserva un barrido vial revisado. Sus resultados y referencias de panorámicas se incluyen en Fuentes y limitaciones; no equivalen a fichas fotográficas individuales incorporadas."] : []), streetViewRecords),
     section("territorial-sources", "FUENTES TERRITORIALES", "TECHNICAL_SUPPORT",

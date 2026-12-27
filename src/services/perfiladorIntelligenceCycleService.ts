@@ -157,13 +157,14 @@ export async function generateCanonicalCycleProposal(s: Awaited<ReturnType<typeo
     if (Buffer.byteLength(parts[0].text) > 240000)
         fieldError('selection', 'La selección excede la capacidad del análisis. Selecciona las referencias pertinentes al objetivo; las demás se conservan.');
     const selected = new Set(bridge.bundle.curated_evidence.map((e: any) => e.evidence_ref)), visuals = [...new Map(s.cards.filter(c => c.visualId && selected.has(c.source + ':' + c.id)).map(c => [(c.visualCollection ?? 'photos') + ':' + c.visualId, { id: c.visualId!, collection: c.visualCollection ?? 'photos' }])).values()];
-    if (visuals.length > 6)
-        fieldError('selection', 'Selecciona hasta seis fotografías pertinentes para la síntesis.');
+    let visualBytes=0;
     const bindings: Awaited<ReturnType<typeof readStoredSweepImage>>['binding'][] = [];
     for (const visual of visuals) {
         const id = visual.id, image = await readStoredSweepImage(s.tasking.project_id, id, visual.collection);
+        visualBytes+=Buffer.byteLength(image.imageBase64,'base64');
+        if(visualBytes>12*1024*1024)fieldError('selection','Las imágenes seleccionadas superan 12 MiB para una solicitud de IA. Reduce su tamaño o prepara una selección analítica más acotada. Todas las capturas se conservan en el anexo; no se omitió ninguna imagen de esta solicitud.');
         bindings.push(image.binding);
-        parts.push({ text: 'Fotografía vinculada a referencias: ' + s.cards.filter(c => c.visualId === id && selected.has(c.source + ':' + c.id)).map(c => c.source + ':' + c.id).join(', ') }, { inlineData: { mimeType: image.imageMimeType, data: image.imageBase64 } });
+        parts.push({ text: 'Fotografía vinculada a referencias: ' + s.cards.filter(c => c.visualId === id && (c.visualCollection??'photos')===visual.collection && selected.has(c.source + ':' + c.id)).map(c => c.source + ':' + c.id).join(', ') }, { inlineData: { mimeType: image.imageMimeType, data: image.imageBase64 } });
     }
     const check = async () => { await checkpoint(); await assertStoredSweepImagesCurrent(s.tasking.project_id, bindings); };
     const parse = (text: string, semantic = true) => { const output = validateCleanJudgment(JSON.parse(text.replace(/```json|```/g, '').trim()), bridge.bundle); if(semantic){assertDocumentaryNumerics(output, bridge.bundle); assertDescriptiveSourceScope({ objectiveAnswer: output.dictamen_ejecutivo, relations: output.premisas_e_inferencias.map(r => ({ statement: r.text, limitation: r.limitation })), limitations: [] },{confidence:output.nivel_confianza,alternatives:output.hipotesis_evaluadas.map(h=>({explanation:h.text,weakeningEvidence:h.missing_refutation_reason??'Contraste referenciado en la fuente.'})),sensitiveAssumption:output.supuestos_clave.map(s=>s.text).join(' '),actions:Object.values(output.recomendaciones).flat().map(r=>({purpose:r.finalidad,proportionality:r.proporcionalidad}))});} return output; };

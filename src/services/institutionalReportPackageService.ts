@@ -2,6 +2,9 @@ import type {ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjecti
 import {projectOperationalExecutive,operationalBackingReferences} from '@/utils/operationalExecutiveProjection';
 import {executiveDescriptiveCharts} from '@/utils/institutionalDescriptiveCharts';
 import {embedInstitutionalTechnicalBacking,createInstitutionalTechnicalBacking,COMPACT_ANNEX_PROFILE} from '@/utils/institutionalTechnicalBacking';
+import {materializeDocumentaryOriginals,type DocumentaryOriginal} from './institutionalDocumentaryOriginals';
+import {InstitutionalReportVisualCoverageError} from '@/utils/reportVisualCoverageError';
+export {InstitutionalReportVisualCoverageError} from '@/utils/reportVisualCoverageError';
 import {canonicalJsonChunks} from "@/utils/canonicalJsonChunks";
 import {
   collection,
@@ -503,24 +506,20 @@ async function validateInstitutionalPackageLineage(authorized: AuthorizedInstitu
 }
 
 /** Only packed bytes and the small render audit escape this scope, so Word trees can be collected before PDF work. */
-async function packRenderedDocument<T>(render:()=>{document:Parameters<typeof Packer.toBuffer>[0];renderAudit:T},governance?:DocumentGovernance,title='Informe institucional',emblems?:DocumentEmblems,stampOnly=false,technicalBacking?:unknown) {
+async function packRenderedDocument<T>(render:()=>{document:Parameters<typeof Packer.toBuffer>[0];renderAudit:T},governance?:DocumentGovernance,title='Informe institucional',emblems?:DocumentEmblems,stampOnly=false,technicalBacking?:unknown,originals:DocumentaryOriginal[]=[]) {
   const rendered=render();
   let bytes=await Packer.toBuffer(rendered.document);
   if(governance){assertDocumentGovernance(governance);if(!emblems)throw Error('DOCUMENT_EMBLEM_UNAVAILABLE');bytes=Buffer.from(await governDocx(new Uint8Array(bytes),governance,title,emblems,false,stampOnly));}
-  const backing=technicalBacking?await createInstitutionalTechnicalBacking(technicalBacking):undefined;
+  const backing=technicalBacking?await createInstitutionalTechnicalBacking(technicalBacking,originals):undefined;
   if(backing)bytes=Buffer.from(await embedInstitutionalTechnicalBacking(new Uint8Array(bytes),technicalBacking,backing));
   return {bytes,audit:rendered.renderAudit,backing};
 }
 
 export type ReportPackageBuildStage = 'VISUALS_HYDRATED' | 'AUDIT_RECONCILED' | 'REPORT_RENDERED' | 'ANNEX_MODELED' | 'ANNEX_RENDERED' | 'REPORT_DOCX_READY' | 'ANNEX_DOCX_READY' | 'EXECUTIVE_PDF_READY' | 'ANNEX_PDF_READY' | 'LINEAGE_READY';
 
-export class InstitutionalReportVisualCoverageError extends Error{
-  constructor(readonly fields:Array<{field:'photograph'|'chart';itemId:string;code:'ASSET_UNAVAILABLE'}>){super('REPORT_VISUAL_COVERAGE_INCOMPLETE');}
-}
-
 /** Same generation/models/renderers as historical packages; caller supplies only an authorized source. */
 export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedInstitutionalReportSource,
-  overrides:{charts?:(annex:ExecutiveGeointTechnicalAnnexModel,assets:Record<string,any>)=>Promise<void>;models?:(payload:any,generatedAt:string)=>Promise<any>;visuals?:(models:any,generatedAt:string)=>Promise<any>;now?:()=>string;admit?:ScinceAdmission;diagnosticStage?:(stage:ReportPackageBuildStage)=>void;releaseMemory?:()=>Promise<void>;documentEmblems?:DocumentEmblems}={}) {
+  overrides:{originals?:typeof materializeDocumentaryOriginals;charts?:(annex:ExecutiveGeointTechnicalAnnexModel,assets:Record<string,any>)=>Promise<void>;models?:(payload:any,generatedAt:string)=>Promise<any>;visuals?:(models:any,generatedAt:string)=>Promise<any>;now?:()=>string;admit?:ScinceAdmission;diagnosticStage?:(stage:ReportPackageBuildStage)=>void;releaseMemory?:()=>Promise<void>;documentEmblems?:DocumentEmblems}={}) {
   if(typeof window!=='undefined' || source.action!=='GENERATE_REPORT')throw new Error('REPORT_SERVER_AUTHORITY_REQUIRED');
   if(!overrides.visuals || (!overrides.models && !overrides.admit))throw new Error('REPORT_SERVER_DEPENDENCIES_REQUIRED');
   const trace=(stage:ReportPackageBuildStage)=>{try{overrides.diagnosticStage?.(stage);}catch{/* Diagnostics do not affect generation. */}};
@@ -538,6 +537,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   context.documentModel.visualPlacements=context.documentModel.visualPlacements.map((p:any)=>({...p,assetState:context.visualAssetsById[p.visualId]?.data?'ASSET_RENDERED':'ASSET_MISSING'}));
   context.documentModel.semanticIntegrity=reconcileMaterializedDocument(context.documentModel,context.visualAssetsById);trace('AUDIT_RECONCILED');
   const dual=source.project.documentGovernance?.module==='Per'&&!source.reportScope;
+  const originals=dual?await (overrides.originals??materializeDocumentaryOriginals)(models.institutionalReportInput.documentaryInventory??[],source.projectId):[];
   if(dual&&!overrides.models&&!context.documentModel.technicalMetadata.analyticalCycleBinding)throw Error('CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED');
   const binding=context.documentModel.technicalMetadata.analyticalCycleBinding;
   const technicalPresentationGovernance=binding?{...source.project.documentGovernance,handlingCode:binding.technicalHandlingCode,handlingAudience:'Custodia técnica interna'}:source.project.documentGovernance;
@@ -560,7 +560,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
     }
     const fields:Array<{field:'photograph'|'chart';itemId:string;code:'ASSET_UNAVAILABLE'}>=[];
     for(const section of annex.sections){
-      if(['field-photographs','street-view','temporal-comparisons'].includes(section.sectionId))for(const record of section.records)if(record.visualReference&&!context.visualAssetsById[record.recordId]?.data?.byteLength)fields.push({field:'photograph',itemId:record.recordId,code:'ASSET_UNAVAILABLE'});
+      if(['documentary-captures','field-photographs','street-view','temporal-comparisons'].includes(section.sectionId))for(const record of section.records)if((record.visualReference||section.sectionId==='documentary-captures')&&!context.visualAssetsById[record.recordId]?.data?.byteLength)fields.push({field:'photograph',itemId:record.recordId,code:'ASSET_UNAVAILABLE'});
       for(const chart of section.charts??[])if(!context.visualAssetsById[chart.visualId]?.data?.byteLength)fields.push({field:'chart',itemId:chart.visualId,code:'ASSET_UNAVAILABLE'});
     }
     if(fields.length)throw new InstitutionalReportVisualCoverageError(fields);
@@ -582,7 +582,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   const annexPacked=unified?reportPacked:await packRenderedDocument(()=>{
     const rendered=renderExecutiveGeointTechnicalAnnexWordDocument(annex,{visualAssetsById:context.visualAssetsById,institutionalLogos:context.institutionalLogos,...(dual?{printProfile:COMPACT_ANNEX_PROFILE,externalCover:true}:{})});
     assertReconciledDocumentSemanticAudit(annex.technicalMetadata.semanticIntegrity);return rendered;
-  },technicalPresentationGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined);
+  },technicalPresentationGovernance,'Anexo técnico',overrides.documentEmblems,false,dual?annex:undefined,originals);
   const annexBlob=unified?reportBlob:new Blob([new Uint8Array(annexPacked.bytes)],{type:reportBlob.type});trace('ANNEX_DOCX_READY');await overrides.releaseMemory?.();
   const common={projectId:source.projectId,numeroExpediente:source.project.numeroExpediente,semanticIntegrity:context.documentModel.semanticIntegrity,...(source.project.documentGovernance?{documentGovernance:presentationGovernance}:{}),
     state:'GENERATED' as const,certified:false as const,published:false as const};

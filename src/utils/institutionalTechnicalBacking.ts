@@ -5,12 +5,16 @@ import {canonicalJsonChunks} from './canonicalJsonChunks';
 export const COMPACT_ANNEX_PROFILE='CONSULTATION_WITH_COMPLETE_BACKING_V1' as const;
 const csv=(rows:unknown[][])=>new TextEncoder().encode('\uFEFF'+rows.map(row=>row.map(value=>{const text=String(value??'');return '"'+(typeof value==='string'&&/^\s*[=+@-]/.test(text)?"'"+text:text).replace(/"/g,'""')+'"';}).join(',')).join('\r\n'));
 /** Complete data and ordinary CSV/text views share the same immutable source. */
-export async function createInstitutionalTechnicalBacking(value:unknown):Promise<Uint8Array>{
+export async function createInstitutionalTechnicalBacking(value:unknown,originals:import('@/services/institutionalDocumentaryOriginals').DocumentaryOriginal[]=[]):Promise<Uint8Array>{
   const exported=redactInstitutionalExport(value) as any;
   if(exported?.technicalMetadata?.printProfile!==COMPACT_ANNEX_PROFILE)return typeof window==='undefined'?await (await import('./institutionalNativeDataArchive')).canonicalDataZipNative(exported):canonicalDataZip(exported);
   if(typeof window!=='undefined')throw Error('REPORT_NATIVE_ARCHIVE_SERVER_REQUIRED');
   const entries:Array<{name:string;chunks:Iterable<Uint8Array>}>=[];
   const add=(name:string,bytes:Uint8Array)=>entries.push({name,chunks:[bytes]});
+  if(originals.length){
+    for(const original of originals){if(!/^originales\/documentary-(?:documents|intelligence_cycle_evidence)-[A-Za-z0-9_%.-]+\.bin$/.test(original.name))throw Error('DOCUMENTARY_ARCHIVE_PATH_INVALID');add(original.name,original.bytes);}
+    add('originales/indice.csv',csv([['Archivo','Registro','Nombre del registro (original cuando consta)','Tipo MIME','SHA-256','Bytes'],...originals.map(o=>[o.name,o.itemId,o.sourceName,o.mimeType,o.sha256,o.bytes.byteLength])]));
+  }
   add('LEEME.txt',new TextEncoder().encode([
     'RESPALDO COMPLETO DEL ANEXO TECNICO',
     'Expediente: '+exported.identity.numeroExpediente+' — '+exported.identity.nombreExpediente,

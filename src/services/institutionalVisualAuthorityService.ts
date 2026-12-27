@@ -22,7 +22,8 @@ import {buildGoogleStaticMapUpstream} from '@/lib/googleStaticMapRequest';
 import {signGoogleMapsUrl} from '@/lib/googleMapsUrlSigning';
 import {readBoundedImageResponse} from '@/lib/boundedImageResponse';
 import {reportMemoryDiagnostic} from './institutionalReportMemoryDiagnostic';
-export const VISUAL_AUTHORITY_VERSION = 'SERVER_VISUAL_BYTES_V2';
+import {InstitutionalReportVisualCoverageError} from '@/utils/reportVisualCoverageError';
+export const VISUAL_AUTHORITY_VERSION = 'SERVER_VISUAL_BYTES_V3_COMPLETE_GALLERY';
 /** Public originals stay intact; the document uses a print-sized PNG derivative. */
 export async function loadInstitutionalReportLogo(name:'sspe'|'ceipol'):Promise<Uint8Array> {
  const bytes=new Uint8Array(await readFile(join(process.cwd(),'public','logos',name==='sspe'?'logo-ssp.png':'logo-ceipol.png')));
@@ -52,6 +53,7 @@ const defaults: Dependencies = {
   return buildInstitutionalGenerationModels(payload,source.project.nombre || source.project.name || 'Expediente',source.project.numeroExpediente,source.actor,generatedAt);
  },
  async sourceBytes(reference,projectId) {
+  if(reference.startsWith('storage:'))return defaults.readObject(authorizedObjectPath(reference.slice(8),projectId));
   if (reference.startsWith('data:image/')) { const match=reference.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/);if(!match)throw new Error('VISUAL_SOURCE_INVALID');const bytes=Buffer.from(match[2],'base64');if(!bytes.length || bytes.length>20*1024*1024)throw new Error('VISUAL_SOURCE_LIMIT');return bytes; }
   let url:URL;
   if(reference.startsWith('/api/proxy-image?')){
@@ -118,7 +120,10 @@ export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInst
  await releaseInstitutionalReportWorkingMemory();reportMemoryDiagnostic('COVER_READY');
  const annex=buildExecutiveGeointTechnicalAnnexModel(models.institutionalReportInput,models.executiveModel,models.visualComposition,models.documentModel);
  reportMemoryDiagnostic('ANNEX_READY');
- for(const section of annex.sections.filter((section:any)=>['field-photographs','street-view','temporal-comparisons'].includes(section.sectionId)))for(const record of section.records){if(record.visualReference && !assets[record.recordId])assets[record.recordId]=await resolver(record.visualReference,360,220,record.title,record.recordId);}
+ for(const section of annex.sections.filter((section:any)=>['documentary-captures','field-photographs','street-view','temporal-comparisons'].includes(section.sectionId)))for(const record of section.records){
+   if(!record.visualReference&&section.sectionId==='documentary-captures')throw new InstitutionalReportVisualCoverageError([{field:'photograph',itemId:record.recordId,code:'ASSET_UNAVAILABLE'}]);
+   if(record.visualReference && !assets[record.recordId]){try{assets[record.recordId]=await resolver(record.visualReference,720,480,record.title,record.recordId);}catch(cause){throw new InstitutionalReportVisualCoverageError([{field:'photograph',itemId:record.recordId,code:'ASSET_UNAVAILABLE'}],{cause});}}
+ }
  const snapshot: VisualSnapshot={projectId:source.projectId,snapshotId,sourceFingerprint:source.sourceFingerprint,generatedAt,version:VISUAL_AUTHORITY_VERSION,assets:{},logos:{}};
  for(const [id,asset]of Object.entries(assets)){const bytes=asset.data instanceof Uint8Array?asset.data:new Uint8Array(asset.data);assertAuthorizedRasterBytes(bytes);const sha256=hash(bytes);const path=`projects/${source.projectId}/reports/visual-authority/${snapshotId}/${createHash('sha256').update(id).digest('hex')}.png`;await deps.saveObject(path,bytes,sha256);snapshot.assets[id]={storagePath:path,sha256,width:asset.width || 1,height:asset.height || 1,type:asset.type || 'png',sourceReferenceFingerprint:hash(references.get(id) || ''),state:'ASSET_RENDERED'};}
  for(const name of ['sspe','ceipol']){const bytes=await deps.logo(name),sha256=hash(bytes),path=`projects/${source.projectId}/reports/visual-authority/${snapshotId}/logo-${name}.png`;await deps.saveObject(path,bytes,sha256);snapshot.logos[name]={storagePath:path,sha256};}
@@ -126,9 +131,9 @@ export async function materializeAuthorizedVisualSnapshot(source: AuthorizedInst
 }
 async function hydrateSnapshot(snapshot:VisualSnapshot,source:AuthorizedInstitutionalReportSource,generatedAt:string,deps:Dependencies){
  if(snapshot.projectId!==source.projectId || snapshot.sourceFingerprint!==source.sourceFingerprint || snapshot.generatedAt!==generatedAt || snapshot.version!==VISUAL_AUTHORITY_VERSION)throw new Error('VISUAL_SNAPSHOT_MISMATCH');
- if(!/^[a-f0-9]{64}$/.test(snapshot.snapshotId) || Object.keys(snapshot.assets).length>128 || Object.keys(snapshot.logos).sort().join('|')!=='ceipol|sspe')throw new Error('VISUAL_SNAPSHOT_SCHEMA_INVALID');
+ if(!/^[a-f0-9]{64}$/.test(snapshot.snapshotId) || Object.keys(snapshot.assets).length>512 || Object.keys(snapshot.logos).sort().join('|')!=='ceipol|sspe')throw new Error('VISUAL_SNAPSHOT_SCHEMA_INVALID');
  const assets:Record<string,any>={};const logos:Record<string,Uint8Array>={};let totalBytes=0;
- for(const [id,entry]of Object.entries(snapshot.assets)){const path=authorizedObjectPath(entry.storagePath,source.projectId);if(!path.startsWith(`projects/${source.projectId}/reports/visual-authority/${snapshot.snapshotId}/`))throw new Error('VISUAL_SNAPSHOT_PATH_MISMATCH');const bytes=await deps.readObject(path);if(hash(bytes)!==entry.sha256 || entry.state!=='ASSET_RENDERED')throw new Error('VISUAL_BYTES_MISMATCH');assertAuthorizedRasterBytes(bytes);totalBytes+=bytes.length;if(totalBytes>40*1024*1024)throw new Error('VISUAL_SNAPSHOT_LIMIT');assets[id]={data:bytes,width:entry.width,height:entry.height,type:entry.type};}
+ for(const [id,entry]of Object.entries(snapshot.assets)){const path=authorizedObjectPath(entry.storagePath,source.projectId);if(!path.startsWith(`projects/${source.projectId}/reports/visual-authority/${snapshot.snapshotId}/`))throw new Error('VISUAL_SNAPSHOT_PATH_MISMATCH');const bytes=await deps.readObject(path);if(hash(bytes)!==entry.sha256 || entry.state!=='ASSET_RENDERED')throw new Error('VISUAL_BYTES_MISMATCH');assertAuthorizedRasterBytes(bytes);totalBytes+=bytes.length;if(totalBytes>128*1024*1024)throw new Error('VISUAL_SNAPSHOT_LIMIT');assets[id]={data:bytes,width:entry.width,height:entry.height,type:entry.type};}
  for(const [name,entry]of Object.entries(snapshot.logos)){const path=authorizedObjectPath(entry.storagePath,source.projectId);if(!path.startsWith(`projects/${source.projectId}/reports/visual-authority/${snapshot.snapshotId}/`))throw new Error('VISUAL_SNAPSHOT_PATH_MISMATCH');const bytes=await deps.readObject(path);if(hash(bytes)!==entry.sha256)throw new Error('VISUAL_BYTES_MISMATCH');assertAuthorizedRasterBytes(bytes);logos[name]=bytes;}
  return {visualAuthority:snapshot,visualAssetsById:assets,institutionalLogos:logos};
 }
