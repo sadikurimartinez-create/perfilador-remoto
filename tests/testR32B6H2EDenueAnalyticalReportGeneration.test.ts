@@ -337,7 +337,7 @@ describe("R3.2B.6H.2E DENUE analytical report generation", () => {
     const source = readFileSync(join(process.cwd(), "src/utils/institutionalGenerationModels.ts"), "utf8");
     const exporter = readFileSync(join(process.cwd(), "src/lib/exportToWord.ts"), "utf8");
     const integration = source.indexOf("await integrateDenueAnalyticalPublicationForReport");
-    const executive = source.indexOf("const executiveModel =");
+    const executive = source.indexOf("const finalModels = buildInstitutionalFinalDocumentModels");
     expect(integration).toBeGreaterThan(-1); expect(integration).toBeLessThan(executive);
     expect(source.match(/await integrateDenueAnalyticalPublicationForReport/g)).toHaveLength(1);
     expect(exporter).toContain("await buildInstitutionalGenerationModels(payload, projectName, reportNumber, user)");

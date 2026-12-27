@@ -29,7 +29,7 @@ import {resolveAnalyticalTechnicalAnnex} from '../src/services/analyticalTechnic
 import {intelligenceCycleCommand,resolveAcceptedIntelligenceCycle,authorizeCycleDeliveryDownload,generateCanonicalCycleProposal} from '../src/services/perfiladorIntelligenceCycleService';
 import {cycleFixture,at} from './helpers/intelligenceCycleFixture';
 import {adminFixture} from './helpers/p8InstitutionalAdminFixture';
-import {cycleHash} from '../src/utils/perfiladorAnalyticalBridge';
+import {cycleHash,documentaryEvidenceCards,buildAnalyticalBridge} from '../src/utils/perfiladorAnalyticalBridge';
 import {canonicalCycleBinding} from '../src/utils/canonicalCycleDocument';
 import {cycleRecommendations,cycleGaps} from '../src/utils/perfiladorCycleControls';
 const projectId='cycle-qa',base='projects/'+projectId,command=(operation:string,input:any={})=>intelligenceCycleCommand(projectId,'TEST_ONLY_SESSION',operation,input);
@@ -53,6 +53,29 @@ function setup(){
  return {...f,db,files,seedCycle,manifest,issue,signed};
 }
 beforeEach(()=>jest.clearAllMocks());
+
+test('canonical generation preserves the precise omitted-layer field error through transport wrapping',async()=>{
+ const f=setup(),records=[...f.records,{id:'denue-qa',step:'denue',path:'denue/fixture',kind:'PERSISTED_SOURCE',content:JSON.stringify({count:17,scope:'Directorio; no flujo observado'})}],cards=documentaryEvidenceCards(records as any,'Área contextual QA'),tasking=structuredClone(f.tasking);
+ tasking.payload.collection_plan.push({...tasking.payload.collection_plan[0],source:'DENUE'});
+ const fingerprint=cycleHash(records),evaluation={...f.evaluation,inputFingerprint:fingerprint,choices:{...f.evaluation.choices,cardIds:cards.map(c=>c.id)}},bridge=buildAnalyticalBridge(projectId,tasking,cards,[evaluation],fingerprint,at),output=structuredClone(f.output);
+ output.brechas_verificacion=bridge.bundle.intelligence_gaps.slice(0,2).map(g=>({...f.output.brechas_verificacion[0],gap_code:g.code,source:g.source}));
+ (generatePerfiladorContext as jest.Mock).mockImplementation(async(_parts,options)=>{
+   const text=JSON.stringify(output);
+   try { options.validateText(text); } catch { throw Error('GOOGLE_AI_UNAVAILABLE'); }
+   return {text,provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{}]};
+ });
+ await expect(generateCanonicalCycleProposal({tasking,cards} as any,bridge,async()=>{})).rejects.toMatchObject({field:'analysis'});
+ expect(generatePerfiladorContext).toHaveBeenCalledTimes(2);
+ expect((generatePerfiladorContext as jest.Mock).mock.calls[1][0][0].text).toContain('DENUE');
+ expect(f.db.get(base)).toEqual({nombre:'QA',estado:'CERRADO',sentinel:'original-preserved'});
+});
+
+test('a real transport or billing failure is not overwritten by a field diagnostic',async()=>{
+ const f=setup(),failure=Error('TEST_ONLY_BILLING_DISABLED');
+ (generatePerfiladorContext as jest.Mock).mockResolvedValueOnce({text:JSON.stringify(f.output),provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{}]}).mockRejectedValueOnce(failure);
+ await expect(generateCanonicalCycleProposal({tasking:f.tasking,cards:f.cards} as any,f.bridge,async()=>{})).rejects.toBe(failure);
+ expect(generatePerfiladorContext).toHaveBeenCalledTimes(2);
+});
 test.each(['missing','wrong-cycle','wrong-package'])('feedback cannot fabricate a release (%s) and leaves case and ledger unchanged',async mode=>{
  const f=setup();f.seedCycle('EN_SEGUIMIENTO');f.db.seed(base+'/intelligence_cycle_deliveries/'+f.delivery.id,f.delivery);
  if(mode!=='missing')f.db.seed(base+'/intelligence_cycle_downloads/forged',{schema:'DISSEMINATION_DOWNLOAD_V1',deliveryId:f.delivery.id,cycleId:mode==='wrong-cycle'?'other':f.cycle.id,packageId:mode==='wrong-package'?'other':f.delivery.packageId,mode:f.delivery.mode,at:'2026-12-21T12:00:00.000Z',artifactHash:'sha256:'+'a'.repeat(64)});

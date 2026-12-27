@@ -146,8 +146,11 @@ function renderCover(documentModel: ExecutiveGeointReportDocumentModel, visibleN
   const asset = options.visualAssetsById?.[mapId];
   if (!asset?.data?.byteLength) throw new Error('SCINCE_COVER_REQUIRED_MAP_MISSING');
   audit.renderedVisualIds.push(mapId);
+  // Reserve room for the complete indicator table and methodology on the same
+  // governed cover. Ten indicators need one more row than contextual totals.
+  const mapHeight = cover.indicators.length > 8 ? 280 : 300;
   children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 },
-    children: [new ImageRun({ data: asset.data, type: asset.type, transformation: cover.presentationMode==='CONTEXTUAL_TOTALS'?{width:400,height:300}:{ width: 480, height: 360 },
+    children: [new ImageRun({ data: asset.data, type: asset.type, transformation: {width:mapHeight*4/3,height:mapHeight},
       altText: { title: mapId, name: mapId, description: 'Geografía canónica y área SCINCE; sin evidencias.' } } as any)] }));
   children.push(paragraph(cover.presentationMode==='CONTEXTUAL_TOTALS'?'PERFIL SOCIODEMOGRÁFICO · TOTALES DE REFERENCIA 2020':'PERFIL SOCIODEMOGRÁFICO DE LA GEOGRAFÍA ANALIZADA', { bold: true, size: 20, color: '0D2B52', spacingAfter: 60 }));
   const rows: string[][] = [];

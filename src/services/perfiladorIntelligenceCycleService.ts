@@ -1,3 +1,5 @@
+import {assertCanonicalCycleGrounding} from '@/utils/canonicalCycleGrounding';
+import {parseCanonicalCyclePrivateDraft} from '@/utils/canonicalCyclePrivateDraft';
 import 'server-only';
 import {verifiedCycleRelease,type CycleRelease} from '@/utils/perfiladorInstitutionalCut';
 import {validAuthorizationId} from './institutionalAuthorizationProjectionService';
@@ -155,6 +157,8 @@ export async function generateCanonicalCycleProposal(s: Awaited<ReturnType<typeo
         assertAnalyticalSafe(previous);
         parts[0].text += '\nContexto del ciclo anterior: ' + JSON.stringify(previous) + '\nEl dictamen anterior y las declaraciones de comprobación son contexto por contrastar, no nuevas fuentes. Solo cambia el juicio sobre referencias actualmente admitidas; una brecha sin soporte admitido sigue sin comprobarse.';
     }
+    parts[0].text += '\nContrasta cada capa admitida en premisas, rivales o acciones con sus referencias. Con dos o más capas, incluye al menos una premisa que vincule referencias de capas distintas y explique relación, contradicción o límite; no fuerces corroboración ni causalidad. Cada cifra factual debe aparecer en las referencias de esa afirmación, no en otra capa. Las cifras del dictamen deben estar respaldadas por las referencias utilizadas en sus premisas; no es necesario repetir todos los totales en esas premisas.';
+    parts[0].text += '\nEl lens de cada premisa debe estar en eligible_lenses de CADA referencia citada en esa premisa. Una fecha censal o de captura no acredita convergencia temporal de eventos. No fuerces los cuatro lentes. Si un cruce contextual solo comparte ámbito y NODOS_RUTAS_BORDES está permitido en todas sus referencias, usa ese lente y explica los límites de sus universos; no lo conviertas en una coincidencia de hechos.';
     parts[0].text += '\nAlcance descriptivo obligatorio para cada campo: una foto estática no acredita comportamiento peatonal, aforo, flujo constante, vigilancia efectiva ni persistencia. Una obstrucción permite proponer una restricción del paso; no afirmes que obliga a usar el arroyo vehicular. Formula esa posibilidad como hipótesis condicional y pide observarla. DENUE no demuestra afluencia, causalidad delictiva o licencias; la incidencia agregada no localiza hechos en cruces. No diagnostiques alumbrado nocturno desde tomas diurnas. Una restricción observada no prueba oportunidades delictivas realizadas. Las acciones y horarios sin soporte deben indicar propuesta pendiente de confirmación.';
     if (Buffer.byteLength(parts[0].text) > 240000)
         fieldError('selection', 'La selección excede la capacidad del análisis. Selecciona las referencias pertinentes al objetivo; las demás se conservan.');
@@ -169,16 +173,25 @@ export async function generateCanonicalCycleProposal(s: Awaited<ReturnType<typeo
         parts.push({ text: 'Fotografía vinculada a referencias: ' + s.cards.filter(c => c.visualId === id && (c.visualCollection??'photos')===visual.collection && selected.has(c.source + ':' + c.id)).map(c => c.source + ':' + c.id).join(', ') }, { inlineData: { mimeType: image.imageMimeType, data: image.imageBase64 } });
     }
     const check = async () => { await checkpoint(); await assertStoredSweepImagesCurrent(s.tasking.project_id, bindings); };
-    const parse = (text: string, semantic = true) => { const output = validateCleanJudgment(JSON.parse(text.replace(/```json|```/g, '').trim()), bridge.bundle); if(semantic){assertDocumentaryNumerics(output, bridge.bundle); assertDescriptiveSourceScope({ objectiveAnswer: output.dictamen_ejecutivo, relations: output.premisas_e_inferencias.map(r => ({ statement: r.text, limitation: r.limitation })), limitations: [] },{confidence:output.nivel_confianza,alternatives:output.hipotesis_evaluadas.map(h=>({explanation:h.text,weakeningEvidence:h.missing_refutation_reason??'Contraste referenciado en la fuente.'})),sensitiveAssumption:output.supuestos_clave.map(s=>s.text).join(' '),actions:Object.values(output.recomendaciones).flat().map(r=>({purpose:r.finalidad,proportionality:r.proporcionalidad}))});} return output; };
+    const parse = (text: string, semantic = true) => { const output = validateCleanJudgment(JSON.parse(text.replace(/```json|```/g, '').trim()), bridge.bundle); if(semantic){assertCanonicalCycleGrounding(output,bridge.bundle);assertDocumentaryNumerics(output, bridge.bundle); assertDescriptiveSourceScope({ objectiveAnswer: output.dictamen_ejecutivo, relations: output.premisas_e_inferencias.map(r => ({ statement: r.text, limitation: r.limitation })), limitations: [] },{confidence:output.nivel_confianza,alternatives:output.hipotesis_evaluadas.map(h=>({explanation:h.text,weakeningEvidence:h.missing_refutation_reason??'Contraste referenciado en la fuente.'})),sensitiveAssumption:output.supuestos_clave.map(s=>s.text).join(' '),actions:Object.values(output.recomendaciones).flat().map(r=>({purpose:r.finalidad,proportionality:r.proporcionalidad}))});} return output; };
     const outputSchema = institutionalExploitationOutputSchema();
     // The first draft is private. Send concrete grounding failures to the bounded
     // second review rather than discarding the draft before that review can run.
-    const first = await generatePerfiladorContext(parts, { resilient: true, visual: visuals.length > 0, maxModelRequests: 2, outputSchema, checkpoint: check, validateText: text => parse(text, false) });
+    const first = await generatePerfiladorContext(parts, { resilient: true, visual: visuals.length > 0, maxModelRequests: 2, outputSchema, checkpoint: check, validateText: parseCanonicalCyclePrivateDraft });
     let generated = first;
     const used = first.providerAttempts?.length ?? 2;
     let feedback:unknown[]=[];try{parse(first.text);}catch(error){feedback=(error as any)?.issues??[{field:(error as any)?.field??'analysis',reason:(error as Error).message}];}
-    if (used === 1)
-        generated = await generatePerfiladorContext([{ text: parts[0].text + '\n' + MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION + '\nCorrige todos los señalamientos del servidor sin inventar datos: ' + JSON.stringify(feedback) + '\nDevuelve EXPLOITATION_OUTPUT_V1 completo. Propuesta privada no aprobada:\n' + first.text }, ...parts.slice(1)], { resilient: true, visual: visuals.length > 0, maxModelRequests: 1, outputSchema, checkpoint: check, validateText: text => parse(text) });
+    if (used === 1) {
+        let validationError: unknown;
+        try {
+            generated = await generatePerfiladorContext([{ text: parts[0].text + '\n' + MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION + '\nCorrige todos los señalamientos del servidor sin inventar datos: ' + JSON.stringify(feedback) + '\nDevuelve EXPLOITATION_OUTPUT_V1 completo. Propuesta privada no aprobada:\n' + first.text }, ...parts.slice(1)], { resilient: true, visual: visuals.length > 0, maxModelRequests: 1, outputSchema, checkpoint: check, validateText: text => { try { parse(text); } catch (error) { validationError = error; throw error; } } });
+        } catch (error) {
+            // An HTTP-200 judgment rejected by a field guard is not a provider
+            // outage. Preserve that precise field error through transport wrapping.
+            if (validationError instanceof CycleFieldError) throw validationError;
+            throw error;
+        }
+    }
     await check();
     return { output: parse(generated.text), model: generated.model, provider: generated.provider, imageBindings: bindings, machineReview: used === 1 ? 'COMPLETED' : 'NOT_EXECUTED_BUDGET_USED', requests: used + (used === 1 ? 1 : 0) };
 }
@@ -190,6 +203,7 @@ async function validateCycleBacking(cycle: IntelligenceCycle, backing: any, sess
         return proof.analysis.output;
     }
     const output = validateCleanJudgment(cycle.analysis!.output, backing.bridge.bundle);
+    assertCanonicalCycleGrounding(output,backing.bridge.bundle);
     assertDocumentaryNumerics(output, backing.bridge.bundle);
     return output;
 }

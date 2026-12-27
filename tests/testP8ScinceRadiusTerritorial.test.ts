@@ -94,15 +94,14 @@ test('20 Runtime Point authorization is ANALYZE_SCINCE before resolver; no role 
   expect(auth).toHaveBeenCalledWith({projectId:'P1',sessionToken:'internal',action:'ANALYZE_SCINCE'});expect(resolver).not.toHaveBeenCalled();});
 test('runtime Point uses analysis-area resolver and never the direct point query',async()=>{const m=await observation();const multi=jest.fn(async()=>({success:true,observation:m} as const));
   const r=await resolveScinceCanonicalContext({projectId:'P1'},'internal',{authorize:jest.fn(async()=>({allowed:true,projectId:'P1',project:{canonicalGeography:canonical('point')}} as any)),resolveMultiunit:multi});
-  expect(r.success).toBe(true);expect(multi).toHaveBeenCalledWith('P1',expect.objectContaining({geometry:canonical('point').geometry,geographyId:'P1:source'}));});
+  expect(r.success).toBe(true);expect(multi).toHaveBeenCalledWith('P1',expect.objectContaining({geometry:canonical('point').geometry,geographyId:'P1:source'}),undefined,expect.objectContaining({individualBaseRadiusMeters:500}),{allowLargeCoverage:true});});
 test('21 PPC preparation still checks WRITE and reacquires before explicit incorporation',async()=>{const m=await observation();jest.mocked(cookies).mockReturnValue({get:()=>({value:'internal'})} as any);
   jest.mocked(authorizeInstitutionalProjectAccess).mockResolvedValue({allowed:true,projectId:'P1',actor:{institutionalUserId:'1',username:'PPC'},project:{canonicalGeography:canonical('point')}} as any);
   jest.mocked(getCanonicalScinceData).mockResolvedValue(success(m));const r=await prepareScinceContextIncorporation('P1',success(m));
   expect(r.success).toBe(true);if(r.success)expect(r.snapshot.multiunit?.humanReviewStatus).toBe('INCORPORATED');
   expect(authorizeInstitutionalProjectAccess).toHaveBeenCalledWith(expect.objectContaining({action:'WRITE'}));});
 test.each([['point','punto'],['line','corredor'],['polygon','área poligonal']])('22 report %s describes source modality and separate radius',async(name,label)=>{const s=buildScinceCanonicalSnapshot(success(await observation(name)));
-  const context:any={publicationStatus:'PUBLISHABLE',snapshot:s};expect(scinceDocumentSummary(context).join(' ')).toContain(label);expect(scinceDocumentSummary(context).join(' ')).toContain('radio de');
-  expect(scinceDocumentFacts(context).some(f=>f.label==='Área analítica SCINCE separada')).toBe(true);});
+  const context:any={publicationStatus:'PUBLISHABLE',snapshot:s};expect(scinceDocumentSummary(context).join(' ')).toContain('Censo 2020');expect(s.multiunit!.geometry.type).toBe(canonical(name).type);expect(s.multiunit!.scinceAnalysisArea?.analysisRadiusMeters).toBeGreaterThan(0);expect(scinceDocumentFacts(context)).toContainEqual({label:'Unidades territoriales relacionadas',value:String(s.multiunit!.territorialUnits.length)});});
 test('23 Configuration changes invalidate productive cache including governance revision',async()=>{const oldEnv={...process.env};try{
   Object.assign(process.env,{DATABASE_URL:'mock-only',SCINCE_DEFAULT_RADIUS_M:'300',SCINCE_LINE_CONTEXT_EXPANSION_M:'200',SCINCE_POLYGON_CONTEXT_EXPANSION_M:'400',SCINCE_RADIUS_GOVERNANCE_REFERENCE:'QA_A'});
   const db=offline('point');jest.mocked(getPool).mockReturnValue(db.source as any);

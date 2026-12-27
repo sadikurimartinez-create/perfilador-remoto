@@ -5,6 +5,7 @@ import { GCP_PROJECT_ID, GEMINI_MODEL, GCP_CLIENT_EMAIL, GCP_PRIVATE_KEY } from 
 import { probeGoogleVision } from '@/lib/googleVisionHealth';
 import { probeScince } from '@/lib/scinceHealth';
 import { probePublicOsint } from '@/lib/publicOsintHealth';
+import { probeGoogleGeocoding } from '@/lib/googleGeocodingHealth';
 export const maxDuration=60;
 import { searchPlacesAround } from "@/lib/googlePlaces";
 import { searchDenueAround } from "@/lib/denueInegi";
@@ -88,20 +89,13 @@ export async function GET(req:Request) {
       });
     } else {
       try {
-        const url = new URL(
-          "https://maps.googleapis.com/maps/api/geocode/json"
-        );
-        url.searchParams.set("latlng", `${testLat},${testLng}`);
-        url.searchParams.set("key", key);
-        const res = await fetch(url.toString());
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
+        const result = await probeGoogleGeocoding(testLat, testLng, key);
         services.push({
           id: "geocoding",
           name: "Google Geocoding API",
-          status: "ok",
+          status: result.available ? "ok" : "error",
           latencyMs: Date.now() - started,
+          ...(!result.available ? {errorMessage: result.code} : {}),
         });
       } catch (error) {
         services.push({

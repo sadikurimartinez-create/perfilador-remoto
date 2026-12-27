@@ -1,3 +1,4 @@
+jest.mock('@/lib/gdeltRequestTiming',()=>({...jest.requireActual('@/lib/gdeltRequestTiming'),waitForGdeltSlot:jest.fn(async()=>true),waitForPublicRetry:jest.fn(async()=>{})}));
 import axios from "axios";
 import { executeCifaSource, summarizeCifaSourceCoverage, type CifaSourceDefinition } from "../src/utils/cifaAcquisition";
 import {

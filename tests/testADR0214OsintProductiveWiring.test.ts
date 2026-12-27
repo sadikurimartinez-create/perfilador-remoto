@@ -1,3 +1,8 @@
+jest.mock('@/lib/googleWebClient',()=>({queryGoogleWebCircle:jest.fn(async()=>({status:'FAILED',error:'TEST_ONLY_NOT_QUERIED'})),buildGoogleWebContext:()=>''}));
+jest.mock('@/lib/streetViewSweepClient',()=>({runStreetViewCircleSweep:jest.fn(async()=>({status:'FAILED',error:'TEST_ONLY_NOT_QUERIED'}))}));
+jest.mock('@/lib/placesCircleClient',()=>({queryPlacesCircle:jest.fn(async()=>({status:'FAILED',error:'TEST_ONLY_NOT_QUERIED'})),buildPlacesReviewContext:()=>''}));
+jest.mock('@/lib/rssNewsClient',()=>({queryRssNews:jest.fn(async()=>({status:'FAILED',error:'TEST_ONLY_NOT_QUERIED'})),buildRssNewsContext:()=>''}));
+jest.mock('@/lib/xSearchClient',()=>({queryXCircle:jest.fn(async()=>({status:'FAILED',error:'TEST_ONLY_NOT_QUERIED'})),buildXContext:()=>''}));
 import { prepareDenueAcquisitionPois } from "@/utils/denueCanonicalPoi";
 jest.mock("@/lib/osintActions", () => ({
   getScinceData: jest.fn(async () => ({
@@ -71,7 +76,7 @@ describe("ADR-021.4D-3C-1 Pandillas OSINT productive wiring", () => {
         projectId: "exp-1",
         nombre: "Pandilla Test",
         zonaInfluencia: "Zona Test",
-        coordenadas: { lat: 21.88, lng: -102.29 },
+        coordenadas: { lat: 21.88, lng: -102.29 },denueSweepArea:{colonyName:"Colonia sintética",center:{lat:21.88,lng:-102.29},radiusMeters:350},denueSweepArea:{colonyName:"Colonia sintética",center:{lat:21.88,lng:-102.29},radiusMeters:350},
       } as any,
       "contexto"
     );

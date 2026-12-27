@@ -1,3 +1,4 @@
+jest.mock('server-only',()=>({}),{virtual:true});
 import axios from "axios";
 import { getDenueData } from "../src/lib/osintActions";
 import { searchOverpass } from "../src/utils/urbanProviders";
@@ -44,13 +45,7 @@ const originalProviderEnv = {
   serpApiKey: process.env.PGP_SERPAPI_API_KEY,
 };
 
-function fetchResponse(status: number, data: unknown): Partial<Response> {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: jest.fn().mockResolvedValue(data),
-  };
-}
+function fetchResponse(status:number,data:unknown):Response{return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});}
 
 function networkError(code: string) {
   return Object.assign(new Error("secret token Authorization private key DATABASE_URL"), { code });
@@ -547,11 +542,12 @@ describe("CIFA external provider readiness and failure semantics", () => {
     delete process.env.PGP_X_ACCESS_TOKEN;
     jest.resetModules();
     const dynamicAxios = (await import("axios")).default;
-    (dynamicAxios.get as jest.Mock).mockResolvedValueOnce({ data: { data: [{ id: "1", text: "Reporte" }] } });
+    const created_at = new Date().toISOString();
+    (dynamicAxios.get as jest.Mock).mockResolvedValueOnce({ data: { data: [{ id: "1", text: "Reporte", author_id: "2", created_at }] } });
     const { searchX } = await import("../src/utils/socialProviders");
 
-    await expect(searchX("Aguascalientes robo")).resolves.toEqual([{ id: "1", text: "Reporte" }]);
-    expect((dynamicAxios.get as jest.Mock).mock.calls[0][0]).toBe("https://api.twitter.com/2/tweets/search/recent");
+    await expect(searchX("Aguascalientes robo")).resolves.toMatchObject([{ id: "1", text: "Reporte", author_id: "2", created_at, reviewStatus: "PENDING_REVIEW", sourceUrl: "https://x.com/i/web/status/1" }]);
+    expect((dynamicAxios.get as jest.Mock).mock.calls[0][0]).toBe("https://api.x.com/2/tweets/search/recent");
     expect((dynamicAxios.get as jest.Mock).mock.calls[0][1]).toMatchObject({
       headers: { Authorization: "Bearer test-x-bearer" },
       params: { query: "Aguascalientes robo", max_results: 10 },
@@ -651,8 +647,8 @@ describe("CIFA external provider readiness and failure semantics", () => {
     jest.resetModules();
     const dynamicAxios = (await import("axios")).default;
     mockTelegramLongPolling(dynamicAxios.get as jest.Mock, [
-      { message: { text: "Reporte de robo", date: 1, chat: { title: "Canal A" } } },
-      { channel_post: { text: "Sin novedad", date: 1, chat: { title: "Canal B" } } },
+      {update_id:1,message:{message_id:1,text:"Reporte de robo",date:1,chat:{id:-100123,type:"channel",title:"Canal A"}}},
+      {update_id:2,channel_post:{message_id:2,text:"Sin novedad",date:1,chat:{id:-100124,type:"channel",title:"Canal B"}}},
     ]);
     const { inspectTelegramBotRuntime, searchTelegram } = await import("../src/utils/socialProviders");
 

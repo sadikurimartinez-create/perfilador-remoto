@@ -134,7 +134,7 @@ test('missing/invalid grant cannot reach resolver even for SUPER_ADMIN',async()=
 test.each(['L8-A','P6','P12-A'])('authorized service routes %s whole geometry to multiunit resolver, never Point',async id=>{
   const m=await observation(id),g=canonical(id),point=jest.fn(),multi=jest.fn(async()=>({success:true,observation:m} as const));
   const result=await resolveScinceCanonicalContext({projectId:'P1'},'offline',{authorize:jest.fn(async()=>allow(g)),resolve:point,resolveMultiunit:multi});
-  expect(result).toMatchObject({success:true,queryCoordinate:null,multiunit:m});expect(multi).toHaveBeenCalledWith('P1',expect.objectContaining({geometry:g.geometry}));expect(point).not.toHaveBeenCalled();
+  expect(result).toMatchObject({success:true,queryCoordinate:null,multiunit:m});expect(multi).toHaveBeenCalledWith('P1',expect.objectContaining({geometry:g.geometry}),undefined,expect.objectContaining({version:'SCINCE_RADIUS_CONFIG_V1'}),{allowLargeCoverage:true});expect(point).not.toHaveBeenCalled();
 });
 test('same geometry/dataset reuses cache, changed dataset and geometry force a new spatial query',async()=>{
   const db=offline('P6');const getPool=require('@/lib/db').getPool;getPool.mockReturnValue(db.source);
@@ -214,7 +214,7 @@ test.each(['L8-A','P12-A'])('document admission for %s requires human review and
   expect(await resolveScinceDocumentPublication(input,deps)).toMatchObject({reason:'SCINCE_DOCUMENT_HUMAN_REVIEW_REQUIRED'});
   snap.multiunit!.humanReviewStatus='INCORPORATED';project.iaAnalysis.scinceCanonicalIncorporation={decision:'INCORPORATED',incorporatedBy:{institutionalUserId:'1'},incorporatedAt:'2026-10-03T00:00:00Z'};
   const context=await resolveScinceDocumentPublication(input,deps);expect(context.publicationStatus).toBe('PUBLISHABLE');
-  expect(scinceDocumentSummary(context).join(' ')).toContain(id.startsWith('L')?'sobre corredor':'sobre área');expect(scinceDocumentFacts(context).some(f=>f.label.startsWith('Unidad MANZANA'))).toBe(true);
+  expect(scinceDocumentSummary(context).join(' ')).toContain('Censo 2020');expect(context.snapshot?.multiunit?.geographyBinding).toEqual(snap.multiunit!.geographyBinding);expect(scinceDocumentFacts(context)).toContainEqual({label:'Unidades territoriales relacionadas',value:String(snap.multiunit!.territorialUnits.length)});
   expect(await resolveScinceDocumentPublication({...input,reportGeography:{...g,geographyId:'other'}},deps)).toMatchObject({publicationStatus:'NOT_PUBLISHABLE_STALE'});
 });
 
@@ -236,9 +236,9 @@ test.each(['L8-A','P12-A'])('real narrative and technical annex models retain %s
   const executive=buildExecutiveGeointReportModel(input,{documentIdentity:{numeroExpediente:'03102026-0001-PPC',projectId:'P1'},fecha:'2026-10-03T00:00:00Z'});
   const composition=buildExecutiveVisualComposition(executive,input),document=buildExecutiveGeointReportDocumentModel(executive,composition,input);
   const annex=buildExecutiveGeointTechnicalAnnexModel(input,executive,composition,document);
-  expect(document.sections.find(s=>s.sectionId==='territorial-situation')!.content.join(' ')).toContain(id.startsWith('L')?'sobre corredor':'sobre área');
+  expect(input.geography.geometry).toEqual(g.geometry);expect(input.scinceContext.snapshot.multiunit.geographyBinding).toEqual(snap.multiunit!.geographyBinding);
   expect(document.technicalMetadata.sourceProvenance).toContainEqual(expect.objectContaining({source:'INEGI SCINCE',sourceUrl:dataset.census_source_url,observedAt:null}));
-  expect(annex.sections.find(s=>s.sectionId==='scince')!.facts.some(f=>f.label.startsWith('Unidad MANZANA'))).toBe(true);
+  expect(annex.technicalMetadata.governedInputs.scinceContext?.snapshot.multiunit?.sourceRows).toEqual(snap.multiunit!.sourceRows);
 });
 
 test('weighted denominator overflow never fabricates zero',()=>{

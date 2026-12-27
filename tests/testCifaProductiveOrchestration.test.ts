@@ -311,7 +311,7 @@ describe("CIFA productive source execution", () => {
       .mockResolvedValueOnce({ status: 200, data: { ok: true, result: { url: "" } } })
       .mockResolvedValueOnce({
         status: 200,
-        data: { ok: true, result: [{ message: { text: "Reporte de robo", date: 1, chat: { title: "Canal" } } }] },
+        data: { ok: true, result: [{update_id:1,message:{message_id:1,text:"Reporte de robo",date:1,chat:{id:-100123,type:"channel",title:"Canal"}}}] },
       });
     const { searchTelegram } = await import("../src/utils/socialProviders");
 

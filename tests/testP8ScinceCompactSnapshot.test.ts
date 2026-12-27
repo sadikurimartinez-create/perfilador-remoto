@@ -263,7 +263,7 @@ test('canonical service carries compact output without expansion; PPC builder re
 test('compact payload limit remains fail-closed with sanitized diagnostic and rollback',async()=>{
   const db=resolverFixture(undefined,true),log=jest.spyOn(console,'error').mockImplementation(()=>{});
   try {
-    expect(await resolveInegiMultiunit(db.fixture.projectBinding.projectId,db.canonical,db.source,db.fixture.analysisArea.configuration)).toEqual({success:false,code:'SCINCE_CANONICAL_DATA_UNAVAILABLE'});
+    expect(await resolveInegiMultiunit(db.fixture.projectBinding.projectId,db.canonical,db.source,db.fixture.analysisArea.configuration)).toEqual({success:false,code:'SCINCE_RESULT_TRANSPORT_LIMIT'});
     expect(db.query).toHaveBeenCalledWith('ROLLBACK');expect(db.query).not.toHaveBeenCalledWith('COMMIT');
     expect(log).toHaveBeenCalledWith(expect.objectContaining({stage:'PAYLOAD',code:'SCINCE_SNAPSHOT_PAYLOAD_LIMIT',unitCount:52,payloadBytes:expect.any(Number)}));
     expect(JSON.stringify(log.mock.calls)).not.toContain('xxxx');

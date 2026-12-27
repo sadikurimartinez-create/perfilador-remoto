@@ -148,7 +148,7 @@ export interface ExecutiveGeointTechnicalAnnexModel {
     sourceProjectId: string;
     traceabilityIds: string[];
     sourceItemIds: string[];
-    governedInputs?: Pick<InstitutionalReportInput, "analyses" | "convergences" | "sourceOrchestration" | "inputStates" | "hypothesis">;
+    governedInputs?: Pick<InstitutionalReportInput, "scinceContext" | "denuePois" | "crimeIncidenceExportContract" | "osint" | "documentaryInventory" | "analyses" | "convergences" | "sourceOrchestration" | "inputStates" | "hypothesis">;
     multisourceAnalysis?: import("@/types/multisourceOrchestration").InstitutionalMultisourceAnalysis;
   };
 }
@@ -783,7 +783,10 @@ export function buildExecutiveGeointTechnicalAnnexModel(
       multisourceAnalysis: executiveModel.multisourceAnalysis.technicalMetadata.governedAnalysis,
       traceabilityIds: traceIds,
       sourceItemIds,
-      governedInputs: { analyses: institutionalInput.analyses, convergences: institutionalInput.convergences,
+      governedInputs: { scinceContext:institutionalInput.scinceContext,denuePois:institutionalInput.denuePois,
+        crimeIncidenceExportContract:institutionalInput.crimeIncidenceExportContract,osint:institutionalInput.osint,
+        documentaryInventory:institutionalInput.documentaryInventory,
+        analyses: institutionalInput.analyses, convergences: institutionalInput.convergences,
         sourceOrchestration: institutionalInput.sourceOrchestration, inputStates: institutionalInput.inputStates,
         hypothesis: institutionalInput.hypothesis },
     },

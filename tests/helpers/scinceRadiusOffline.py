@@ -3,6 +3,7 @@ SQL orchestration is mocked by Jest; this certifies engine geometry, not deploye
 import ctypes as C
 import json
 import math
+import sys
 from pathlib import Path
 from scinceGeosOffline import Geos
 
@@ -81,6 +82,23 @@ def run(name,geom,expansion):
     if center!=mg:g.destroy(g.ctx,center)
     g.destroy(g.ctx,mg);destroy(pj)
     return output
+if '--containment' in sys.argv:
+    source,area=json.load(sys.stdin)
+    s,a=parse(source),parse(area)
+    pts=vertices(area['coordinates']); lon=sum(p[0] for p in pts)/len(pts); lat=sum(p[1] for p in pts)/len(pts)
+    projection=f'+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m +no_defs'
+    raw=create(None,b'EPSG:4326',projection.encode(),None); pj=normalize(None,raw);destroy(raw)
+    if not pj:raise RuntimeError('PROJ unavailable')
+    def metric(v):
+        if isinstance(v[0],(float,int)):
+            result=trans(pj,1,Coord(v[0],v[1],0,0));return [result.x,result.y]
+        return [metric(child) for child in v]
+    am=parse({'type':area['type'],'coordinates':metric(area['coordinates'])})
+    print(json.dumps(dict(source_valid=g.valid(g.ctx,s)==1,source_simple=g.simple(g.ctx,s)==1,area_valid=g.valid(g.ctx,a)==1,contains_source=g.predicates['Covers'](g.ctx,a,s)==1,area_square_meters=g.flags(am)['area'])))
+    destroy(pj)
+    for geometry in [s,a,am]:g.destroy(g.ctx,geometry)
+    g.close();sys.exit(0)
+
 ring=[[-102.301,21.899],[-102.299,21.899],[-102.299,21.901],[-102.301,21.901],[-102.301,21.899]]
 hole=[[-102.3002,21.8998],[-102.3002,21.9002],[-102.2998,21.9002],[-102.2998,21.8998],[-102.3002,21.8998]]
 cases=[run('point',{'type':'Point','coordinates':[-102.3,21.9]},300),

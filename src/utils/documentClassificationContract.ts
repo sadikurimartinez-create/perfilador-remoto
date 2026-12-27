@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="0c8d26a38c76799e0e160b00564507a70d4d48f1a5f8bfb791676667fac3f8ca";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="80bd6387b6545551137299e219d0f026e794262410b26edbcaa82a1dc3b10c60";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -131,7 +131,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorIntelligenceCycleService.ts",
-    "sha256": "206c3d823540e046130fd3fefb9021b473bbeaa1e0fd06a5c2637f9060ccff98"
+    "sha256": "a03d1ba7694bfd753518d3834a6bd739f7da3866bc4a5db5b6be13f791ffa92c"
   },
   {
     "path": "src/services/perfiladorMultimodalGeneration.ts",
@@ -174,6 +174,14 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "08fe876d1bfecfe91e43246d171e2cb63ad677acbb429df56ca81b7855726ead"
   },
   {
+    "path": "src/utils/canonicalCycleGrounding.ts",
+    "sha256": "690aa1a3471bf36410e6c1af4fa37cef81706c8ca0ff716030d4816752add529"
+  },
+  {
+    "path": "src/utils/canonicalCyclePrivateDraft.ts",
+    "sha256": "6d3bdc6588fc7b40025e1f1e37e184b3f23ae119d1fad9fa1c8013a7ede22f43"
+  },
+  {
     "path": "src/utils/denueCircleScope.ts",
     "sha256": "3265f2b399ed27dcf6ee25afb9ea93ed01dce4403530c7e4f6a49ff28ee2e605"
   },
@@ -195,7 +203,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/executiveGeointTechnicalAnnexModel.ts",
-    "sha256": "c1fa68505e0e70d16a925bf6cf2e2a819789630ac495268b0f0e280168273641"
+    "sha256": "66201198bf9cedb11d17c4a38ef4dfa53c5452f87e086dad0d9e72dbd3ca31c1"
   },
   {
     "path": "src/utils/executiveGeointTechnicalAnnexWordRenderer.ts",
@@ -203,7 +211,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/executiveGeointWordRenderer.ts",
-    "sha256": "c57ff2c8f011402ba850161349c3343e0e5ebb655718115073e6bb7c58681996"
+    "sha256": "ff62a13dfc6eb4a45f9becef6bc2d7758e63b0c971e638929322a956066aac83"
   },
   {
     "path": "src/utils/executiveVisualComposition.ts",

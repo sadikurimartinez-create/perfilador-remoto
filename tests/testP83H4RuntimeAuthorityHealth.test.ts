@@ -65,6 +65,10 @@ test('full GET serializes diagnostic metadata on postgres error without reading 
   const modules: Record<string, any> = {
     'next/server': { NextResponse: { json: (body: any, options: any) => ({ body, options }) } },
     '@google/genai': {}, '@/lib/geminiEnv': {},
+    '@/lib/googleVisionHealth': {probeGoogleVision: async()=>({available:true})},
+    '@/lib/scinceHealth': {probeScince: async()=>({available:true,units:1})},
+    '@/lib/publicOsintHealth': {probePublicOsint: jest.fn()},
+    '@/lib/googleGeocodingHealth': {probeGoogleGeocoding: async()=>({available:true})},
     '@/lib/googlePlaces': { searchPlacesAround: jest.fn(async () => []) },
     '@/lib/denueInegi': {}, '@/lib/db': { getPool: f.getPool },
     '@/lib/providers/orchestrator': { ApiOrchestrator: class { async runHealthChecks() { return {}; } } },
@@ -76,7 +80,7 @@ test('full GET serializes diagnostic metadata on postgres error without reading 
     if (!(name in modules)) throw new Error('UNEXPECTED_MODULE');
     return modules[name];
   }, routeExports, isolatedProcess, fetchMock);
-  const response = await routeExports.GET();
+  const response = await routeExports.GET(new Request('https://example.test/api/health-check'));
   expect(response.options.status).toBe(200);
   expect(response.body.services.find((s: any) => s.id === 'postgres')).toMatchObject({
     status: 'error', runtimeAuthority: capabilities, errorMessage: 'INSTITUTIONAL_AUTHORITY_NOT_READY',
