@@ -1,3 +1,4 @@
+jest.mock('server-only',()=>({}),{virtual:true});
 describe("ADR-020.20 - OSINT / INEGI authoritative source reconciliation", () => {
   const originalEnv = process.env;
 
@@ -149,13 +150,15 @@ describe("ADR-020.20 - OSINT / INEGI authoritative source reconciliation", () =>
     );
 
     expect(result.provider).toBe("inegi");
-    expect(result.status).toBe("ok");
-    expect(result.payload?.payload?.epistemicIntegrity?.acquisitionStatus).toBe("FAILED");
+    expect(result.status).toBe("error");
+    expect(result.payload).toBeNull();
+    expect(result.confidence).toBe(0);
     expect(result.metadata).toMatchObject({
       sourceFamily: "DENUE",
       routeId: "inegi.denue.search",
       operationalMode: "AUTHORITATIVE_PRODUCTIVE",
       authoritative: true,
+      acquisitionStatus: "FAILED",
     });
     expect(JSON.stringify(result)).not.toContain("SCINCE_LOCAL_SIMULATOR");
   });
