@@ -53,6 +53,12 @@ function observedDefinition(execute: () => Promise<unknown>): CifaSourceDefiniti
 }
 
 describe("CIFA expanded provider contracts", () => {
+  test('a delayed GDELT 429 remains rate-limited when a useful second attempt no longer fits',async()=>{
+    const now=jest.spyOn(Date,'now');let calls=0;const started=100000;
+    now.mockImplementation(()=>calls++<2?started:started+50000);
+    mockedGet.mockResolvedValue(response(429,{}));
+    try{await expect(searchGdeltDocuments('Aguascalientes')).rejects.toMatchObject({failure:{reason:'RATE_LIMITED',httpStatus:429}});expect(mockedGet).toHaveBeenCalledTimes(1);}finally{now.mockRestore();}
+  });
   beforeEach(() => {
     mockedGet.mockReset();
     jest.spyOn(console, "info").mockImplementation(() => undefined);

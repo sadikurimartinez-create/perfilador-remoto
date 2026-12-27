@@ -31,6 +31,8 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/services/institutionalPrivateReviewSnapshot.ts','src/services/institutionalReportAdminRepository.ts','src/services/institutionalReportReviewContextService.ts',
  'src/utils/reportDocumentaryInventory.ts','src/utils/reportVisualCoverageError.ts',
  'src/services/institutionalReportSourceService.ts','src/services/institutionalDocumentaryOriginals.ts',
+ 'src/lib/googlePlaces.ts','src/lib/placesCircleClient.ts','src/lib/placesReviewAnalysis.ts','src/services/placesStudyCriteria.ts',
+ 'src/services/perfiladorCifaAcquisition.ts','src/services/perfiladorCifaSweep.ts','src/utils/perfiladorCifaPlan.ts','src/utils/urbanProviders.ts','src/utils/cifaExpandedProviders.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

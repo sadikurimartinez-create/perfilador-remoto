@@ -946,28 +946,26 @@ describe("CIFA external provider readiness and failure semantics", () => {
   });
 
   test.each([
-    ["REQUEST_DENIED", "AUTH_FAILED"],
-    ["OVER_QUERY_LIMIT", "RATE_LIMITED"],
-  ])("Google Places status %s remains a provider failure classified as %s", async (status, reason) => {
+    [403, "AUTH_FAILED"],
+    [429, "RATE_LIMITED"],
+  ])("Google Places New HTTP %s remains a provider failure classified as %s", async (status, reason) => {
     process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "test-maps-key";
     jest.resetModules();
-    const dynamicAxios = (await import("axios")).default;
-    (dynamicAxios.get as jest.Mock).mockResolvedValueOnce({ data: { status, error_message: "do-not-expose" } });
+    jest.restoreAllMocks();
+    jest.spyOn(global,'fetch').mockResolvedValueOnce(fetchResponse(status as number,{error:{message:'do-not-expose'}}));
     const { searchGooglePlaces } = await import("../src/utils/urbanProviders");
 
     await expect(searchGooglePlaces(21.886, -102.292)).rejects.toMatchObject({ failure: { reason } });
   });
 
-  test("Google Places preserves valid data and ZERO_RESULTS as successful provider responses", async () => {
+  test("Google Places New preserves real-shaped businesses and a valid empty response", async () => {
     process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "test-maps-key";
     jest.resetModules();
-    const dynamicAxios = (await import("axios")).default;
-    (dynamicAxios.get as jest.Mock)
-      .mockResolvedValueOnce({ data: { status: "OK", results: [{ place_id: "place-1" }] } })
-      .mockResolvedValue({ data: { status: "ZERO_RESULTS", results: [] } });
+    jest.restoreAllMocks();
+    const fetchSpy=jest.spyOn(global,'fetch').mockResolvedValueOnce(fetchResponse(200,{places:[{id:'place-1',displayName:{text:'Negocio sintético'},location:{latitude:21.886,longitude:-102.292}}]})).mockResolvedValueOnce(fetchResponse(200,{id:'place-1',reviews:[]})).mockResolvedValueOnce(fetchResponse(200,{}));
     const { searchGooglePlaces } = await import("../src/utils/urbanProviders");
 
-    await expect(searchGooglePlaces(21.886, -102.292)).resolves.toEqual([{ place_id: "place-1" }]);
-    expect(dynamicAxios.get).toHaveBeenCalledTimes(7);
+    const places=await searchGooglePlaces(21.886,-102.292);expect(places[0]).toMatchObject({place_id:'place-1',name:'Negocio sintético',geometry:{location:{lat:21.886,lng:-102.292}},reviews:[],reviewRole:'UNVERIFIED_USER_GENERATED_CONTEXT'});
+    expect(await searchGooglePlaces(21.886,-102.292)).toHaveLength(0);expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });

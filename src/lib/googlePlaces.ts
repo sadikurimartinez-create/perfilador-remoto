@@ -40,6 +40,7 @@ export type GooglePlaceReviewSummary = {
   sourceUrl?: string;
   authorName?: string | null;
   authorProfileUrl?: string | null;
+  authorPhotoUrl?: string | null;
   language?: string | null;
 };
 
@@ -50,22 +51,19 @@ export type PlacesAnalysisResult = {
   otros: PlaceSummary[];
   attributions?: Array<{text:string;url:string|null}>;
   query?: {lat:number;lng:number;radiusMeters:number};
-  reviewAnalysis?: {status:string;model?:string;themes?:Array<{theme:string;reviewIds:string[];sourceReferences:string[]}>;limitations?:string[];inputReviews?:number;omittedReviews?:number;batchCount?:number;reviewStatus?:string;error?:string};
-  acquisition?: {status:'SUCCESS'|'EMPTY'|'PARTIAL';acquiredAt:string;pagesFetched:number;received:number;accepted:number;outsideRadius:number;invalidRecords:number;duplicates:number;detailsFailed:number;resultLimitReached:boolean;inventoryComplete:false;maximumPlaces:60;maximumReviewsPerPlace:5;pageFailure?:string};
+  reviewAnalysis?: {status:string;model?:string;themes?:Array<{theme:string;reviewIds:string[];sourceReferences:string[]}>;assessments?:PlaceReviewAssessment[];studyObjective?:{id?:string;version?:number;text:string};contextFingerprint?:string;sourceStates?:Record<string,string>;limitations?:string[];inputReviews?:number;omittedReviews?:number;batchCount?:number;reviewStatus?:string;error?:string};
+  acquisition?: {status:'SUCCESS'|'EMPTY'|'PARTIAL';acquiredAt:string;pagesFetched:number;received:number;accepted:number;outsideRadius:number;invalidRecords:number;duplicates:number;detailsFailed:number;resultLimitReached:boolean;inventoryComplete:false;maximumPlaces:20|60;maximumReviewsPerPlace:5;pageFailure?:string;apiVersion?:'PLACES_API_NEW_V1';reviewSelection?:'PROVIDER_RELEVANCE_MAX_5';invalidReviews?:number};
 };
 
-const GOOGLE_PLACES_BASE_URL =
-  "https://maps.googleapis.com/maps/api/place/nearbysearch/json";
+export interface PlaceReviewAssessment {
+ reviewId:string;placeId:string;relevance:'RELATED'|'NOT_RELATED'|'UNCERTAIN';objectiveConnection:string;crossGap:string|null;evidenceExcerpt?:string|null;objectiveAspect?:string|null;
+ relations:Array<{referenceId:string;source:string;relation:'CONTEXTUAL'|'CONTRADICTORY'|'PENDING_CHECK';explanation:string;limitation:string}>;
+ temporalStatus:'IN_REQUESTED_WINDOW'|'OUTSIDE_REQUESTED_WINDOW'|'UNDATED'|'WINDOW_NOT_SPECIFIED';reviewStatus:'PENDING_REVIEW';
+}
 
-const GOOGLE_PLACE_DETAILS_URL =
-  "https://maps.googleapis.com/maps/api/place/details/json";
-
-function getMapsApiKey(): string | null {
-  return (
-    process.env.GOOGLE_MAPS_API_KEY ??
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ??
-    null
-  );
+export const GOOGLE_PLACES_NEW_ENDPOINT='https://places.googleapis.com/v1/places:searchNearby';
+export function getPlacesApiKey():string|null {
+ return [process.env.GOOGLE_PLACES_API_KEY,process.env.GOOGLE_MAPS_API_KEY,process.env.PGP_GOOGLE_SERVER_KEY,process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,process.env.PGP_GOOGLE_BROWSER_KEY].find(v=>v?.trim())?.trim()??null;
 }
 
 function classifyPlace(types: string[], name: string): PlaceCategory {
@@ -103,96 +101,77 @@ function classifyPlace(types: string[], name: string): PlaceCategory {
 }
 
 export class GooglePlacesError extends Error {
-  constructor(public readonly code:string){super(code);this.name='GooglePlacesError';}
+ constructor(public readonly code:string,public readonly diagnostic?:{httpStatus:number;reason:string|null;service:string|null}){super(code);this.name='GooglePlacesError';}
 }
-function placesFailure(status:unknown){
- return new GooglePlacesError(status==='REQUEST_DENIED'?'AUTH_ERROR':status==='OVER_QUERY_LIMIT'?'QUOTA_ERROR':status==='INVALID_REQUEST'?'INVALID_RESPONSE':'PROVIDER_ERROR');
-}
-function distanceMeters(a:number,b:number,c:number,d:number){
- const rad=Math.PI/180,x=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;
- return 6371000*2*Math.atan2(Math.sqrt(Math.min(1,x)),Math.sqrt(Math.max(0,1-x)));
-}
-const safeUrl=(value:unknown)=>{try{const url=new URL(String(value));return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url.toString():null;}catch{return null;}};
+function distanceMeters(a:number,b:number,c:number,d:number){const rad=Math.PI/180,x=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;return 6371000*2*Math.atan2(Math.sqrt(Math.min(1,x)),Math.sqrt(Math.max(0,1-x)));}
+const safeUrl=(value:unknown)=>{try{const u=new URL(String(value));return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.toString():null;}catch{return null;}};
 async function reviewHash(value:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),v=>v.toString(16).padStart(2,'0')).join('');}
-const attributions=(value:unknown)=>Array.isArray(value)?value.filter((v:unknown)=>typeof v==='string').map((html:string)=>({text:html.replace(/<[^>]*>/g,'').trim(),url:safeUrl(/href=["']([^"']+)["']/i.exec(html)?.[1])})):[];
+const attributions=(value:unknown)=>Array.isArray(value)?value.filter(v=>typeof v?.provider==='string').map(v=>({text:v.provider,url:safeUrl(v.providerUri)})):[];
+export interface PlacesSearchOptions {fetcher?:typeof fetch;wait?:(milliseconds:number)=>Promise<void>;includedTypes?:string[];maxResultCount?:number;includeReviews?:boolean}
 
-export async function searchPlacesAround(lat:number,lng:number,radiusMeters:number,dependencies:{fetcher?:typeof fetch;wait?:(milliseconds:number)=>Promise<void>}={}):Promise<PlacesAnalysisResult>{
+/** Native New API: one bounded result page, explicit partial coverage. Existing
+ * place/review identity fields remain compatible with previously saved inputs. */
+export async function searchPlacesAround(lat:number,lng:number,radiusMeters:number,options:PlacesSearchOptions={}):Promise<PlacesAnalysisResult>{
  if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||!Number.isFinite(radiusMeters)||radiusMeters<=0||radiusMeters>5000)throw new GooglePlacesError('INVALID_QUERY');
- const apiKey=getMapsApiKey()?.trim();if(!apiKey)throw new GooglePlacesError('NOT_CONFIGURED');
- const fetcher=dependencies.fetcher??fetch,wait=dependencies.wait??(milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds)));
- const request=async(url:URL)=>{
+ const maximum=options.maxResultCount??20;
+ if(!Number.isInteger(maximum)||maximum<1||maximum>20||options.includedTypes&&(options.includedTypes.length>50||options.includedTypes.some(v=>!/^\w+$/.test(v))))throw new GooglePlacesError('INVALID_QUERY');
+ const key=getPlacesApiKey();if(!key)throw new GooglePlacesError('NOT_CONFIGURED');
+ const fetcher=options.fetcher??fetch;
+ const request=async(url:string,fields:string,body?:unknown)=>{
   let response:Response;
-  try{response=await fetcher(url.toString(),{signal:AbortSignal.timeout(10000),cache:'no-store'});}catch{throw new GooglePlacesError('PROVIDER_ERROR');}
-  if(!response.ok)throw new GooglePlacesError(response.status===401||response.status===403?'AUTH_ERROR':response.status===429?'QUOTA_ERROR':'PROVIDER_ERROR');
-  try{return await response.json();}catch{throw new GooglePlacesError('INVALID_RESPONSE');}
- };
- const acquisition:NonNullable<PlacesAnalysisResult['acquisition']>={status:'SUCCESS',acquiredAt:new Date().toISOString(),pagesFetched:0,received:0,accepted:0,outsideRadius:0,invalidRecords:0,duplicates:0,detailsFailed:0,resultLimitReached:false,inventoryComplete:false,maximumPlaces:60,maximumReviewsPerPlace:5};
- const result:PlacesAnalysisResult={escuelas:[],expendiosAlcohol:[],chatarrerasOTalleres:[],otros:[],attributions:[],query:{lat,lng,radiusMeters},acquisition};
- const places:any[]=[],seen=new Set<string>();let token:string|undefined;
- for(let page=0;page<3;page++){
-  const url=new URL(GOOGLE_PLACES_BASE_URL);url.searchParams.set('key',apiKey);url.searchParams.set('language','es');
-  if(token)url.searchParams.set('pagetoken',token);else{url.searchParams.set('location',`${lat},${lng}`);url.searchParams.set('radius',String(radiusMeters));}
-  let data:any;
-  try{
-   // Next-page tokens need activation; retry only this documented condition.
-   for(let attempt=0;attempt<3;attempt++){
-    if(token)await wait(2000);data=await request(url);
-    if(data.status!=='INVALID_REQUEST'||!token)break;
-   }
-   if(data.status==='ZERO_RESULTS'){acquisition.pagesFetched++;token=undefined;break;}
-   if(data.status!=='OK')throw placesFailure(data.status);
-   if(!Array.isArray(data.results)||data.results.length>20)throw new GooglePlacesError('INVALID_RESPONSE');
-  }catch(error){if(page===0)throw error;acquisition.status='PARTIAL';acquisition.pageFailure=error instanceof GooglePlacesError?error.code:'PROVIDER_ERROR';acquisition.resultLimitReached=true;break;}
-  result.attributions?.push(...attributions(data.html_attributions));
-  acquisition.pagesFetched++;acquisition.received+=data.results.length;
-  for(const place of data.results){
-   const location=place?.geometry?.location;
-   if(typeof place?.place_id!=='string'||!place.place_id.trim()||typeof place.name!=='string'||!place.name.trim()||!Number.isFinite(location?.lat)||!Number.isFinite(location?.lng)||Math.abs(location.lat)>90||Math.abs(location.lng)>180){acquisition.invalidRecords++;continue;}
-   if(seen.has(place.place_id)){acquisition.duplicates++;continue;}seen.add(place.place_id);
-   if(distanceMeters(lat,lng,location.lat,location.lng)>radiusMeters){acquisition.outsideRadius++;continue;}
-   places.push(place);
+  try{response=await fetcher(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':fields},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000),cache:'no-store'});}catch{throw new GooglePlacesError('PROVIDER_ERROR');}
+  let data:any;try{data=await response.json();}catch{throw new GooglePlacesError('INVALID_RESPONSE');}
+  if(!response.ok||data?.error){
+   const info=data?.error?.details?.find((d:any)=>typeof d?.reason==='string');
+   const reason=typeof info?.reason==='string'&&/^[A-Z0-9_]{1,100}$/.test(info.reason)?info.reason:null;
+   const service=info?.metadata?.service==='places.googleapis.com'?'places.googleapis.com':null;
+   throw new GooglePlacesError([401,403].includes(response.status)||data?.error?.status==='PERMISSION_DENIED'?'AUTH_ERROR':response.status===429||data?.error?.status==='RESOURCE_EXHAUSTED'?'QUOTA_ERROR':response.status===400?'INVALID_QUERY':'PROVIDER_ERROR',{httpStatus:response.status,reason,service});
   }
-  token=typeof data.next_page_token==='string'&&data.next_page_token?data.next_page_token:undefined;
-  if(!token)break;
+  if(!data||typeof data!=='object'||Array.isArray(data))throw new GooglePlacesError('INVALID_RESPONSE');
+  return data;
+ };
+ const acquisition:NonNullable<PlacesAnalysisResult['acquisition']>={status:'SUCCESS',acquiredAt:new Date().toISOString(),pagesFetched:0,received:0,accepted:0,outsideRadius:0,invalidRecords:0,duplicates:0,detailsFailed:0,resultLimitReached:false,inventoryComplete:false,maximumPlaces:20,maximumReviewsPerPlace:5,apiVersion:'PLACES_API_NEW_V1',reviewSelection:'PROVIDER_RELEVANCE_MAX_5',invalidReviews:0};
+ const result:PlacesAnalysisResult={escuelas:[],expendiosAlcohol:[],chatarrerasOTalleres:[],otros:[],attributions:[],query:{lat,lng,radiusMeters},acquisition};
+ const data=await request(GOOGLE_PLACES_NEW_ENDPOINT,'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.businessStatus,places.googleMapsUri,places.attributions',{languageCode:'es',maxResultCount:maximum,rankPreference:'POPULARITY',locationRestriction:{circle:{center:{latitude:lat,longitude:lng},radius:radiusMeters}},...(options.includedTypes?.length?{includedTypes:options.includedTypes}:{})});
+ if(data.places===undefined&&Object.keys(data).length===0)data.places=[];
+ if(!Array.isArray(data.places)||data.places.length>maximum)throw new GooglePlacesError('INVALID_RESPONSE');
+ acquisition.pagesFetched=1;acquisition.received=data.places.length;acquisition.resultLimitReached=data.places.length===maximum;
+ const accepted:PlaceSummary[]=[],seen=new Set<string>();
+ for(const p of data.places){
+  const id=p?.id,name=p?.displayName?.text,lat2=p?.location?.latitude,lng2=p?.location?.longitude;
+  if(typeof id!=='string'||!id.trim()||typeof name!=='string'||!name.trim()||!Number.isFinite(lat2)||!Number.isFinite(lng2)||Math.abs(lat2)>90||Math.abs(lng2)>180){acquisition.invalidRecords++;continue;}
+  if(seen.has(id)){acquisition.duplicates++;continue;}seen.add(id);
+  if(distanceMeters(lat,lng,lat2,lng2)>radiusMeters){acquisition.outsideRadius++;continue;}
+  const types=Array.isArray(p.types)?p.types.filter((t:unknown)=>typeof t==='string'):[];
+  accepted.push({placeId:id,nombre:name,direccion:typeof p.formattedAddress==='string'?p.formattedAddress:'',lat:lat2,lng:lng2,types,categoria:classifyPlace(types,name),fuente:'GOOGLE_PLACES',businessStatus:p.businessStatus,sourceReference:'google-place:'+id,googleMapsUrl:safeUrl(p.googleMapsUri)??('https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:name,query_place_id:id})),acquiredAt:acquisition.acquiredAt,attributions:attributions(p.attributions),reviews:[],resenasOsint:[]});
  }
- acquisition.resultLimitReached ||= Boolean(token)||acquisition.received>=60;
- // Bounded concurrency retains every accepted place; details failures never become 'no reviews'.
- const summaries:PlaceSummary[]=[];
- for(let offset=0;offset<places.length;offset+=5){
-  const batch=await Promise.all(places.slice(offset,offset+5).map(async(place):Promise<PlaceSummary>=>{
-   const mapsUrl=`https://www.google.com/maps/search/?${new URLSearchParams({api:'1',query:place.name,query_place_id:place.place_id})}`;
-   const types=Array.isArray(place.types)?place.types.filter((v:unknown)=>typeof v==='string'):[];
-   const summary:PlaceSummary={placeId:place.place_id,nombre:place.name,direccion:place.vicinity??place.formatted_address??'',lat:place.geometry.location.lat,lng:place.geometry.location.lng,types,categoria:classifyPlace(types,place.name),fuente:'GOOGLE_PLACES',businessStatus:place.business_status,rating:typeof place.rating==='number'?place.rating:undefined,userRatingsTotal:typeof place.user_ratings_total==='number'?place.user_ratings_total:undefined,sourceReference:`google-place:${place.place_id}`,googleMapsUrl:mapsUrl,acquiredAt:acquisition.acquiredAt,reviews:[],resenasOsint:[]};
+ if(options.includeReviews!==false)for(let offset=0;offset<accepted.length;offset+=5){
+  await Promise.all(accepted.slice(offset,offset+5).map(async place=>{
    try{
-    const url=new URL(GOOGLE_PLACE_DETAILS_URL);url.search=new URLSearchParams({key:apiKey,place_id:place.place_id,fields:'place_id,reviews,opening_hours,business_status,rating,user_ratings_total,types,url',language:'es',reviews_sort:'newest'}).toString();
-    const data=await request(url);
-    if(data.status!=='OK')throw placesFailure(data.status);
-    if(!data.result||data.result.place_id!==place.place_id||data.result.reviews!==undefined&&!Array.isArray(data.result.reviews))throw new GooglePlacesError('INVALID_RESPONSE');
-    const detail=data.result;
-    summary.attributions=attributions(data.html_attributions??detail.html_attributions);
-    if(detail.opening_hours)summary.openingHours={openNow:detail.opening_hours.open_now,weekdayText:detail.opening_hours.weekday_text};
-    if(typeof detail.business_status==='string')summary.businessStatus=detail.business_status;
-    if(typeof detail.rating==='number')summary.rating=detail.rating;
-    if(typeof detail.user_ratings_total==='number')summary.userRatingsTotal=detail.user_ratings_total;
-    summary.googleMapsUrl=safeUrl(detail.url)??mapsUrl;
-    const raw=(detail.reviews??[]).filter((review:any)=>typeof review.text==='string'&&review.text.trim());
-    const normalized=await Promise.all(raw.slice(0,5).map(async(review:any):Promise<GooglePlaceReviewSummary>=>{
-     const digest=await reviewHash(JSON.stringify([place.place_id,review.time??null,review.author_url??null,review.text]));
-     const milliseconds=typeof review.time==='number'?review.time*1000:NaN;
-     const publishedAt=Number.isFinite(milliseconds)&&Math.abs(milliseconds)<=8640000000000000?new Date(milliseconds).toISOString():null;
-     return {reviewId:`google-review:${place.place_id}:${digest}`,placeId:place.place_id,text:review.text.trim(),rating:typeof review.rating==='number'?review.rating:undefined,publishedAt,relativeTimeDescription:typeof review.relative_time_description==='string'?review.relative_time_description:null,sourceReference:`google-place:${place.place_id}:review:${digest}`,sourceUrl:summary.googleMapsUrl,authorName:typeof review.author_name==='string'?review.author_name:null,authorProfileUrl:safeUrl(review.author_url),language:typeof review.language==='string'?review.language:null};
-    }));
-    summary.reviews=[...new Map(normalized.map(review=>[review.reviewId,review])).values()];
-    summary.reviewsStatus=summary.reviews.length?'AVAILABLE':(detail.reviews?.length||summary.userRatingsTotal)?'NO_TEXT_REVIEWS':'NO_REVIEWS';
-    summary.resenasOsint=summary.reviews.map(review=>`[${review.rating??'N/D'} | ${review.publishedAt??'Fecha desconocida'}] ${review.text}`);
-   }catch(error){summary.reviewsStatus=error instanceof GooglePlacesError&&['AUTH_ERROR','QUOTA_ERROR','INVALID_RESPONSE'].includes(error.code)?error.code as 'AUTH_ERROR'|'QUOTA_ERROR'|'INVALID_RESPONSE':'PROVIDER_ERROR';acquisition.detailsFailed++;}
-   return summary;
+    const detail=await request('https://places.googleapis.com/v1/places/'+encodeURIComponent(place.placeId)+'?languageCode=es','id,regularOpeningHours,businessStatus,rating,userRatingCount,googleMapsUri,reviews,attributions');
+    if(detail.id!==place.placeId||detail.reviews!==undefined&&!Array.isArray(detail.reviews))throw new GooglePlacesError('INVALID_RESPONSE');
+    if(detail.regularOpeningHours)place.openingHours={openNow:detail.regularOpeningHours.openNow,weekdayText:detail.regularOpeningHours.weekdayDescriptions};
+    if(typeof detail.businessStatus==='string')place.businessStatus=detail.businessStatus;
+    if(typeof detail.rating==='number')place.rating=detail.rating;
+    if(typeof detail.userRatingCount==='number')place.userRatingsTotal=detail.userRatingCount;
+    place.googleMapsUrl=safeUrl(detail.googleMapsUri)??place.googleMapsUrl;place.attributions=attributions(detail.attributions);
+    let invalid=0;
+    for(const r of (detail.reviews??[]).slice(0,5)){
+     const text=r?.text?.text,timestamp=typeof r?.publishTime==='string'?Date.parse(r.publishTime):NaN;
+     if(typeof text!=='string'||!text.trim()){invalid++;continue;}
+     const publishedAt=Number.isFinite(timestamp)?new Date(timestamp).toISOString():null;
+     const digest=await reviewHash(JSON.stringify([place.placeId,Number.isFinite(timestamp)?timestamp/1000:null,r.authorAttribution?.uri??null,text]));
+     const review:GooglePlaceReviewSummary={reviewId:`google-review:${place.placeId}:${digest}`,placeId:place.placeId,text:text.trim(),rating:typeof r.rating==='number'?r.rating:undefined,publishedAt,relativeTimeDescription:typeof r.relativePublishTimeDescription==='string'?r.relativePublishTimeDescription:null,sourceReference:`google-place:${place.placeId}:review:${digest}`,sourceUrl:safeUrl(r.googleMapsUri)??place.googleMapsUrl,authorName:typeof r.authorAttribution?.displayName==='string'?r.authorAttribution.displayName:null,authorProfileUrl:safeUrl(r.authorAttribution?.uri),authorPhotoUrl:safeUrl(r.authorAttribution?.photoUri),language:typeof r.text?.languageCode==='string'?r.text.languageCode:null};
+     if(!place.reviews!.some(v=>v.reviewId===review.reviewId))place.reviews!.push(review);
+    }
+    acquisition.invalidReviews!+=invalid;
+    place.reviewsStatus=invalid?'INVALID_RESPONSE':place.reviews!.length?'AVAILABLE':(detail.reviews?.length||place.userRatingsTotal)?'NO_TEXT_REVIEWS':'NO_REVIEWS';
+    place.resenasOsint=place.reviews!.map(r=>`[${r.rating??'N/D'} | ${r.publishedAt??'Fecha desconocida'}] ${r.text}`);
+   }catch(error){place.reviewsStatus=error instanceof GooglePlacesError&&['AUTH_ERROR','QUOTA_ERROR','INVALID_RESPONSE'].includes(error.code)?error.code as 'AUTH_ERROR'|'QUOTA_ERROR'|'INVALID_RESPONSE':'PROVIDER_ERROR';acquisition.detailsFailed++;}
   }));
-  summaries.push(...batch);
  }
- for(const summary of summaries){const category={escuela:result.escuelas,expendioAlcohol:result.expendiosAlcohol,chatarreraOTaller:result.chatarrerasOTalleres,otro:result.otros}[summary.categoria];category.push(summary);}
- acquisition.accepted=summaries.length;
- if(acquisition.detailsFailed||acquisition.invalidRecords)acquisition.status='PARTIAL';
- else if(!summaries.length&&acquisition.status!=='PARTIAL')acquisition.status='EMPTY';
+ for(const place of accepted){const target={escuela:result.escuelas,expendioAlcohol:result.expendiosAlcohol,chatarreraOTaller:result.chatarrerasOTalleres,otro:result.otros}[place.categoria];target.push(place);}
+ acquisition.accepted=accepted.length;
+ acquisition.status=acquisition.detailsFailed||acquisition.invalidRecords||acquisition.invalidReviews||acquisition.resultLimitReached?'PARTIAL':accepted.length?'SUCCESS':'EMPTY';
  return result;
 }

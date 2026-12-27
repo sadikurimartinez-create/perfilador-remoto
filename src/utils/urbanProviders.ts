@@ -1,8 +1,8 @@
 import axios from 'axios';
 import { ExternalProviderError, classifyExternalFailure, invalidProviderResponse } from './externalProviderError';
 
-const GOOGLE_KEY =
-  process.env.GOOGLE_MAPS_API_KEY || process.env.PGP_GOOGLE_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.PGP_GOOGLE_BROWSER_KEY || "";
+import {searchPlacesAround,GooglePlacesError} from '@/lib/googlePlaces';
+import {analyzePlacesReviews,type PlacesStudyCriteria} from '@/lib/placesReviewAnalysis';
 
 const DEFAULT_OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 const ALTERNATE_OVERPASS_URL = 'https://overpass.private.coffee/api/interpreter';
@@ -25,76 +25,19 @@ export function getOverpassSourceReference(): string {
   }
 }
 
-export const searchGooglePlaces =
-  async (
-    lat: number,
-    lng: number
-  ) => {
-
-    if (!GOOGLE_KEY) {
-      console.warn("GOOGLE_KEY no configurada. Omitiendo búsqueda en Google Places.");
-      return [];
-    }
-
-    try {
-
-      const types = [
-
-        'bar',
-        'night_club',
-        'casino',
-        'liquor_store',
-        'hotel',
-        'motel',
-        'gas_station',
-
-      ];
-
-      const results: any[] = [];
-
-      for (const type of types) {
-
-        const response =
-          await axios.get(
-            'https://maps.googleapis.com/maps/api/place/nearbysearch/json',
-            {
-              params: {
-                location:
-                  `${lat},${lng}`,
-                radius: 500,
-                type,
-                key: GOOGLE_KEY,
-              },
-            }
-          );
-
-        const providerStatus = response.data?.status;
-        if (providerStatus === "REQUEST_DENIED") {
-          throw new ExternalProviderError({ reason: "AUTH_FAILED", technicalCode: "GOOGLE_PLACES_REQUEST_DENIED" });
-        }
-        if (providerStatus === "OVER_QUERY_LIMIT") {
-          throw new ExternalProviderError({ reason: "RATE_LIMITED", technicalCode: "GOOGLE_PLACES_OVER_QUERY_LIMIT" });
-        }
-        if (providerStatus === "INVALID_REQUEST") {
-          throw new ExternalProviderError({ reason: "INVALID_REQUEST", technicalCode: "GOOGLE_PLACES_INVALID_REQUEST" });
-        }
-        if (providerStatus !== "OK" && providerStatus !== "ZERO_RESULTS") throw invalidProviderResponse();
-        const places = response.data?.results;
-        if (places != null && !Array.isArray(places)) throw invalidProviderResponse();
-
-        results.push(...(places ?? []));
-
-      }
-
-      return results;
-
-    } catch (error) {
-      console.error("[Google Places] Provider request failed.");
-      throw classifyExternalFailure(error);
-
-    }
-
-  };
+/** Share the native New connector and retain every returned review. These are
+ * user opinions, not measured activity or institutional criminal findings. */
+export const searchGooglePlaces=async(lat:number,lng:number,radiusMeters=500,criteria?:PlacesStudyCriteria|null,checkpoint?:()=>Promise<void>)=>{
+ try{
+  const data=await searchPlacesAround(lat,lng,radiusMeters);
+  if(criteria!==undefined)data.reviewAnalysis=await analyzePlacesReviews(data,undefined,checkpoint,criteria??undefined);
+  const rows=[...data.escuelas,...data.expendiosAlcohol,...data.chatarrerasOTalleres,...data.otros].map(p=>({place_id:p.placeId,name:p.nombre,vicinity:p.direccion,geometry:{location:{lat:p.lat,lng:p.lng}},types:p.types,business_status:p.businessStatus,rating:p.rating,user_ratings_total:p.userRatingsTotal,sourceReference:p.sourceReference,sourceUrl:p.googleMapsUrl,acquiredAt:p.acquiredAt,reviews:p.reviews,reviewsStatus:p.reviewsStatus,resenasOsint:p.resenasOsint,attributions:p.attributions,reviewRole:'UNVERIFIED_USER_GENERATED_CONTEXT'}));
+  return Object.assign(rows,{acquisition:data.acquisition,reviewAnalysis:data.reviewAnalysis});
+ }catch(error){
+  if(error instanceof GooglePlacesError){const reason=error.code==='AUTH_ERROR'?'AUTH_FAILED':error.code==='QUOTA_ERROR'?'RATE_LIMITED':error.code==='INVALID_QUERY'?'INVALID_REQUEST':error.code==='INVALID_RESPONSE'?'INVALID_RESPONSE':'PROVIDER_UNAVAILABLE';throw new ExternalProviderError({reason,technicalCode:'GOOGLE_PLACES_NEW_'+error.code,httpStatus:error.diagnostic?.httpStatus});}
+  throw classifyExternalFailure(error);
+ }
+};
 
 export const searchOverpass =
   async (

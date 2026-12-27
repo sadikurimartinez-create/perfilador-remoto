@@ -1,4 +1,7 @@
 import "server-only";
+import {getPlacesApiKey} from "@/lib/googlePlaces";
+import type {PlacesStudyCriteria} from '@/lib/placesReviewAnalysis';
+import {perfiladorAnalysisArea} from '@/utils/perfiladorAnalysisArea';
 import {validCifaSearchWindow,cifaEffectiveCoverage,type CifaSearchWindow} from '@/utils/cifaSearchScope';
 
 import { searchSerpAPI, searchYouTubeOSINT } from "@/utils/osintProviders";
@@ -89,7 +92,7 @@ function countGeoreferenced(data: unknown): number {
   }).length;
 }
 
-export async function acquireCifaSources(project: any, selectedSources: string[], customQuery?: string,options?:{rssLocation?:string;searchWindow?:CifaSearchWindow}) {
+export async function acquireCifaSources(project: any, selectedSources: string[], customQuery?: string,options?:{rssLocation?:string;searchWindow?:CifaSearchWindow;placesStudyCriteria?:PlacesStudyCriteria|null;checkpoint?:()=>Promise<void>}) {
   // Automated fresh Street View acquisition stays suspended in every Perfilador entry point.
   selectedSources=selectedSources.filter(source=>source!=='street_view');
   const startedAt = Date.now();
@@ -101,6 +104,7 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
   const lat = geographyContext?.queryPoint.lat ?? null;
   const lng = geographyContext?.queryPoint.lng ?? null;
   const coordinatesReady = hasCoordinates(lat, lng);
+  const placesArea=perfiladorAnalysisArea(project);
   const query = customQuery?.trim();if(!query||query.length>180)throw Error("CIFA_PREPARED_QUERY_REQUIRED");
   const definitions: CifaSourceDefinition[] = [];
   const registeredRoutes = getSourceRoutes();
@@ -403,16 +407,18 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
     acquisitionMode: "OBSERVED",
     semanticRole: "SOURCE_FACT",
     sourceReference: "src/utils/urbanProviders.ts:searchGooglePlaces",
-    sourceUrl: "https://maps.googleapis.com/maps/api/place/nearbysearch/json",
+    sourceUrl: "https://places.googleapis.com/v1/places:searchNearby",
     rawSourceReference: "google-places:nearbysearch",
     geographyContext: geographyContext ?? undefined,
     readiness: () => {
-      const configured = envConfigured(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY, process.env.PGP_GOOGLE_BROWSER_KEY, process.env.PGP_GOOGLE_SERVER_KEY);
+      const configured = Boolean(getPlacesApiKey());
       return coordinatesReady
         ? { ready: configured, configured }
         : { ready: false, configured, status: "UNAVAILABLE", code: "INVALID_COORDINATES", message: "El expediente no tiene coordenadas válidas." };
     },
-    execute: () => searchGooglePlaces(lat as number, lng as number),
+    execute: () => searchGooglePlaces(placesArea?.center.lat??lat as number,placesArea?.center.lng??lng as number,placesArea?.radiusMeters??500,options?.placesStudyCriteria?{...options.placesStudyCriteria,...searchWindow}:options?.placesStudyCriteria,options?.checkpoint),
+    providerMetadata:(data:any)=>({acquisition:data.acquisition,reviewRole:'UNVERIFIED_USER_GENERATED_CONTEXT',reviewCount:data.reduce((n:number,p:any)=>n+(p.reviews?.length??0),0),reviewAnalysis:data.reviewAnalysis??null,analysisBasis:'HUMAN_OBJECTIVE_AND_CURRENT_PREDECESSOR_CONTEXT_IN_CIFA_SYNTHESIS'}),
+    resolveStatus:(data:any)=>data.acquisition?.status==='PARTIAL'||data.reviewAnalysis&& !['ANALYZED','NO_REVIEW_TEXT'].includes(data.reviewAnalysis.status)?'PARTIAL':data.length?'ACQUIRED':'NO_DATA',
     failureCode: "GOOGLE_PLACES_REQUEST_FAILED",
   });
 

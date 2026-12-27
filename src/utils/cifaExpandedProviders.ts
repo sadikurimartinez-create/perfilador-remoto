@@ -25,7 +25,7 @@ const GDELT_GEO_ENDPOINT = "https://api.gdeltproject.org/api/v2/geo/geo";
 const BLUESKY_SEARCH_ENDPOINT = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts";
 const DEFAULT_LIMIT = 20;
 const GDELT_ATTEMPT_TIMEOUT_MS = 21_000;
-const GDELT_TOTAL_BUDGET_MS = 22_500;
+const GDELT_TOTAL_BUDGET_MS = 55_000;
 const BLUESKY_ATTEMPT_TIMEOUT_MS = 7_500;
 const BLUESKY_TOTAL_BUDGET_MS = 10_000;
 const RETRY_DELAY_MS = 150;
@@ -117,8 +117,8 @@ function logProviderAttempt(details: {
   console.info("[CIFA_PROVIDER]", JSON.stringify(details));
 }
 
-function retryableFailure(reason: ExternalFailureReason, status?: number): boolean {
-  if (reason === "TIMEOUT" || reason === "RATE_LIMITED") return true;
+function retryableFailure(reason: ExternalFailureReason, status: number|undefined, provider:PublicProviderId): boolean {
+  if (reason === "TIMEOUT" || reason === "RATE_LIMITED" || reason === "NETWORK_ERROR"&&provider.startsWith('GDELT_')) return true;
   return reason === "PROVIDER_UNAVAILABLE" && [502, 503, 504].includes(status ?? 0);
 }
 
@@ -157,6 +157,9 @@ async function requestPublicProvider(
     const elapsedBeforeAttempt = Date.now() - startedAt;
     const remainingMs = totalBudgetMs - elapsedBeforeAttempt;
     if (remainingMs <= 0) break;
+    // A tiny second timeout hides an earlier 429 without providing a useful retry.
+    const minimumRetryBudget=provider.startsWith('GDELT_')?Math.min(attemptTimeoutMs,10000):0;
+    if(attempt>1&&remainingMs<minimumRetryBudget)break;
     let retryDelayMs=RETRY_DELAY_MS;
 
     try {
@@ -182,8 +185,8 @@ async function requestPublicProvider(
         elapsedMs,
         attempt,
       });
-      const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, response.status)
-        && totalBudgetMs - elapsedMs > retryDelayMs;
+      const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, response.status,provider)
+        && totalBudgetMs - elapsedMs > retryDelayMs+minimumRetryBudget;
       if (!canRetry) throw failure;
     } catch (error) {
       const failure = classifyExternalFailure(error);
@@ -198,8 +201,8 @@ async function requestPublicProvider(
         });
       }
       const elapsedMs = Date.now() - startedAt;
-      const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, failure.failure.httpStatus)
-        && totalBudgetMs - elapsedMs > retryDelayMs;
+      const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, failure.failure.httpStatus,provider)
+        && totalBudgetMs - elapsedMs > retryDelayMs+minimumRetryBudget;
       if (!canRetry) throw failure;
     }
     await waitForPublicRetry(retryDelayMs);

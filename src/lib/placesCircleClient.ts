@@ -6,15 +6,15 @@ export async function queryPlacesCircle(projectId:string,circle:SweepCircle):Pro
  if(!response.ok)throw new Error(typeof body.error==='string'&&/^[A-Z_]+$/.test(body.error)?body.error:'PLACES_QUERY_FAILED');
  return body;
 }
-export function buildPlacesReviewContext(data:PlacesAnalysisResult){
+export function buildPlacesReviewContext(data:PlacesAnalysisResult,maxReviews=40){
  const places=[...data.escuelas,...data.expendiosAlcohol,...data.chatarrerasOTalleres,...data.otros];
  let remaining=40000,omittedReviews=0,serial=0;const observations=[];
  for(const place of places){
   const reviews=[];
   for(const review of place.reviews??[]){
-   const normalized={reviewHandle:`R${serial+1}`,reviewId:review.reviewId,text:review.text,publishedAt:review.publishedAt,rating:review.rating,sourceReference:review.sourceReference,sourceUrl:review.sourceUrl};
+   const normalized={reviewHandle:`R${serial+1}`,reviewId:review.reviewId,placeId:place.placeId,text:review.text,publishedAt:review.publishedAt,rating:review.rating,sourceReference:review.sourceReference,sourceUrl:review.sourceUrl};
    const size=JSON.stringify(normalized).length;
-   if(size>remaining){omittedReviews++;continue;}remaining-=size;serial++;reviews.push(normalized);
+   if(size>remaining||serial>=maxReviews){omittedReviews++;continue;}remaining-=size;serial++;reviews.push(normalized);
   }
   observations.push({placeId:place.placeId,name:place.nombre,coordinates:{lat:place.lat,lng:place.lng},sourceReference:place.sourceReference,reviewsStatus:place.reviewsStatus,reviews});
  }

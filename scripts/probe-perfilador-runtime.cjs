@@ -6,6 +6,10 @@ require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f
 (async()=>{
  let pools;
  try{
+  let places;try{places=await require('../src/lib/googlePlaces.ts').searchPlacesAround(21.9305,-102.2561,250,{maxResultCount:3});}catch(error){console.error(JSON.stringify({status:'GOOGLE_PLACES_NEW_LIVE_FAILED',code:error.code,diagnostic:error.diagnostic??null}));throw Error('GOOGLE_PLACES_NEW_LIVE_FAILED');}
+  const nativePlaces=[...places.escuelas,...places.expendiosAlcohol,...places.chatarrerasOTalleres,...places.otros],reviews=nativePlaces.flatMap(p=>p.reviews??[]);
+  if(!nativePlaces.length||!reviews.length||places.acquisition.detailsFailed)throw Error('GOOGLE_PLACES_NEW_LIVE_FAILED');
+  console.log(JSON.stringify({status:'GOOGLE_PLACES_NEW_LIVE_PASSED',places:nativePlaces.length,reviews:reviews.length,api:'PLACES_API_NEW_V1',institutionalRecordsRead:0,personalCaseDataSent:false}));
   try{const result=await require('../src/lib/denueClient.ts').queryDenue(21.9305,-102.2561,500);if(!result.records.length)throw Error('DENUE_LIVE_NO_RECORDS');console.log(JSON.stringify({status:'PERFILADOR_DENUE_LIVE_PASSED',received:result.coverage.received,valid:result.records.length,institutionalRecordsRead:0}));}
   catch(error){const failure=require('../src/utils/externalProviderError.ts').classifyExternalFailure(error).failure;console.error(JSON.stringify({status:'PERFILADOR_DENUE_LIVE_FAILED',reason:failure.reason,code:failure.technicalCode,httpStatus:failure.httpStatus}));throw Error('PERFILADOR_DENUE_LIVE_FAILED');}
   pools=require('../src/lib/db.ts');

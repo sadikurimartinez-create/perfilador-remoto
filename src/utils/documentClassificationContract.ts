@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="80bd6387b6545551137299e219d0f026e794262410b26edbcaa82a1dc3b10c60";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="951e2ff364239772e2588669f9d929797b0ec034bc2f842a486fa6f888a4fa92";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -18,8 +18,20 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "f7f9578c9befdb32f441fe4544431d3cedc649c829b59de72fe1aedeb15789cd"
   },
   {
+    "path": "src/lib/googlePlaces.ts",
+    "sha256": "36b9cdffa00d01b9d0547cdd65d958a836fc47c4069223d24fffd1e339ddd8a4"
+  },
+  {
     "path": "src/lib/inegiMultiunitResolver.ts",
     "sha256": "7260f863c7e054ec7ab11fb2054f93d4a84e76c71bdb057ac32a62651e2eb349"
+  },
+  {
+    "path": "src/lib/placesCircleClient.ts",
+    "sha256": "fc53bc60943b009d27ced71d29981f46daba0d859819c4c34b58ceff8e7466f2"
+  },
+  {
+    "path": "src/lib/placesReviewAnalysis.ts",
+    "sha256": "951feb5ac5773ab70ec8a1e4c162659287fe4535714aaf38f064d1bbad93951e"
   },
   {
     "path": "src/lib/scinceHumanContextActions.ts",
@@ -94,8 +106,12 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "61e62eeadf5f39cf44306b633ec0cb6433b6f325c35ded13b5339b2b540e35de"
   },
   {
+    "path": "src/services/perfiladorCifaAcquisition.ts",
+    "sha256": "9435545486648d25992685c9efe75998a095b68533834ada3d90a25d1dcc4c66"
+  },
+  {
     "path": "src/services/perfiladorCifaSweep.ts",
-    "sha256": "ea0fac033450fc9323f9fe9f7b2f90846d220211f0e0c68f9e65558b1e89c513"
+    "sha256": "6bd57c26bcac12b5dd07bd290803c85eda5a72d554555b97dd50b2bcf3cd1088"
   },
   {
     "path": "src/services/perfiladorContextGeneration.ts",
@@ -154,6 +170,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "cf522aed34862bed35e9a5e5fb146e8bec51ed22a9dd2d06908f0a949d405bd9"
   },
   {
+    "path": "src/services/placesStudyCriteria.ts",
+    "sha256": "e80ff7021a616a07e611bf2858f0cb58c9b6e716606eeea9ad4f7682e2e6b062"
+  },
+  {
     "path": "src/services/scinceContextMaterializationService.ts",
     "sha256": "c5c7b7c5ba3fa776cfc434a5b99f51af0392194e68d717200a3c1e562c5f494e"
   },
@@ -180,6 +200,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/utils/canonicalCyclePrivateDraft.ts",
     "sha256": "6d3bdc6588fc7b40025e1f1e37e184b3f23ae119d1fad9fa1c8013a7ede22f43"
+  },
+  {
+    "path": "src/utils/cifaExpandedProviders.ts",
+    "sha256": "4c44ccf45416d098dbe86bae658616537ec1aa8935cc365aba3c7cfa11f51d90"
   },
   {
     "path": "src/utils/denueCircleScope.ts",
@@ -290,6 +314,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "dc77be837b9ef375e087103afc8f03572f385be2b3a2021863ea2e6f650d0b10"
   },
   {
+    "path": "src/utils/perfiladorCifaPlan.ts",
+    "sha256": "23da4d8910747cbaaccf6c32b13fa2ca61a6e1936a06c260421a03f28662f43e"
+  },
+  {
     "path": "src/utils/perfiladorCrimeSelection.ts",
     "sha256": "cbcda64db7b266563b28eda90098a78517e99fe615715ac7521b8f6dc6b824eb"
   },
@@ -364,5 +392,9 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/utils/unifiedReportPresentation.ts",
     "sha256": "34b64e96ed6c017b340646a446acd3be6766348b5d12271a78cf4a40d67c1ebb"
+  },
+  {
+    "path": "src/utils/urbanProviders.ts",
+    "sha256": "6cadbe4b72c6d207caa03134042a809f4dd75f9e1e52d98a0e855ca94745768d"
   }
 ] as const;
