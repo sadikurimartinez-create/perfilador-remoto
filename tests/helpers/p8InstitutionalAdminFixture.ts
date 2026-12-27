@@ -13,6 +13,7 @@ export function adminFixture(seed: Record<string, any> = {}) {
     orderBy: () => collection(path,conditions,maximum), limit: (n: number) => collection(path,conditions,n),
     _snapshot:(source:Map<string,any>)=>querySnapshot(path,conditions,maximum,source),
     get: async () => querySnapshot(path,conditions,maximum,records),
+    count: () => ({_snapshot:(source:Map<string,any>)=>({data:()=>({count:querySnapshot(path,conditions,maximum,source).docs.length})}),get:async()=>({data:()=>({count:querySnapshot(path,conditions,maximum,records).docs.length})})}),
   });
   const db: any = { doc: ref, collection, getAll: async (...refs: any[]) => refs.map(r => snap(r.path)),
     runTransaction: async (work: any) => {

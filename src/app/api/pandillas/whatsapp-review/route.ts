@@ -14,8 +14,9 @@ function failure(error:unknown){
 export async function GET(request:Request){try{
  const token=(await cookies()).get('ceipol_session')?.value;if(!token)return reply({error:'PROJECT_ACCESS_UNAUTHENTICATED'},401);
  const query=new URL(request.url).searchParams,service=createPandillasWhatsappReviewService();
- if([...query.keys()].some(key=>!['findingId','context','gangId','status','cursor'].includes(key)))return reply({error:'WA_REVIEW_INPUT_INVALID'},400);
+ if([...query.keys()].some(key=>!['findingId','context','gangId','status','cursor','memberPhotos'].includes(key)))return reply({error:'WA_REVIEW_INPUT_INVALID'},400);
  const findingId=query.get('findingId');
+ if(query.has('memberPhotos')){if(query.get('memberPhotos')!=='true'||!findingId||[...query.keys()].sort().join()!=='findingId,memberPhotos')return reply({error:'WA_REVIEW_INPUT_INVALID'},400);return reply(await service.memberPhotoTarget(token,findingId));}
  if(findingId)return reply(query.get('context')==='true'?await service.options(token,findingId,query.get('gangId')??undefined):await service.detail(token,findingId));
  return reply(await service.list(token,(query.get('status')??'PENDING') as WaFindingState,query.get('cursor')??undefined,query.get('gangId')??undefined));
 }catch(error){return failure(error);}}

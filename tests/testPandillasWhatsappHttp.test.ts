@@ -1,9 +1,9 @@
 jest.mock('server-only',()=>({}),{virtual:true});
 let mockToken:string|undefined='synthetic';
-const mockAccess=jest.fn(),mockEnqueue=jest.fn(),mockTick=jest.fn(),mockPrepare=jest.fn(),mockApply=jest.fn(),mockList=jest.fn();
+const mockAccess=jest.fn(),mockEnqueue=jest.fn(),mockTick=jest.fn(),mockPrepare=jest.fn(),mockApply=jest.fn(),mockList=jest.fn(),mockMemberPhotoTarget=jest.fn();
 jest.mock('next/headers',()=>({cookies:async()=>({get:()=>mockToken?{value:mockToken}:undefined})}));
 jest.mock('next/server',()=>({NextResponse:{json:(body:unknown,init:any)=>({status:init?.status??200,headers:init?.headers,json:async()=>body})}}));
-jest.mock('@/services/pandillasWhatsappReviewService',()=>({createPandillasWhatsappReviewService:()=>({access:mockAccess,prepare:mockPrepare,apply:mockApply,list:mockList})}));
+jest.mock('@/services/pandillasWhatsappReviewService',()=>({createPandillasWhatsappReviewService:()=>({access:mockAccess,prepare:mockPrepare,apply:mockApply,list:mockList,memberPhotoTarget:mockMemberPhotoTarget})}));
 jest.mock('@/services/pandillasWhatsappWorker',()=>({createPandillasWhatsappWorker:()=>({enqueue:mockEnqueue,tick:mockTick})}));
 import {POST,GET} from '../src/app/api/pandillas/whatsapp-review/route';
 import {POST as worker} from '../src/app/api/pandillas/whatsapp-review/worker/route';
@@ -20,6 +20,11 @@ test('unauthenticated and cross-origin requests cannot read, enqueue or incorpor
 });
 test('manual enqueue uses current server identity and remains accepted, not successful coverage',async()=>{
  const response=await POST(request({action:'RUN',requestId:'11111111-1111-4111-8111-111111111111'}));expect(response.status).toBe(202);expect(mockAccess).toHaveBeenCalledWith('synthetic',true);expect(mockEnqueue).toHaveBeenCalledWith('analyst-a','11111111-1111-4111-8111-111111111111');expect(mockPrepare).not.toHaveBeenCalled();expect(response.headers['Cache-Control']).toBe('private, no-store');
+});
+test('photo destination comes from the incorporated finding, never a client-supplied gallery identity',async()=>{
+ const id='a'.repeat(64);mockMemberPhotoTarget.mockResolvedValue({findingId:id,gangId:'server-gang',memberKey:'c'.repeat(64)});
+ const response=await GET(new Request('https://offline.test/api/pandillas/whatsapp-review?findingId='+id+'&memberPhotos=true'));expect(response.status).toBe(200);expect(mockMemberPhotoTarget).toHaveBeenCalledWith('synthetic',id);expect((await response.json()).gangId).toBe('server-gang');expect(response.headers['Cache-Control']).toBe('private, no-store');
+ mockMemberPhotoTarget.mockClear();expect((await GET(new Request('https://offline.test/api/pandillas/whatsapp-review?findingId='+id+'&memberPhotos=true&memberKey=forged'))).status).toBe(400);expect(mockMemberPhotoTarget).not.toHaveBeenCalled();
 });
 test('client cannot submit a canonical record or a transaction callback instead of a reviewed plan',async()=>{
  for(const body of [{action:'APPLY',planId:'test',data:{nombre:'forged'}},{action:'PREVIEW',findingId:'test',expectedVersion:1,choice:{},whatsappReview:true}])expect((await POST(request(body))).status).toBe(400);
