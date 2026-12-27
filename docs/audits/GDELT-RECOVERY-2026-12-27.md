@@ -18,7 +18,7 @@ El sitio oficial explica la transición de su infraestructura a Spanner y recomi
 
 ## Pruebas reales
 
-La prueba pública `Mexico` recuperó veinte referencias de NGrams entre 42 coincidencias y nueve documentos GKG con menciones geográficas. Sirve como comprobación del conector, no como evidencia del expediente. Los lugares de esos documentos pueden estar en varios países y no se presentan como puntos dentro del área de estudio.
+La prueba pública `Mexico` recuperó veinte referencias de NGrams entre 42 coincidencias y nueve documentos GKG con menciones geográficas. Sirve como comprobación del conector, no como evidencia del expediente. En una comprobación posterior, con nuevas particiones, se recuperaron cuatro referencias NGrams y seis documentos GKG. Los contadores distinguen documentos inválidos de menciones sin coordenadas válidas, sin descartar por esa causa el documento completo. Los lugares de esos documentos pueden estar en varios países y no se presentan como puntos dentro del área de estudio.
 
 La consulta específica del expediente `5b9c5188-8397-4a96-a834-f2e1813943a7` —Guadalupe Peralta e iluminación, accesibilidad, movilidad o prevención— ejecutó ambos conectores productivos. No encontró coincidencias en las particiones procesadas: ambas capturas conservaron estado parcial, archivos y límites. La versión del expediente permaneció sin cambios y no se crearon decisiones humanas.
 
