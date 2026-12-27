@@ -26,6 +26,7 @@ import {assertDocumentGovernance} from '@/utils/documentGovernance';
 import {createDocumentGovernanceService} from '@/services/documentGovernanceService';
 import {serverDocumentEmblems} from '@/services/documentPresentationAssets';
 import {releaseInstitutionalReportWorkingMemory} from '@/services/institutionalReportMemoryBudget';
+import {materializeDocumentaryOriginals} from '@/services/institutionalDocumentaryOriginals';
 const DOCUMENT_STRUCTURED_CODES = ['P5_BLOCKED', 'CRIME_INCIDENCE_VISUAL_SNAPSHOT_NOT_ADMITTED',
   'SHARED_INCIDENCE_REPORT_INVALID','SHARED_INCIDENCE_REPORT_GEOGRAPHY_MISMATCH',
   'CRIME_INCIDENCE_VISUAL_QUERY_NOT_EXECUTED', 'CRIME_INCIDENCE_VISUAL_ADMISSION_NOT_ACCEPTED',
@@ -139,7 +140,7 @@ export async function POST(request: Request) {
       const documentEmblems=await serverDocumentEmblems(source.project.documentGovernance.module,source.project.documentGovernance.classification);
       stage='MODELS';
       reportMemoryDiagnostic('PACKAGE_REBUILD_START');
-      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{charts:materializeReservedDescriptiveCharts,admit,documentEmblems,diagnosticStage:reportMemoryDiagnostic,releaseMemory:releaseInstitutionalReportWorkingMemory,visuals:async(models,generatedAt)=>{
+      const rebuilt=await rebuildAuthorizedInstitutionalPackage(source,{originals:materializeDocumentaryOriginals,charts:materializeReservedDescriptiveCharts,admit,documentEmblems,diagnosticStage:reportMemoryDiagnostic,releaseMemory:releaseInstitutionalReportWorkingMemory,visuals:async(models,generatedAt)=>{
         stage='VISUALS';const visual=await materializeAuthorizedVisualSnapshot(source,generatedAt,{models:async()=>models});
         stage='DOCX_PDF';return visual;
       }});

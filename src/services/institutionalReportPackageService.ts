@@ -2,7 +2,7 @@ import type {ANALYSIS_OBJECTIVE_NARRATIVE_EDITION} from '@/types/analysisObjecti
 import {projectOperationalExecutive,operationalBackingReferences} from '@/utils/operationalExecutiveProjection';
 import {executiveDescriptiveCharts} from '@/utils/institutionalDescriptiveCharts';
 import {embedInstitutionalTechnicalBacking,createInstitutionalTechnicalBacking,COMPACT_ANNEX_PROFILE} from '@/utils/institutionalTechnicalBacking';
-import {materializeDocumentaryOriginals,type DocumentaryOriginal} from './institutionalDocumentaryOriginals';
+import type {materializeDocumentaryOriginals,DocumentaryOriginal} from './institutionalDocumentaryOriginals';
 import {InstitutionalReportVisualCoverageError} from '@/utils/reportVisualCoverageError';
 export {InstitutionalReportVisualCoverageError} from '@/utils/reportVisualCoverageError';
 import {canonicalJsonChunks} from "@/utils/canonicalJsonChunks";
@@ -537,7 +537,9 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   context.documentModel.visualPlacements=context.documentModel.visualPlacements.map((p:any)=>({...p,assetState:context.visualAssetsById[p.visualId]?.data?'ASSET_RENDERED':'ASSET_MISSING'}));
   context.documentModel.semanticIntegrity=reconcileMaterializedDocument(context.documentModel,context.visualAssetsById);trace('AUDIT_RECONCILED');
   const dual=source.project.documentGovernance?.module==='Per'&&!source.reportScope;
-  const originals=dual?await (overrides.originals??materializeDocumentaryOriginals)(models.institutionalReportInput.documentaryInventory??[],source.projectId):[];
+  const documentaryItems=dual?models.institutionalReportInput.documentaryInventory??[]:[];
+  if(documentaryItems.some((item:import('@/utils/reportDocumentaryInventory').ReportDocumentaryItem)=>item.collection!=='photos')&&!overrides.originals)throw Error('REPORT_SERVER_ORIGINALS_DEPENDENCY_REQUIRED');
+  const originals=dual&&overrides.originals?await overrides.originals(documentaryItems,source.projectId):[];
   if(dual&&!overrides.models&&!context.documentModel.technicalMetadata.analyticalCycleBinding)throw Error('CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED');
   const binding=context.documentModel.technicalMetadata.analyticalCycleBinding;
   const technicalPresentationGovernance=binding?{...source.project.documentGovernance,handlingCode:binding.technicalHandlingCode,handlingAudience:'Custodia técnica interna'}:source.project.documentGovernance;
