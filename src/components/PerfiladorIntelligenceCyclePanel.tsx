@@ -1,4 +1,5 @@
 "use client";
+import {PerfiladorInstitutionalCycleSummary} from './PerfiladorInstitutionalCycleSummary';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IntelligenceJudgmentReview } from './IntelligenceJudgmentReview';
 import Image from 'next/image';
@@ -24,7 +25,7 @@ type View = {
     taskingHash: string;
     sourcePlan: any[];
     availableSources: string[];
-    deliveries: DeliveryControl[];
+    deliveries: (DeliveryControl & {releaseRecorded:boolean;firstReleasedAt:string|null})[];
     feedback: FeedbackEvaluation[];
     decisions: {
         certifications: {
@@ -84,7 +85,7 @@ export function PerfiladorIntelligenceCyclePanel({ projectId, readOnly = false, 
     const [reviewReason, setReviewReason] = useState(''), [newReason, setNewReason] = useState('');
     const [delivery, setDelivery] = useState<any>({ packageId: '', mode: 'EXECUTIVE', handlingCode: '', recipient: { unit: '', position: '', purpose: '' }, conditions: '', custodyReason: '', sanitizationConfirmed: false });
     const [evidenceFile, setEvidenceFile] = useState<File | null>(null), [evidenceDescription, setEvidenceDescription] = useState('');
-    const [summaryFrom, setSummaryFrom] = useState(''), [summaryTo, setSummaryTo] = useState(''), [summary, setSummary] = useState<any>(null);
+
     const [decisionConfirmed, setDecisionConfirmed] = useState(false);
     const [preview, setPreview] = useState<any>(null), [feedback, setFeedback] = useState<any>(null), [impactEnabled, setImpactEnabled] = useState(false);
     const projectScope = useRef(projectId), feedbackCycle = useRef(''), op = useRef<AbortController | null>(null);
@@ -165,13 +166,6 @@ export function PerfiladorIntelligenceCyclePanel({ projectId, readOnly = false, 
         await load();
         setMessage('Evidencia de seguimiento guardada. El documento original permanece intacto. Selecciona el soporte en la acción o brecha que corresponda.');
     }
-    async function loadSummary(cursor?: string) {
-        const response = await fetch('/api/institutional/intelligence-cycle-summary?' + new URLSearchParams({ from: summaryFrom, to: summaryTo, ...(cursor ? { cursor } : {}) }), { credentials: 'same-origin', cache: 'no-store', signal: op.current?.signal });
-        const result = await response.json();
-        if (!response.ok)
-            throw Error('No se pudo consultar el corte. Revisa fechas y permisos.');
-        setSummary((old: any) => ({ ...result, rows: cursor ? [...(old?.rows ?? []), ...result.rows] : result.rows }));
-    }
     const evidence = (path: string, values: string[], change: (v: string[]) => void) => field(path, 'Evidencias o documentos guardados', <select multiple className={cls} value={values} onChange={e => change(Array.from(e.target.selectedOptions).map(o => o.value))}>{view?.evidenceIds.map(id => <option key={id} value={id}>{id}</option>)}</select>, 'Selecciona los soportes guardados; no se admiten enlaces externos ni pruebas inventadas.');
     return <section id="canonical-intelligence-cycle" className="scroll-mt-52 space-y-3 rounded-xl border border-sky-600 bg-slate-900 p-4 text-slate-100" aria-label="Ciclo de inteligencia y entrega del informe">
   <h3 className="text-lg font-semibold">Revisión analítica, difusión y seguimiento</h3>
@@ -209,7 +203,7 @@ export function PerfiladorIntelligenceCyclePanel({ projectId, readOnly = false, 
    {view.deliveries.map(d => <div key={d.id} className="rounded border border-slate-600 p-3"><p>{d.mode} · {d.recipient.unit} · Manejo {d.handlingCode} · {d.status}</p>{d.status === 'AUTHORIZED' && <div className="flex flex-wrap gap-3">{(d.mode === 'BRIEFING' || d.mode === 'SANITIZED' ? ['PDF'] : d.mode === 'TECHNICAL' ? ['PDF', 'WORD', 'ZIP'] : ['PDF', 'WORD']).map(f => <a className="underline" key={f} href={'/api/expedientes/' + encodeURIComponent(projectId) + '/intelligence-cycle?' + new URLSearchParams({ deliveryId: d.id, format: f })}>Descargar entrega {f}</a>)}{supervisor && btn('Revocar esta entrega', () => mutate('REVOKE_DELIVERY', { deliveryId: d.id, reason: 'Revocación expresa del supervisor desde el control de difusión.' }))}</div>}</div>)}
   </div>
   <div hidden={tab !== 'feedback'} className="space-y-3"><p>El seguimiento registra lo observado o declarado con sus soportes. Una variación no demuestra causalidad. Los cortes requieren 15, 30 o 60 días reales desde la entrega.</p>
-   {feedback && <>{select('deliveryId', 'Entrega evaluada', feedback.deliveryId, v => setFeedback({ ...feedback, deliveryId: v }), [['', 'Selecciona'], ...view.deliveries.filter(d => d.status === 'AUTHORIZED').map(d => [d.id, d.mode + ' · ' + d.recipient.unit])])}<div className="grid gap-2 md:grid-cols-3">{select('answersObjective', '¿Respondió al objetivo?', feedback.answersObjective, v => setFeedback({ ...feedback, answersObjective: v }), [['', 'Selecciona'], ['YES', 'Sí'], ['PARTIAL', 'Parcial'], ['NO', 'No']])}{select('timeliness', '¿Llegó oportunamente?', feedback.timeliness, v => setFeedback({ ...feedback, timeliness: v }), [['', 'Selecciona'], ['ON_TIME', 'Oportuno'], ['LATE', 'Tardío']])}{select('clarity', 'Claridad del producto', String(feedback.clarity), v => setFeedback({ ...feedback, clarity: Number(v) }), [['', 'Selecciona'], ...Array.from({ length: 5 }, (_, i) => [String(i + 1), String(i + 1)])])}</div>
+   {feedback && <>{!view.deliveries.some(d=>d.status==='AUTHORIZED'&&d.releaseRecorded)&&<p role="status">Primero autoriza y descarga una entrega desde Difusión. Se requiere una liberación registrada para evaluarla; esto no acredita recepción ni lectura del destinatario.</p>}{select('deliveryId', 'Entrega evaluada', feedback.deliveryId, v => setFeedback({ ...feedback, deliveryId: v }), [['', 'Selecciona'], ...view.deliveries.filter(d => d.status === 'AUTHORIZED' && d.releaseRecorded).map(d => [d.id, d.mode + ' · ' + d.recipient.unit])])}<div className="grid gap-2 md:grid-cols-3">{select('answersObjective', '¿Respondió al objetivo?', feedback.answersObjective, v => setFeedback({ ...feedback, answersObjective: v }), [['', 'Selecciona'], ['YES', 'Sí'], ['PARTIAL', 'Parcial'], ['NO', 'No']])}{select('timeliness', '¿Llegó oportunamente?', feedback.timeliness, v => setFeedback({ ...feedback, timeliness: v }), [['', 'Selecciona'], ['ON_TIME', 'Oportuno'], ['LATE', 'Tardío']])}{select('clarity', 'Claridad del producto', String(feedback.clarity), v => setFeedback({ ...feedback, clarity: Number(v) }), [['', 'Selecciona'], ...Array.from({ length: 5 }, (_, i) => [String(i + 1), String(i + 1)])])}</div>
    {actions.map((a, i) => <div key={a.id} className="rounded border border-slate-600 p-3"><p>{a.finalidad}</p>{select('actions.' + a.id, 'Decisión adoptada', feedback.actions[i]?.status ?? '', v => setFeedback({ ...feedback, actions: feedback.actions.map((r: any, n: number) => n === i ? { ...r, status: v } : r) }), [['', 'Selecciona'], ['EXECUTED', 'Aprobada y ejecutada'], ['IN_PROGRESS', 'Aprobada en proceso'], ['MODIFIED', 'Modificada'], ['NOT_ADOPTED', 'No adoptada']])}{input('actions.' + a.id + '.reason', 'Qué se decidió o realizó y por qué', feedback.actions[i]?.reason ?? '', v => setFeedback({ ...feedback, actions: feedback.actions.map((r: any, n: number) => n === i ? { ...r, reason: v } : r) }), true)}{evidence('actions.' + a.id + '.evidenceRefs', feedback.actions[i]?.evidenceRefs ?? [], v => setFeedback({ ...feedback, actions: feedback.actions.map((r: any, n: number) => n === i ? { ...r, evidenceRefs: v } : r) }))}</div>)}
    {gaps.map((g, i) => <div key={g.id} className="rounded border p-3"><p>{g.evidencia_requerida}</p>{select('gaps.' + g.id, 'Resultado de la comprobación', feedback.gaps[i]?.result ?? 'OPEN', v => setFeedback({ ...feedback, gaps: feedback.gaps.map((r: any, n: number) => n === i ? { ...r, result: v } : r) }), [['OPEN', 'Pendiente'], ['CONFIRMED', 'Confirmó el supuesto'], ['REFUTED', 'Refutó o cambió el supuesto']])}{input('gaps.' + g.id + '.observation', 'Observación y fecha de comprobación', feedback.gaps[i]?.observation ?? '', v => setFeedback({ ...feedback, gaps: feedback.gaps.map((r: any, n: number) => n === i ? { ...r, observation: v } : r) }), true)}{evidence('gaps.' + g.id + '.evidenceRefs', feedback.gaps[i]?.evidenceRefs ?? [], v => setFeedback({ ...feedback, gaps: feedback.gaps.map((r: any, n: number) => n === i ? { ...r, evidenceRefs: v } : r) }))}</div>)}
    <label className="block"><input type="checkbox" checked={impactEnabled} onChange={e => {
@@ -227,7 +221,7 @@ export function PerfiladorIntelligenceCyclePanel({ projectId, readOnly = false, 
    <p>Indicadores de este expediente: {view.indicators.evaluatedCycles} ciclos evaluados; claridad {view.indicators.averageClarity?.toFixed(1) ?? 'sin evaluación'}; cierre de brechas {view.indicators.gapClosure === null ? 'no evaluable' : (view.indicators.gapClosure * 100).toFixed(0) + ' %'}; cortes comparables {view.indicators.comparableImpactCuts}. Se conservan las observaciones no comparables.</p>
   </div>
   <details><summary>Historial de ciclos conservados</summary>{view.versions?.map(v => <section className="rounded border p-3" key={v.id}><p>Ciclo {v.version} · {v.state} · {v.createdAt}</p>{v.priorJudgment && <p>{v.priorJudgment}</p>}</section>)}</details>
-  {supervisor && <details><summary>Cortes mensuales o trimestrales de los expedientes autorizados</summary>{input('summary.from', 'Desde (AAAA-MM-DD)', summaryFrom, setSummaryFrom)}{input('summary.to', 'Hasta (AAAA-MM-DD)', summaryTo, setSummaryTo)}{btn('Consultar corte institucional', () => loadSummary(), !summaryFrom || !summaryTo)}{summary && <><p>{summary.from} a {summary.to}. {summary.partial ? 'Consulta parcial; carga la siguiente página.' : 'Consulta completa.'} Sin atribución causal automática.</p>{summary.rows.map((r: any) => <div key={r.projectId} className="rounded border p-2"><p>Expediente {r.projectId}: {r.evaluatedCycles} ciclos, claridad {r.averageClarity?.toFixed(1) ?? 'sin evaluar'}, {r.executedActions} acciones declaradas ejecutadas; cierre de brechas {r.gapClosure === null ? 'no evaluable' : (r.gapClosure * 100).toFixed(0) + ' %'}.</p>{r.lessons.map((l: string, i: number) => <p key={i}>{l}</p>)}</div>)}{summary.nextCursor && btn('Cargar más expedientes del mismo corte', () => loadSummary(summary.nextCursor))}</>}</details>}
+  {supervisor && <PerfiladorInstitutionalCycleSummary key={projectId}/>}
   </fieldset></>}
  </section>;
 }

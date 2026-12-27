@@ -21,6 +21,7 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/services/scinceStoredFreshness.ts','src/lib/scinceHumanContextActions.ts',
  'src/utils/canonicalCycleDocument.ts','src/utils/perfiladorAnalyticalBridge.ts',
  'src/utils/perfiladorCycleSourcePlan.ts','src/utils/perfiladorCycleControls.ts',
+ 'src/utils/perfiladorInstitutionalCut.ts','src/services/perfiladorInstitutionalCutService.ts',
  'src/services/perfiladorIntelligenceCycleService.ts','src/services/perfiladorCycleDeliveryArtifact.ts',
  'src/utils/intelligenceJudgmentValidation.ts','src/utils/intelligenceEvidenceCrosswalk.ts',
  'src/prompts/institutionalExploitationPrompt.ts','src/types/perfiladorIntelligenceCycle.ts',

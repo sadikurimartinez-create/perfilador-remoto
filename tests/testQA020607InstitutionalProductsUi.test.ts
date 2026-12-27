@@ -1,5 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {InstitutionalReportDownloads} from '../src/components/InstitutionalReportDownloads';
+import {invokeInstitutionalReportBoundary} from '../src/utils/institutionalReportBoundaryTransport';
+import {createAiAnalyticalOutput,approveAiAnalyticalOutput,isObservedFact} from '../src/utils/aiAnalysisGovernance';
+import {canonicalCycleBinding} from '../src/utils/canonicalCycleDocument';
+import {cycleFixture} from './helpers/intelligenceCycleFixture';
 import type { ReportReadyAssessment } from "../src/utils/reportReadyGovernance";
 import {
   buildInstitutionalProductExportOptions,
@@ -175,7 +182,7 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     expect(model.pendingMessages).toHaveLength(4);
     expect(model.pendingMessages).toContain("Validar y confirmar la geografía territorial del expediente.");
     expect(model.pendingMessages).toContain("Incorporar al menos una evidencia utilizable.");
-    expect(model.pendingMessages).toContain("Incorporar al menos un análisis soportado y revisado.");
+    expect(model.pendingMessages).toContain("Confirmar qué evidencias y observaciones deben sustentar el análisis del informe.");
     expect(model.pendingMessages).toContain("Completar la revisión humana obligatoria.");
   });
 
@@ -259,33 +266,14 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     expect(photoAlbum).toContain("Ver Dictamen Actual");
   });
 
-  test("31 CTA canonico permanece unico y separado de referencias narrativas", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-    const helper = source("src/utils/institutionalProductsUi.ts");
-
-    const canonicalCta = photoAlbum.slice(
-      photoAlbum.indexOf('onClick={() => handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)}'),
-      photoAlbum.indexOf("</button>", photoAlbum.indexOf('onClick={() => handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)}')) + 9
-    );
-
-    const executiveReportCalls =
-      photoAlbum.match(/handleInstitutionalProductExport\(institutionalProducts\.actions\.executiveReport\.reportKind\)/g) || [];
-
-    expect(helper).toContain("GENERAR INFORME");
-    expect(helper).toContain('reportKind: "EXECUTIVE_GEOINT"');
-
-    expect(canonicalCta).toContain("GENERAR INFORME");
-    expect(executiveReportCalls).toHaveLength(1);
-
-    expect(photoAlbum).not.toContain("Generar Anexo Técnico");
-    expect(photoAlbum).not.toMatch(/>\s*Generar Informe Ejecutivo GEOINT\s*</);
-    expect(photoAlbum).not.toContain("Regenerar Dictamen Histórico Legacy");
-    expect(photoAlbum).not.toContain("Histórico / Compatibilidad");
-    expect(photoAlbum).not.toContain("Regenerar / Actualizar Informe Oficial");
-
-    expect(photoAlbum).not.toContain("confirmAndGenerateProfile");
-    expect(photoAlbum).not.toContain("LEGACY_DICTAMEN");
-    expect(photoAlbum).not.toContain("setShowReportModal(true)");
+  test("31 los botones canónicos ofrecen PDF y Word y entregan el formato seleccionado", () => {
+    const generate=jest.fn(),element=InstitutionalReportDownloads({busy:false,format:null,onGenerate:generate});
+    const children=element.props.children[2].props.children;
+    expect(children).toHaveLength(2);for(const button of children)button.props.onClick();
+    expect(generate.mock.calls).toEqual([['PDF'],['WORD']]);
+    const markup=renderToStaticMarkup(React.createElement(InstitutionalReportDownloads,{busy:false,format:null,onGenerate:generate}));
+    expect(markup).toContain('Generar PDF');expect(markup).toContain('Generar Word');expect(markup).toContain('clasificación de acceso');
+    expect(markup).not.toContain('Generar Anexo');
   });
 
   test("32 gate de productos institucionales se recalcula desde estado vivo", () => {
@@ -317,64 +305,29 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     ]);
   });
 
-  test("34 panel diagnóstico y telemetría exponen bloqueo sin bypass", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-    const canonicalCta = photoAlbum.slice(photoAlbum.indexOf("handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)"), photoAlbum.indexOf("<DynamicPopup"));
-
-    expect(canonicalCta).not.toContain("ESTADO DEL INFORME INSTITUCIONAL");
-    expect(canonicalCta).not.toContain("MOTIVOS PENDIENTES:");
-    expect(canonicalCta).not.toContain("institutionalProducts.readinessChecks.map");
-    expect(photoAlbum).toContain('console.info("[REPORT READY]", {');
-    expect(photoAlbum).toContain("blockingReasonCodes");
-    expect(photoAlbum).toContain("unresolvedItemCodes");
-    expect(canonicalCta).not.toContain("disabled={false}");
-    expect(canonicalCta).not.toContain("readyForInstitutionalReport: true");
-    expect(canonicalCta).toContain("handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)");
-    expect(canonicalCta).not.toContain("handleInstitutionalProductExport(institutionalProducts.actions.technicalAnnex.reportKind)");
+  test("34 un bloqueo conserva su diagnóstico seguro y una generación en curso bloquea ambos formatos", async () => {
+    const spy=jest.spyOn(global,'fetch').mockResolvedValue(new Response(JSON.stringify({error:'REPORT_BOUNDARY_DENIED',cause:'PRIVATE_SERVER_DETAIL'}),{status:403,headers:{'X-Report-Error-Code':'DOCUMENT_CLASSIFICATION_REQUIRED'}}));
+    try{await expect(invokeInstitutionalReportBoundary('GENERATE',{projectId:'qa'})).rejects.toMatchObject({code:'DOCUMENT_CLASSIFICATION_REQUIRED',targetId:'institutional-report-downloads'});}finally{spy.mockRestore();}
+    for(const state of [{busy:true,analysisBusy:false},{busy:false,analysisBusy:true}]){
+      const element=InstitutionalReportDownloads({...state,format:'PDF',onGenerate:jest.fn()});
+      expect(element.props.children[2].props.children.every((b:any)=>b.props.disabled)).toBe(true);
+    }
   });
 
-  test("35 PhotoAlbum conserva gobernanza IA y exige revisión humana del análisis", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-
-    expect(photoAlbum).toContain("const reportAnalysisCandidates = useMemo");
-    expect(photoAlbum).toContain("aiAnalyticalOutputs");
-    expect(photoAlbum).toContain("const acceptedReportAnalysisCount = useMemo");
-
-    expect(photoAlbum).toContain('item.lineageStatus === "SUPPORTED" || item.lineageStatus === "PARTIALLY_SUPPORTED"');
-    expect(photoAlbum).toContain('item.validationStatus === "APPROVED" || item.humanValidationStatus === "APPROVED"');
-
-    expect(photoAlbum).toContain("const handleApproveReportAnalysis = useCallback");
-    expect(photoAlbum).toContain("approveAiAnalyticalOutput(item, validation)");
-    expect(photoAlbum).toContain("approvedAnalysisOutputs");
-    expect(photoAlbum).toContain("analysisOutputs: approvedAnalysisOutputs");
-
-    expect(photoAlbum).toContain("validatedAt: new Date().toISOString()");
-    expect(photoAlbum).toContain("validatedBy: buildValidatorIdentity()");
-
-    expect(photoAlbum).toContain('console.info("[REPORT ANALYSIS READINESS]", {');
-    expect(photoAlbum).toContain("candidateCount: reportAnalysisCandidates.length");
-    expect(photoAlbum).toContain("acceptedCount: acceptedReportAnalysisCount");
-
-    expect(photoAlbum).toContain("Confirmar revisión humana del análisis");
-    expect(photoAlbum).toContain("handleApproveReportAnalysis");
+  test("35 la revisión humana explícita no convierte una propuesta de IA en un hecho observado", () => {
+    const output=createAiAnalyticalOutput({outputType:'ANALYSIS',findingIds:['finding-qa'],evidenceIds:['photo-qa'],summary:'Propuesta privada para contraste.'});
+    const before=structuredClone(output);
+    expect(output.validationStatus).not.toBe('APPROVED');
+    const reviewed=approveAiAnalyticalOutput(output,{validatedBy:{id:'qa-supervisor'},validatedAt:'2026-12-26T12:00:00Z'});
+    expect(reviewed.validationStatus).toBe('APPROVED');expect(isObservedFact(reviewed)).toBe(false);expect(output).toEqual(before);
   });
 
-  test("36 trigger institucional crea analysisOutputs sin depender del legacy", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-    const handler = photoAlbum.slice(photoAlbum.indexOf("const handleCreateInstitutionalAnalysis"), photoAlbum.indexOf("const handleInstitutionalProductExport"));
-    const canonicalCta = photoAlbum.slice(photoAlbum.indexOf("handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)"), photoAlbum.indexOf("<DynamicPopup"));
-
-    expect(photoAlbum).toContain("createInstitutionalReviewedAnalysisOutput");
-    expect(photoAlbum).toContain("compactReportAnalysisOutputs");
-    expect(photoAlbum).toContain("shouldShowInstitutionalAnalysisCreationTrigger");
-    expect(photoAlbum).toContain('console.info("[INSTITUTIONAL ANALYSIS CTA]", {');
-    expect(photoAlbum).toContain('console.info("[INSTITUTIONAL ANALYSIS CREATED]", {');
-    expect(handler).toContain("analysisOutputs: compactAnalysisOutputs");
-    expect(handler).toContain("acceptedReportAnalysisCount > 0");
-    expect(handler).not.toContain("iaAnalysis: nextAnalysisResult");
-    expect(handler).not.toContain("confirmAndGenerateProfile");
-    expect(handler).not.toContain("/api/generate-profile");
-    expect(canonicalCta).toContain("Crear análisis institucional revisado");
+  test("36 la revisión institucional requiere soportes y conserva su linaje sin reescribir la captura", () => {
+    const input={projectId:'qa',geographyId:'geo-qa',evidenceIds:['photo-qa'],findingIds:['finding-qa'],validatedBy:{id:'qa-reviewer'},validatedAt:'2026-12-26T12:00:00Z'};
+    const before=structuredClone(input),output=createInstitutionalReviewedAnalysisOutput(input);
+    expect(output.evidenceIds).toEqual(['photo-qa']);expect(output.findingIds).toEqual(['finding-qa']);
+    expect(output.lineageStatus).toBe('SUPPORTED');expect(compactReportAnalysisOutputs([output])).toHaveLength(1);expect(input).toEqual(before);
+    expect(()=>createInstitutionalReviewedAnalysisOutput({...input,evidenceIds:[]})).toThrow('INSTITUTIONAL_ANALYSIS_EVIDENCE_REQUIRED');
   });
 
   test("37 estado productivo con solo analysisReady false muestra trigger institucional", () => {
@@ -633,54 +586,13 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     expect(projectContext).toContain("analysisOutputs: (projectData as any).analysisOutputs");
   });
 
-  test("49 gobernanza humana impide reactivar certificacion legacy desde el flujo institucional", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-    const exportToWord = source("src/lib/exportToWord.ts");
-    const projectContext = source("src/context/ProjectContext.tsx");
-    const certificationService = source("src/services/institutionalReportCertificationService.ts");
+  test("49 la salida canónica exige la aceptación exacta y no admite una aprobación heredada", () => {
+    const f=cycleFixture(),before=structuredClone(f.cycle);
+    expect(canonicalCycleBinding({cycle:f.cycle,bridge:f.bridge}).outputHash).toBe(f.cycle.analysis!.outputHash);
+    for(const acceptance of [undefined,{...f.cycle.acceptance!,outputHash:'forged'}]){
+      expect(()=>canonicalCycleBinding({cycle:{...f.cycle,acceptance},bridge:f.bridge})).toThrow('CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED');
+    }
+    expect(f.cycle).toEqual(before);
+  });
 
-    // La UI institucional no puede reabrir el modal legacy.
-    expect(photoAlbum).not.toContain("setShowReportModal(true)");
-
-    // El producto institucional debe continuar saliendo por el CTA canonico.
-    expect(photoAlbum).toContain("GENERAR INFORME");
-    expect(photoAlbum).toContain(
-      "handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind)"
-    );
-
-    // La rama EXECUTIVE_GEOINT retorna su paquete antes del flujo legacy.
-    const executiveStart = exportToWord.indexOf(
-      'if (isInstitutionalExport && options.reportKind === "EXECUTIVE_GEOINT")'
-    );
-    const technicalAnnexStart = exportToWord.indexOf(
-      'if (isInstitutionalExport && options.reportKind === "EXECUTIVE_GEOINT_TECHNICAL_ANNEX")'
-    );
-
-    expect(executiveStart).toBeGreaterThanOrEqual(0);
-    // P6/PRE-P7 rejects isolated institutional annexes before acquisition.
-    expect(technicalAnnexStart).toBeGreaterThanOrEqual(0);
-    expect(technicalAnnexStart).toBeLessThan(executiveStart);
-    expect(exportToWord.slice(technicalAnnexStart, executiveStart)).toContain(
-      "EXECUTIVE_GEOINT_TECHNICAL_ANNEX_BLOCKED:COMPLETE_PACKAGE_REQUIRED_USE_DRAFT_FOR_ISOLATED_EXPORT"
-    );
-    const legacyStart = exportToWord.indexOf("\n  if (isInstitutionalExport) {", executiveStart);
-    expect(legacyStart).toBeGreaterThan(executiveStart);
-
-    const executiveBranch = exportToWord.slice(executiveStart, legacyStart);
-
-    expect(executiveBranch).toContain("persistGeneratedPackage");
-    expect(executiveBranch).toContain("return reportPackage");
-    expect(executiveBranch).not.toContain("ReportCertificationEngine.certify");
-
-    // Certificar institucionalmente sigue siendo una accion humana separada.
-    expect(projectContext).toContain("certifyInstitutionalReportByHumanAction");
-    expect(projectContext).toContain(
-      'INSTITUTIONAL_CERTIFICATION_BLOCKED:CERTIFIER_IDENTITY_UNAVAILABLE'
-    );
-
-    expect(certificationService).toContain("isRealCertificationActorIdentity");
-    expect(certificationService).toContain(
-      'INSTITUTIONAL_CERTIFICATION_BLOCKED:CERTIFIER_IDENTITY_UNAVAILABLE'
-    );
-    expect(certificationService).toContain("certifyInstitutionalReport");
-  });});
+});

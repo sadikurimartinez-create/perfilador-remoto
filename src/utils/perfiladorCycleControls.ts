@@ -69,7 +69,7 @@ export function assessDeclaredImpact(v: ImpactObservation, deliveryAt: string, n
     const change = comparable ? v.followup.value - v.baseline.value : null;
     return { comparable, absoluteChange: change, percentChange: comparable && v.baseline.value > 0 ? 100 * change! / v.baseline.value : null, causalAttribution: false as const, basis: 'ANALYST_DECLARED_WITH_DOCUMENT_REFERENCES' as const };
 }
-export function validateFeedback(input: Omit<FeedbackEvaluation, 'schema' | 'id' | 'projectId' | 'cycleId' | 'actor' | 'at' | 'impactResult'>, cycle: IntelligenceCycle, delivery: DeliveryControl, evidenceIds: Set<string>, now: string) {
+export function validateFeedback(input: Omit<FeedbackEvaluation, 'schema' | 'id' | 'projectId' | 'cycleId' | 'actor' | 'at' | 'impactResult'|'releaseBasis'>, cycle: IntelligenceCycle, delivery: DeliveryControl, evidenceIds: Set<string>, now: string,releasedAt?:string) {
     if (cycle.state !== 'EN_SEGUIMIENTO' || delivery.cycleId !== cycle.id || delivery.status !== 'AUTHORIZED')
         fieldError('cycle', 'El seguimiento requiere una entrega autorizada vigente de este ciclo.');
     if (!['YES', 'PARTIAL', 'NO'].includes(input.answersObjective))
@@ -110,7 +110,7 @@ export function validateFeedback(input: Omit<FeedbackEvaluation, 'schema' | 'id'
                 fieldError('impact.' + key + '.sourceRef', 'Selecciona un soporte que exista en este expediente.');
         }
     }
-    return input.impact ? assessDeclaredImpact(input.impact, delivery.authorizedAt, now) : null;
+    return input.impact ? assessDeclaredImpact(input.impact, releasedAt??delivery.authorizedAt, now) : null;
 }
 /** Denominators and unknowns stay visible; no causal effectiveness score. */
 export function feedbackIndicators(allRows: FeedbackEvaluation[]) { const rows = [...new Map([...allRows].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).map(r => [r.cycleId, r])).values()]; const actions = rows.flatMap(r => r.actions), gaps = rows.flatMap(r => r.gaps); return { evaluatedCycles: new Set(rows.map(r => r.cycleId)).size, evaluations: allRows.length, actionability: rows.length ? rows.filter(r => r.actions.some(a => a.status !== 'NOT_ADOPTED')).length / rows.length : null, gapClosure: gaps.length ? gaps.filter(g => g.result !== 'OPEN').length / gaps.length : null, averageClarity: rows.length ? rows.reduce((s, r) => s + r.clarity, 0) / rows.length : null, onTime: rows.length ? rows.filter(r => r.timeliness === 'ON_TIME').length / rows.length : null, executedActions: actions.filter(a => a.status === 'EXECUTED').length, comparableImpactCuts: allRows.filter(r => r.impactResult?.comparable).length, causalEffectEstablished: false }; }

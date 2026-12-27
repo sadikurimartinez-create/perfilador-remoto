@@ -143,6 +143,7 @@ export type ImpactObservation = {
     limitations: string;
 };
 export type FeedbackEvaluation = {
+    releaseBasis?:{downloadId:string;at:string;artifactHash:string};
     schema: 'FEEDBACK_EVALUATION_V1';
     id: string;
     projectId: string;

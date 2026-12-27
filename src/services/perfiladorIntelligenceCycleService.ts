@@ -1,4 +1,6 @@
 import 'server-only';
+import {verifiedCycleRelease,type CycleRelease} from '@/utils/perfiladorInstitutionalCut';
+import {validAuthorizationId} from './institutionalAuthorizationProjectionService';
 import { randomUUID, createHash } from 'node:crypto';
 import { getInstitutionalAdminDb, getInstitutionalAdminBucket } from '@/lib/firebaseAdmin';
 import { authorizeInstitutionalProjectAccess } from './institutionalProjectAccessService';
@@ -226,11 +228,16 @@ export async function intelligenceCycleCommand(projectId: string, session: strin
         const filtered = s.cards.filter(r => (!input.source || r.source === input.source) && (!q || r.summary.toLocaleLowerCase('es').includes(q)));
         const feedback = (await collection(projectId, 'feedback').get()).docs.map(d => d.data() as FeedbackEvaluation);
         const deliveries = (await collection(projectId, 'deliveries').get()).docs.map(d => d.data() as DeliveryControl);
+        const releases = (await collection(projectId, 'downloads').get()).docs.map(d => ({...d.data(),id:d.id}) as CycleRelease);
+        const releasedDeliveries=deliveries.filter(d=>d.cycleId===c?.id).map(({artifact,...d})=>{
+            const release=releases.filter(r=>verifiedCycleRelease(d as DeliveryControl,r,now())).sort((a,b)=>a.at.localeCompare(b.at))[0];
+            return {...d,releaseRecorded:!!release,firstReleasedAt:release?.at??null};
+        });
         const packages = await new AdminInstitutionalReportPackageRepository().list(projectId);
         const usedRefs = new Set(c?.analysis ? [...c.analysis.output.premisas_e_inferencias.flatMap(p => p.evidence_refs), ...c.analysis.output.hipotesis_evaluadas.flatMap(h => [...h.support, ...h.refutation]), ...Object.values(c.analysis.output.recomendaciones).flat().flatMap(a => a.evidence_refs)] : []);
         const analysisEvidence = c?.analysis ? (await readBridge(c)).bridge.bundle.curated_evidence.filter((e: any) => usedRefs.has(e.evidence_ref)) : [];
         const decisions = { certifications: (await root(projectId).collection('reportCertifications').get()).docs.map(d => d.data()).map(v => ({ status: v.status, artifactHash: v.documentArtifactHash, revoked: !!v.revokedAt, superseded: !!v.supersededByCertificationId })), publications: (await root(projectId).collection('reportPublications').get()).docs.map(d => d.data()).map(v => ({ status: v.status, artifactHash: v.documentArtifactHash, revoked: !!v.revokedAt, superseded: !!v.supersededByPublicationId })) };
-        return { cycle: c, analysisEvidence, decisions, versions: (await collection(projectId, 'versions').get()).docs.map(d => { const v = d.data(); return { id: v.id, version: v.version, state: v.state, createdAt: v.createdAt, priorJudgment: v.analysis?.output?.dictamen_ejecutivo ?? null }; }).sort((a, b) => b.version - a.version), cards: filtered.slice(input.offset, input.offset + 30), total: filtered.length, inventoryCount: s.cards.length, nativeInventoryRecords: s.context.records.filter(r => r.kind === 'PERSISTED_SOURCE').length, offeredNativeRecords: new Set(s.cards.map(c => c.nativeRef)).size, inputFingerprint: s.context.fingerprint, tasking: s.tasking.payload.question, taskingHash: s.tasking.content_sha256, sourcePlan: s.tasking.payload.collection_plan, availableSources: [...new Set(s.cards.map(c => c.source))], requestedSources: s.tasking.payload.collection_plan.map(r => r.source), deliveries: deliveries.filter(d => d.cycleId === c?.id).map(({ artifact, ...d }) => d), feedback: feedback.filter(f => f.cycleId === c?.id), indicators: feedbackIndicators(feedback), packages: packages.filter(p => isCompleteInstitutionalReportPackage(p) && (p as any).analyticalCycleBinding?.cycleId === c?.id).map(p => ({ id: p.packageId, version: p.version, snapshotHash: p.snapshotHash, handlingCode: p.analyticalCycleBinding?.handlingCode, technicalHandlingCode: p.analyticalCycleBinding?.technicalHandlingCode, classification: p.documentGovernance?.classification })), evidenceIds: [...new Set([...s.context.records.flatMap(r => /^(photos|documents)\/([^/]+)/.test(r.path) ? [r.path.split('/').slice(0, 2).join('/')] : []), ...(await root(projectId).collection('intelligence_cycle_evidence').get()).docs.map(d => 'intelligence_cycle_evidence/' + d.id)])] };
+        return { cycle: c, analysisEvidence, decisions, versions: (await collection(projectId, 'versions').get()).docs.map(d => { const v = d.data(); return { id: v.id, version: v.version, state: v.state, createdAt: v.createdAt, priorJudgment: v.analysis?.output?.dictamen_ejecutivo ?? null }; }).sort((a, b) => b.version - a.version), cards: filtered.slice(input.offset, input.offset + 30), total: filtered.length, inventoryCount: s.cards.length, nativeInventoryRecords: s.context.records.filter(r => r.kind === 'PERSISTED_SOURCE').length, offeredNativeRecords: new Set(s.cards.map(c => c.nativeRef)).size, inputFingerprint: s.context.fingerprint, tasking: s.tasking.payload.question, taskingHash: s.tasking.content_sha256, sourcePlan: s.tasking.payload.collection_plan, availableSources: [...new Set(s.cards.map(c => c.source))], requestedSources: s.tasking.payload.collection_plan.map(r => r.source), deliveries: releasedDeliveries, feedback: feedback.filter(f => f.cycleId === c?.id), indicators: feedbackIndicators(feedback), packages: packages.filter(p => isCompleteInstitutionalReportPackage(p) && (p as any).analyticalCycleBinding?.cycleId === c?.id).map(p => ({ id: p.packageId, version: p.version, snapshotHash: p.snapshotHash, handlingCode: p.analyticalCycleBinding?.handlingCode, technicalHandlingCode: p.analyticalCycleBinding?.technicalHandlingCode, classification: p.documentGovernance?.classification })), evidenceIds: [...new Set([...s.context.records.flatMap(r => /^(photos|documents)\/([^/]+)/.test(r.path) ? [r.path.split('/').slice(0, 2).join('/')] : []), ...(await root(projectId).collection('intelligence_cycle_evidence').get()).docs.map(d => 'intelligence_cycle_evidence/' + d.id)])] };
     }
     const cycle = await current(projectId);
     if (!cycle)
@@ -405,15 +412,21 @@ export async function intelligenceCycleCommand(projectId: string, session: strin
         exactCycleInput(input, ['feedback']);
         const f = input.feedback;
         exactCycleInput(f, ['deliveryId', 'answersObjective', 'timeliness', 'clarity', 'actions', 'gaps', 'impact', 'continuity', 'lessons']);
+        if(!validAuthorizationId(f.deliveryId))fieldError('deliveryId','Selecciona una entrega válida de este ciclo.');
         const delivery = (await collection(projectId, 'deliveries').doc(f.deliveryId).get()).data() as DeliveryControl;
         if (!delivery)
             fieldError('deliveryId', 'Selecciona una entrega autorizada.');
+        const at=now();
+        const releaseRecords=await collection(projectId,'downloads').where('deliveryId','==',f.deliveryId).limit(2001).get();
+        if(releaseRecords.docs.length>2000)fieldError('deliveryId','El historial de esta entrega requiere revisión de capacidad.');
+        const release=releaseRecords.docs.map(d=>({...d.data(),id:d.id} as CycleRelease)).filter(r=>verifiedCycleRelease(delivery,r,at)).sort((a,b)=>a.at.localeCompare(b.at))[0];
+        if(!release)fieldError('deliveryId','Primero debe constar la liberación autorizada de esta entrega; autorizarla no acredita haberla difundido.');
         const evidenceIds = new Set<string>();
         for (const name of ['photos', 'documents', 'intelligence_cycle_evidence'])
             for (const d of (await root(projectId).collection(name).get()).docs)
                 if (!d.data().deleted && !d.data().lifecycleDeletionPending)
                     evidenceIds.add(name + '/' + d.id);
-        const at = now(), impactResult = validateFeedback(f, cycle, delivery, evidenceIds, at), id = randomUUID(), record: FeedbackEvaluation = { ...f, schema: 'FEEDBACK_EVALUATION_V1', id, projectId, cycleId: cycle.id, actor, at, impactResult };
+        const impactResult = validateFeedback(f, cycle, delivery, evidenceIds, at,release.at), id = randomUUID(), record: FeedbackEvaluation = { ...f, schema: 'FEEDBACK_EVALUATION_V1', id, projectId, cycleId: cycle.id, actor, at, impactResult,releaseBasis:{downloadId:release.id!,at:release.at,artifactHash:release.artifactHash} };
         const state = f.continuity === 'FOLLOW_UP' ? 'EN_SEGUIMIENTO' : f.continuity === 'ESCALATE' ? 'ESCALATED' : f.continuity === 'NEW_CYCLE' ? 'REOPENED' : 'CLOSED';
         await commit(cycle, { ...cycle, state } as IntelligenceCycle, 'INTELLIGENCE_FEEDBACK_RECORDED', actor, { collection: 'feedback', id, value: record });
         if (f.continuity === 'NEW_CYCLE') {

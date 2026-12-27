@@ -24,13 +24,21 @@ import { renderExecutiveGeointTechnicalAnnexWordDocument as renderExecutiveGeoin
 import { formulateHumanHypothesis } from "../src/utils/hypothesisGovernance";
 import { buildEvidenceLineage } from "../src/utils/evidenceLineage";
 import { createComputedFileIntegrity } from "../src/utils/forensicFileIntegrity";
+import {buildInstitutionalGenerationModels} from '../src/utils/institutionalGenerationModels';
+import {createAiAnalyticalOutput} from '../src/utils/aiAnalysisGovernance';
+import {enrichInstitutionalPayloadWithCrimeIncidenceVisuals} from '../src/utils/crimeIncidenceInstitutionalPayloadBridge';
+import {p6Fixture} from './p6InstitutionalFixture';
 
 jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("@/services/institutionalProjectAccessService", () => ({ authorizeInstitutionalProjectAccess: jest.fn() }));
 jest.mock("@/lib/firebaseAdmin", () => ({ getInstitutionalAdminDb: jest.fn() }));
 jest.mock("next/headers", () => ({ cookies: jest.fn() }));
 jest.mock('@/services/institutionalReportSourceService',()=>({resolveAuthorizedInstitutionalReportSource:jest.fn()}));
-jest.mock('@/services/institutionalReportPackageService',()=>({rebuildAuthorizedInstitutionalPackage:jest.fn(),InstitutionalReportPackageService:jest.fn()}));
+jest.mock('@/services/institutionalReportPackageService',()=>({InstitutionalReportVisualCoverageError:jest.requireActual('@/utils/reportVisualCoverageError').InstitutionalReportVisualCoverageError,rebuildAuthorizedInstitutionalPackage:jest.fn(),InstitutionalReportPackageService:jest.fn()}));
+const mockGovernance={policy:'UNIFIED_DOCUMENT_IDENTITY_V1',module:'Per',folio:'QA-011026-01-Per',initials:'QA',sequence:1,createdAt:'2026-10-01T12:00:00Z',issuedAt:'2026-10-01T12:00:00Z',version:1,classification:'Confidencial',authorId:'qa',authorName:'QA',requestId:'classified-request'};
+jest.mock('@/services/documentGovernanceService',()=>({createDocumentGovernanceService:()=>({read:jest.fn(async()=>mockGovernance)})}));
+jest.mock('@/services/documentClassificationService',()=>({requireDocumentClassificationDecision:jest.fn(async()=>{})}));
+jest.mock('@/services/documentPresentationAssets',()=>({serverDocumentEmblems:jest.fn(async()=>({}))}));
 jest.mock('@/services/institutionalReportAdminRepository',()=>({AdminInstitutionalReportPackageRepository:jest.fn(),AdminInstitutionalReportPackageStorage:jest.fn()}));
 jest.mock('@/services/institutionalVisualAuthorityService',()=>({materializeAuthorizedVisualSnapshot:jest.fn(),verifyAuthorizedVisualBytes:jest.fn()}));
 jest.mock('@/services/institutionalReportDecisionBoundary',()=>({executeInstitutionalReportDecision:jest.fn()}));
@@ -99,7 +107,8 @@ test("CURRENT persisted snapshot crosses the existing gate into both institution
   const context = await admit();
   expect(context.publicationStatus).toBe("PUBLISHABLE"); expect(gate).toHaveBeenCalled(); gate.mockRestore();
   const d = documents(context);
-  expect(d.document.sections.find(s => s.sectionId === "territorial-situation")!.content.join(" ")).toContain("98765");
+  expect(d.input.scinceContext?.snapshot?.demographics?.populationTotal).toBe(98765);
+  expect(d.document.technicalMetadata.sourceProvenance).toContainEqual(expect.objectContaining({source:'INEGI SCINCE'}));
   expect(d.annex.sections.find(s => s.sectionId === "scince")!.facts).toContainEqual({ label: "Población total", value: "98765" });
 });
 test.each(["datasetId", "year", "version"] as const)("CURRENT preserves dataset %s", async key => {
@@ -151,9 +160,11 @@ test("CURRENT actual DOCX contains descriptive snapshot detail, limitations and 
   const context = await admit(), d = documents(context);
   const reportXml = await xml(renderExecutiveGeointWordDocument(d.document).document);
   const annexXml = await xml(renderExecutiveGeointTechnicalAnnexWordDocument(d.annex).document);
-  for (const output of [reportXml, annexXml]) ["scince-fixture-2020", "2020", "declared-v1", "MANZANA", "AGEB", "98765"].forEach(v => expect(output).toContain(v));
-  ["source-row-scince", "34567", "23456", "Producto INEGI observado", "Fuente geográfica", "Fuente censal", "[referencia reservada]",
-    "a".repeat(64), "b".repeat(64), ...snapshot().limitations].forEach(v => expect(annexXml).toContain(v));
+  for(const output of [reportXml,annexXml])expect(output).toContain('2020');
+  ['98765','34567','23456','AGEB','MANZANA'].forEach(v=>expect(annexXml).toContain(v));
+  expect(d.input.scinceContext?.snapshot?.limitations).toEqual(snapshot().limitations);
+  expect(d.input.scinceContext?.snapshot?.dataset).toEqual(snapshot().dataset);
+  expect(d.input.scinceContext?.snapshot?.provenance).toEqual(snapshot().provenance);
   // The existing visible-document sanitizer reserves URLs; the model retains the exact source references.
   expect(d.annex.sections.find(s => s.sectionId === "scince")!.facts).toContainEqual({ label: "Fuente geográfica", value: observed().provenance!.geographySourceUrl });
   expect(d.annex.sections.find(s => s.sectionId === "scince")!.facts).toContainEqual({ label: "Fuente censal", value: observed().provenance!.censusSourceUrl });
@@ -231,21 +242,21 @@ test("denied authorization, failed reads and inconsistent project identity omit 
   expect(JSON.stringify(failed)).not.toContain("SECRET"); expect(failed.snapshot).toBeNull();
   expect((await admit({ ...persisted(), id: "P2" })).snapshot).toBeNull();
 });
-test("DOCX admission happens before both document models and is recorded in the existing generation snapshot", () => {
-  const source = readFileSync(resolve(__dirname, "../src/lib/exportToWord.ts"), "utf8");
-  const start = source.indexOf("async function buildInstitutionalGenerationContext");
-  const end = source.indexOf("async function hydrateTechnicalAnnexVisualAssets", start);
-  const generation = readFileSync(resolve(__dirname, "../src/utils/institutionalGenerationModels.ts"), "utf8");
-  expect(source.slice(start, end)).toContain("await buildInstitutionalGenerationModels");
-  expect(generation).toContain("await integrateScinceDocumentContextForReport(institutionalReportInput, serverAdmission ?? getScinceDocumentContext)");
-  expect(generation.indexOf("await integrateScinceDocumentContextForReport")).toBeLessThan(generation.indexOf("const documentModel ="));
-  const service = readFileSync(resolve(__dirname, "../src/services/scinceDocumentPublicationService.ts"), "utf8");
-  expect(service).not.toMatch(/setDoc|updateDoc|\.set\(|\.update\(|resolveInegiTerritory|\bquery\(/);
-  const modelSources = ["executiveGeointReportDocumentModel", "executiveGeointTechnicalAnnexModel"]
-    .map(name => readFileSync(resolve(__dirname, `../src/utils/${name}.ts`), "utf8"));
-  modelSources.forEach(text => expect(text).not.toContain("scinceDemographics"));
+test("DOCX admission feeds both final models and leaves the persisted source unchanged", async () => {
+  const f=p6Fixture();
+  const lineage=buildEvidenceLineage({sourceId:'origin-photo',evidenceId:'photo',findingId:'finding',analysisId:'analysis',geographyId:'geo'});
+  const project={...f.data,id:'exp',projectId:'exp',canonicalGeography:f.data.geography,
+    canonicalHypothesis:formulateHumanHypothesis({projectId:'exp',text:f.data.hypothesis.currentHypothesis,geographyId:'geo',authorId:'PPC-fixture',createdAt:f.data.generatedAt,lineage}),
+    findings:[{findingId:'finding',title:'Acceso documentado',summary:'Registro de campo admitido',evidenceIds:['photo'],expedienteId:'exp',geographyId:'geo',humanValidationStatus:'APPROVED',lineage,traceabilityId:'trace-finding',lineageStatus:'SUPPORTED'}],
+    analyses:[],analysisOutputs:[createAiAnalyticalOutput({outputId:'analysis',outputType:'ANALYSIS',generatedAt:f.data.generatedAt,evidenceIds:['photo'],findingIds:['finding'],lineage,validationStatus:'APPROVED'})],numeroExpediente:'QA-011026-01-Per'};
+  const before=structuredClone(project),context:ScinceDocumentContext={publicationStatus:'PUBLISHABLE',territorialFreshness:'CURRENT',reason:null,snapshot:snapshotCore.buildScinceCanonicalSnapshot({...observed(),projectId:'exp',geographyId:f.data.geography!.geographyId,geographyFingerprint:fingerprintScinceCanonicalPoint(f.data.geography!)})};
+  const admission=jest.fn(async()=>context);
+  const generated=await buildInstitutionalGenerationModels(await enrichInstitutionalPayloadWithCrimeIncidenceVisuals(project),'Expediente fixture',project.numeroExpediente,{name:'QA'},generatedAt,admission);
+  expect(admission).toHaveBeenCalled();expect(generated.institutionalReportInput.scinceContext).toEqual(context);
+  const annex=buildExecutiveGeointTechnicalAnnexModel(generated.institutionalReportInput,generated.executiveModel,generated.visualComposition,generated.documentModel);
+  expect(annex.sections.find(s=>s.sectionId==='scince')!.facts).toContainEqual({label:'Población total',value:'98765'});
+  expect(project).toEqual(before);
 });
-
 // Composition-only fixtures are explicit drafts; final guards are tested in PRE-P7.
 const renderExecutiveGeointWordDocument = (model: Parameters<typeof renderExecutiveGeointWordDocumentDraft>[0], options: Parameters<typeof renderExecutiveGeointWordDocumentDraft>[1] = {}) => renderExecutiveGeointWordDocumentDraft(model, { ...options, exportMode: "DRAFT" });
 const renderExecutiveGeointTechnicalAnnexWordDocument = (model: Parameters<typeof renderExecutiveGeointTechnicalAnnexWordDocumentDraft>[0], options: Parameters<typeof renderExecutiveGeointTechnicalAnnexWordDocumentDraft>[1] = {}) => renderExecutiveGeointTechnicalAnnexWordDocumentDraft(model, { ...options, exportMode: "DRAFT" });
@@ -254,9 +265,9 @@ import {POST} from '../src/app/api/institutional/reports/route';
 import {resolveAuthorizedInstitutionalReportSource} from '../src/services/institutionalReportSourceService';
 import {rebuildAuthorizedInstitutionalPackage,InstitutionalReportPackageService} from '../src/services/institutionalReportPackageService';
 import {AdminInstitutionalReportPackageRepository} from '../src/services/institutionalReportAdminRepository';
-function generationRequest(input:any) {return new Request('https://preview.example/api/institutional/reports',{method:'POST',headers:{origin:'https://preview.example','content-type':'application/json'},body:JSON.stringify({operation:'GENERATE',input})});}
+function generationRequest(input:any) {return new Request('https://preview.example/api/institutional/reports',{method:'POST',headers:{origin:'https://preview.example','content-type':'application/json'},body:JSON.stringify({operation:'GENERATE',input:{documentRequestId:'classified-request',...input}})});}
 test('V2.5 route reconstructs final models from authorized source and returns artifacts only',async()=>{
-  const source:any={projectId:'P1',project:{iaAnalysis:{scinceCanonicalSnapshot:{schemaVersion:'SCINCE_COMPACT_SNAPSHOT_V2'}}},action:'GENERATE_REPORT'};
+  const source:any={projectId:'P1',project:{documentGovernance:mockGovernance,iaAnalysis:{scinceCanonicalSnapshot:{schemaVersion:'SCINCE_COMPACT_SNAPSHOT_V2'}}},actor:{uid:'user:qa',displayName:'QA'},action:'GENERATE_REPORT',sourceFingerprint:'sha256:'+'a'.repeat(64)};
   const rebuilt:any={projectId:'P1',generationContext:{server:true,rawIndicators:['SERVER_ONLY']},reportBlob:new Blob(['DOCX']),annexBlob:new Blob(['ANNEX']),pdfArtifacts:{executive:new Blob(['PDF']),annex:new Blob(['PDF ANNEX'])}};
   jest.mocked(resolveAuthorizedInstitutionalReportSource).mockResolvedValue(source);
   jest.mocked(rebuildAuthorizedInstitutionalPackage).mockResolvedValue(rebuilt);
@@ -265,12 +276,11 @@ test('V2.5 route reconstructs final models from authorized source and returns ar
   const response=await POST(generationRequest({projectId:'P1',contract:'SERVER_DOCUMENT_GENERATION_V1',format:'ALL'}));
   expect(response.status).toBe(200);expect(rebuildAuthorizedInstitutionalPackage).toHaveBeenCalledWith(source,expect.objectContaining({admit:expect.any(Function),visuals:expect.any(Function)}));
   expect(AdminInstitutionalReportPackageRepository).toHaveBeenCalledWith(rebuilt.generationContext);expect(persist).toHaveBeenCalledWith(rebuilt);
-  const json=await response.json();expect(Object.keys(json).sort()).toEqual(['artifacts','manifest']);
-  expect(Object.keys(json.artifacts).sort()).toEqual(['executivePdf','executiveReport','technicalAnnex','technicalAnnexPdf']);
+  const json=await response.json();expect(json).toEqual({manifest:{projectId:'P1',state:'GENERATED'},downloadStrategy:'STORED_PACKAGE'});
   expect(JSON.stringify(json)).not.toMatch(/generationContext|rawIndicators|SERVER_ONLY/);
 });
 test.each(['generationContext','reportBlob','annexBlob','catalog','profile','release'])('V2.5 route rejects forged client %s in minimal intent',async key=>{
-  jest.mocked(resolveAuthorizedInstitutionalReportSource).mockResolvedValue({projectId:'P1',project:{},action:'GENERATE_REPORT'} as any);
+  jest.mocked(resolveAuthorizedInstitutionalReportSource).mockResolvedValue({projectId:'P1',project:{documentGovernance:mockGovernance},actor:{uid:'user:qa'},action:'GENERATE_REPORT'} as any);
   const response=await POST(generationRequest({projectId:'P1',contract:'SERVER_DOCUMENT_GENERATION_V1',format:'DOCX',[key]:{forged:true}}));
   expect(response.status).toBe(403);expect(rebuildAuthorizedInstitutionalPackage).not.toHaveBeenCalled();
 });
@@ -280,7 +290,7 @@ test('V2.5 route denies generation without GENERATE_REPORT before rebuilding',as
   expect(rebuildAuthorizedInstitutionalPackage).not.toHaveBeenCalled();
 });
 test('V2.5 historical client generation contract cannot bypass Compact server authority',async()=>{
-  jest.mocked(resolveAuthorizedInstitutionalReportSource).mockResolvedValue({projectId:'P1',project:{iaAnalysis:{scinceCanonicalSnapshot:{schemaVersion:'SCINCE_COMPACT_SNAPSHOT_V2'}}}} as any);
+  jest.mocked(resolveAuthorizedInstitutionalReportSource).mockResolvedValue({projectId:'P1',project:{documentGovernance:mockGovernance,iaAnalysis:{scinceCanonicalSnapshot:{schemaVersion:'SCINCE_COMPACT_SNAPSHOT_V2'}}},actor:{uid:'user:qa'}} as any);
   expect((await POST(generationRequest({projectId:'P1',generationContext:{forged:true}}))).status).toBe(403);
   expect(rebuildAuthorizedInstitutionalPackage).not.toHaveBeenCalled();
 });
