@@ -1,5 +1,6 @@
 import axios from "axios";
 import {waitForGdeltSlot,waitForPublicRetry,publicRetryDelay} from '@/lib/gdeltRequestTiming';
+import {gdeltRecoveryWindow} from '@/lib/gdeltRecoveryWindow';
 import {
   classifyExternalFailure,
   classifyHttpFailure,
@@ -152,8 +153,10 @@ async function requestPublicProvider(
   let lastFailure: ExternalProviderError | null = null;
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if(provider.startsWith('GDELT_'))gdeltRecoveryWindow.assertAllowed(provider);
     if(provider.startsWith('GDELT_') && !await waitForGdeltSlot(startedAt+totalBudgetMs))
       throw lastFailure??new ExternalProviderError({reason:'RATE_LIMITED',technicalCode:'GDELT_REQUEST_BUDGET_EXHAUSTED'});
+    if(provider.startsWith('GDELT_'))gdeltRecoveryWindow.assertAllowed(provider);
     const elapsedBeforeAttempt = Date.now() - startedAt;
     const remainingMs = totalBudgetMs - elapsedBeforeAttempt;
     if (remainingMs <= 0) break;
@@ -171,6 +174,7 @@ async function requestPublicProvider(
       });
       const elapsedMs = Date.now() - startedAt;
       if (response.status >= 200 && response.status < 300) {
+        if(provider.startsWith('GDELT_'))gdeltRecoveryWindow.success(provider);
         logProviderAttempt({ provider, reason: "SUCCESS", status: response.status, elapsedMs, attempt });
         return { response, attempt, elapsedMs };
       }
@@ -185,11 +189,13 @@ async function requestPublicProvider(
         elapsedMs,
         attempt,
       });
+      if(provider.startsWith('GDELT_')){gdeltRecoveryWindow.record(provider,response.status,response.headers?.['retry-after']);gdeltRecoveryWindow.assertAllowed(provider);}
       const canRetry = attempt === 1 && retryableFailure(failure.failure.reason, response.status,provider)
         && totalBudgetMs - elapsedMs > retryDelayMs+minimumRetryBudget;
       if (!canRetry) throw failure;
     } catch (error) {
       const failure = classifyExternalFailure(error);
+      if(failure.failure.retryAt)throw failure;
       if (failure !== lastFailure) {
         lastFailure = failure;
         logProviderAttempt({

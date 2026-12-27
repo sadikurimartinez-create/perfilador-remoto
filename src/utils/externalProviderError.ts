@@ -20,6 +20,7 @@ export interface SanitizedProviderFailure {
   nativeErrorCode?: string;
   nativeCauseCode?: string;
   providerDescription?: string;
+  retryAt?: string;
 }
 
 const PUBLIC_MESSAGES: Record<ExternalFailureReason, string> = {

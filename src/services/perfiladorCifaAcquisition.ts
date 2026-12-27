@@ -1,6 +1,7 @@
 import "server-only";
 import {getPlacesApiKey} from "@/lib/googlePlaces";
 import type {PlacesStudyCriteria} from '@/lib/placesReviewAnalysis';
+import {searchGdeltNgrams,searchGdeltGkg} from '@/lib/gdeltNativeFeeds';
 import {perfiladorAnalysisArea} from '@/utils/perfiladorAnalysisArea';
 import {validCifaSearchWindow,cifaEffectiveCoverage,type CifaSearchWindow} from '@/utils/cifaSearchScope';
 
@@ -175,6 +176,10 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
   });
 
   const gdeltDocRoute = registeredRoute("gdelt.doc.v2");
+  for(const [key,routeId,execute]of [['gdelt_ngrams','gdelt.ngrams.native',searchGdeltNgrams],['gdelt_gkg','gdelt.gkg.v21',searchGdeltGkg]] as const){
+    const route=registeredRoute(routeId);
+    add(key,{sourceKey:key,sourceId:route.routeId,providerId:route.providerId,providerName:route.providerName,sourceType:route.sourceType,classification:'OBSERVED_REAL',acquisitionMode:'OBSERVED',semanticRole:'SOURCE_FACT',sourceReference:'src/lib/gdeltNativeFeeds.ts',sourceUrl:'https://data.gdeltproject.org/',rawSourceReference:route.routeId,readiness:()=>({ready:Boolean(rssLocation),configured:true,status:'UNAVAILABLE',code:'GDELT_EXPLICIT_LOCATION_REQUIRED',message:'Confirma la ubicación textual del expediente para el barrido GDELT.'}),geographyContext:geographyContext??undefined,execute:()=>execute(query,{location:rssLocation!}),resolveStatus:getProviderCollectionStatus,providerMetadata:getProviderCollectionMetadata,failureCode:'GDELT_NATIVE_FEED_FAILED'});
+  }
   add("gdelt_doc", {
     sourceKey: "gdelt_doc",
     sourceId: gdeltDocRoute.routeId,
@@ -598,7 +603,7 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
     }
   }
 
-  for(const result of sourceResults){result.providerMetadata={...(result.providerMetadata&&typeof result.providerMetadata==='object'?result.providerMetadata:{}),cifaSearchScope:cifaEffectiveCoverage(result.sourceKey,asOf,searchWindow)};}
+  for(const result of sourceResults){const metadata=result.providerMetadata&&typeof result.providerMetadata==='object'?result.providerMetadata as any:{};result.providerMetadata={...metadata,cifaSearchScope:cifaEffectiveCoverage(result.sourceKey,asOf,searchWindow,metadata.nativeCoverage)};}
   const byKey = new Map(sourceResults.map((result) => [result.sourceKey, result]));
   const newsDeduplication = deduplicateCifaRecords([
     observedData(byKey.get("rss_regional")),
@@ -606,6 +611,8 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
     observedData(byKey.get("discovery_engine")),
     observedData(byKey.get("news_api")),
     observedData(byKey.get("gdelt_doc")),
+    observedData(byKey.get("gdelt_ngrams")),
+    observedData(byKey.get("gdelt_gkg")),
     observedData(byKey.get("gdelt_context")),
     observedData(byKey.get("official_ceipol")),
   ]);
@@ -625,6 +632,8 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
     gdeltDoc: observedData(byKey.get("gdelt_doc")),
     gdeltContext: observedData(byKey.get("gdelt_context")),
     gdeltGeo: observedData(byKey.get("gdelt_geo")),
+    gdeltNgrams: observedData(byKey.get("gdelt_ngrams")),
+    gdeltGkg: observedData(byKey.get("gdelt_gkg")),
     bluesky: observedData(byKey.get("bluesky")),
     fediverse: observedData(byKey.get("fediverse")),
     officialCeipol: observedData(byKey.get("official_ceipol")),

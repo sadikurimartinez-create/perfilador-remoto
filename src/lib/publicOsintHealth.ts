@@ -5,6 +5,7 @@ import {searchOverpass} from '@/utils/urbanProviders';
 import {searchGdeltDocuments,searchGdeltContext,searchGdeltGeo,getProviderCollectionStatus} from '@/utils/cifaExpandedProviders';
 import {classifyExternalFailure} from '@/utils/externalProviderError';
 import {buildCifaRssScope} from './cifaRssScope';
+import {searchGdeltNgrams,searchGdeltGkg} from './gdeltNativeFeeds';
 
 type Result={source:string;status:string;records:number;durationMs:number;code?:string;httpStatus?:number;feeds?:unknown};
 let cached:{expires:number;value:Promise<{checkedAt:string;scope:string;results:Result[]}>}|null=null;
@@ -26,6 +27,7 @@ export async function probePublicOsint() {
       ...([['GDELT_DOC',searchGdeltDocuments],['GDELT_CONTEXT',searchGdeltContext],['GDELT_GEO',searchGdeltGeo]] as const).map(([source,run])=>probe(source,async()=>{
         const r=await run('Aguascalientes',5);return {status:getProviderCollectionStatus(r,r.length),records:r.length};
       })),
+      ...([['GDELT_NGRAMS',searchGdeltNgrams],['GDELT_GKG',searchGdeltGkg]] as const).map(([source,run])=>probe(source,async()=>{const r=await run('Aguascalientes',{location:'Aguascalientes',limit:5,deadlineMs:30000});return {status:getProviderCollectionStatus(r,r.length),records:r.length};})),
       probe('OVERPASS',async()=>{const r=await searchOverpass(21.8818,-102.2915,500);return {status:r.length?'ACQUIRED':'NO_DATA',records:r.length};}),
     ]);
     return {checkedAt,scope:'PUBLIC_ACQUISITION_PROBE_AGUASCALIENTES_NOT_DOSSIER_EVIDENCE',results};

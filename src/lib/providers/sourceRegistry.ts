@@ -9,6 +9,8 @@ export type SourceFamily =
   | "GDELT_DOC"
   | "GDELT_CONTEXT"
   | "GDELT_GEO"
+  | "GDELT_NGRAMS"
+  | "GDELT_GKG"
   | "BLUESKY"
   | "FEDIVERSE"
   | "OFFICIAL_CEIPOL"
@@ -61,6 +63,8 @@ export function getSourceRoutes(options?: { scinceReadiness?: ScinceRouteReadine
   const newsApiAvailability = configured(process.env.NEWS_API_TOKEN);
 
   return [
+    {sourceFamily:'GDELT_NGRAMS',routeId:'gdelt.ngrams.native',providerId:'GDELT_WEB_NGRAMS',sourceType:'NEWS_LEXICAL_DISCOVERY',providerName:'GDELT Web NGrams oficial',authoritative:false,operationalMode:'PRODUCTIVE_OBSERVED',availability:'AVAILABLE',selectedForProductiveAcquisition:true,notes:'Vía temporal recomendada por GDELT durante su migración. Histogramas nativos; no reconstruye artículos ni aporta coordenadas.'},
+    {sourceFamily:'GDELT_GKG',routeId:'gdelt.gkg.v21',providerId:'GDELT_GKG_21',sourceType:'MENTIONED_LOCATION',providerName:'GDELT GKG 2.1 oficial',authoritative:false,operationalMode:'PRODUCTIVE_OBSERVED',availability:'AVAILABLE',selectedForProductiveAcquisition:true,notes:'Partición nativa GKG: consulta de metadatos y lugares mencionados; no reemplaza ni declara recuperada la API GEO.'},
     {
       sourceFamily: "DENUE",
       routeId: "inegi.denue.search",
@@ -327,6 +331,7 @@ export function classifyEpistemicSource(params: {
   const providerId = params.providerId ?? "";
   const sourceType = params.sourceType ?? "";
   const acquisitionMode = params.acquisitionMode ?? "";
+  if(providerId==='GDELT_WEB_NGRAMS'||providerId==='GDELT_GKG_21')return getSourceFamilyRoutes(providerId==='GDELT_WEB_NGRAMS'?'GDELT_NGRAMS':'GDELT_GKG')[0]??null;
 
   if (providerId === "INEGI_DENUE" || sourceType === "DENUE") {
     return selectAuthoritativeRoute("DENUE") ?? getSourceFamilyRoutes("DENUE")[0] ?? null;

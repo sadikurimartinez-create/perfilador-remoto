@@ -6,6 +6,11 @@ require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f
 (async()=>{
  let pools;
  try{
+  for(const [kind,run]of Object.entries({NGRAMS:require('../src/lib/gdeltNativeFeeds.ts').searchGdeltNgrams,GKG:require('../src/lib/gdeltNativeFeeds.ts').searchGdeltGkg})){
+   const native=await run('Mexico',{location:'Mexico',limit:3,deadlineMs:40000}),m=native.providerMetadata;
+   if(native.acquisitionStatus!=='PARTIAL'||!m?.sourceFiles?.length||!m.recordsScanned)throw Error('GDELT_NATIVE_LIVE_FAILED');
+   console.log(JSON.stringify({status:'GDELT_NATIVE_LIVE_PASSED',kind,records:native.length,scanned:m.recordsScanned,files:m.sourceFiles.length,institutionalWrites:0,scope:'PUBLIC_CONNECTIVITY_PROBE_NOT_CASE_EVIDENCE'}));
+  }
   let places;try{places=await require('../src/lib/googlePlaces.ts').searchPlacesAround(21.9305,-102.2561,250,{maxResultCount:3});}catch(error){console.error(JSON.stringify({status:'GOOGLE_PLACES_NEW_LIVE_FAILED',code:error.code,diagnostic:error.diagnostic??null}));throw Error('GOOGLE_PLACES_NEW_LIVE_FAILED');}
   const nativePlaces=[...places.escuelas,...places.expendiosAlcohol,...places.chatarrerasOTalleres,...places.otros],reviews=nativePlaces.flatMap(p=>p.reviews??[]);
   if(!nativePlaces.length||!reviews.length||places.acquisition.detailsFailed)throw Error('GOOGLE_PLACES_NEW_LIVE_FAILED');

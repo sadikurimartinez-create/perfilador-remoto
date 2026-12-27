@@ -44,6 +44,7 @@ export interface CifaSourceEnvelope<T = unknown> {
   sanitizedFailureReason?: string;
   providerErrorCode?: string;
   httpStatus?: number;
+  retryAt?: string;
   nativeErrorCode?: string;
   nativeCauseCode?: string;
   providerDescription?: string;
@@ -307,6 +308,7 @@ export async function executeCifaSource<T>(
       sanitizedFailureReason: failure.reason,
       providerErrorCode: failure.technicalCode,
       httpStatus: failure.httpStatus,
+      retryAt: failure.retryAt,
       nativeErrorCode: failure.nativeErrorCode,
       nativeCauseCode: failure.nativeCauseCode,
       providerDescription: failure.providerDescription,

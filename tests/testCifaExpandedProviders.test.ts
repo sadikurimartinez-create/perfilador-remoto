@@ -1,5 +1,7 @@
 jest.mock('@/lib/gdeltRequestTiming',()=>({...jest.requireActual('@/lib/gdeltRequestTiming'),waitForGdeltSlot:jest.fn(async()=>true),waitForPublicRetry:jest.fn(async()=>{})}));
 import axios from "axios";
+import {gdeltRecoveryWindow} from '../src/lib/gdeltRecoveryWindow';
+import {waitForGdeltSlot} from '../src/lib/gdeltRequestTiming';
 import { executeCifaSource, summarizeCifaSourceCoverage, type CifaSourceDefinition } from "../src/utils/cifaAcquisition";
 import {
   getProviderCollectionMetadata,
@@ -53,6 +55,7 @@ function observedDefinition(execute: () => Promise<unknown>): CifaSourceDefiniti
 }
 
 describe("CIFA expanded provider contracts", () => {
+  test('a cooldown learned while waiting for the shared slot prevents a queued network request',async()=>{jest.mocked(waitForGdeltSlot).mockImplementationOnce(async()=>{gdeltRecoveryWindow.record('GDELT_DOC',429,undefined);return true;});await expect(searchGdeltDocuments('Aguascalientes')).rejects.toMatchObject({failure:{httpStatus:429}});expect(mockedGet).not.toHaveBeenCalled();});
   test('a delayed GDELT 429 remains rate-limited when a useful second attempt no longer fits',async()=>{
     const now=jest.spyOn(Date,'now');let calls=0;const started=100000;
     now.mockImplementation(()=>calls++<2?started:started+50000);
@@ -60,6 +63,7 @@ describe("CIFA expanded provider contracts", () => {
     try{await expect(searchGdeltDocuments('Aguascalientes')).rejects.toMatchObject({failure:{reason:'RATE_LIMITED',httpStatus:429}});expect(mockedGet).toHaveBeenCalledTimes(1);}finally{now.mockRestore();}
   });
   beforeEach(() => {
+    gdeltRecoveryWindow.clear();
     mockedGet.mockReset();
     jest.spyOn(console, "info").mockImplementation(() => undefined);
   });
@@ -162,11 +166,11 @@ describe("CIFA expanded provider contracts", () => {
       });
 
       test.each([[429, "RATE_LIMITED"], [503, "PROVIDER_UNAVAILABLE"]])(
-        "retries transient HTTP %s once and preserves %s",
+        "backs off HTTP 429 and retries only transient HTTP 503",
         async (status, reason) => {
           mockedGet.mockResolvedValue(response(status, {}));
           await expect(search("robo")).rejects.toMatchObject({ failure: { reason } });
-          expect(mockedGet).toHaveBeenCalledTimes(2);
+          expect(mockedGet).toHaveBeenCalledTimes(status===429?1:2);
         }
       );
 
@@ -203,11 +207,11 @@ describe("CIFA expanded provider contracts", () => {
     });
 
     test.each([[429, "RATE_LIMITED"], [503, "PROVIDER_UNAVAILABLE"]])(
-      "GEO retries transient HTTP %s once and preserves %s",
+      "GEO backs off HTTP 429 and retries only HTTP 503",
       async (status, reason) => {
         mockedGet.mockResolvedValue(response(status, {}));
         await expect(searchGdeltGeo("robo")).rejects.toMatchObject({ failure: { reason } });
-        expect(mockedGet).toHaveBeenCalledTimes(2);
+        expect(mockedGet).toHaveBeenCalledTimes(status===429?1:2);
       }
     );
 
