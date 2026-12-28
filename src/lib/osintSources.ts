@@ -10,6 +10,7 @@ export interface OsintSource {
   type: OsintSourceType;
   level: OsintSourceLevel;
   region?: string;
+  searchFeed?: "WORDPRESS";
   enabled?: boolean;
   unavailableReason?: string;
 }
@@ -21,9 +22,9 @@ export const OSINT_SOURCES: OsintSource[] = [
   // Aguascalientes (Foco Principal)
   { id: "rss_ags_bi", name: "BI Noticias", url: "https://binoticias.com/rss.xml", type: "RSS", level: "REGIONAL", region: "Aguascalientes", enabled:false, unavailableReason:'RSS_PUBLISHER_FEED_UNAVAILABLE' },
   { id: "rss_ags_sol", name: "El Sol del Centro", url: "https://www.elsoldelcentro.com.mx/rss", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
-  { id: "rss_ags_lja", name: "LJA.MX", url: "https://www.lja.mx/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
+  { searchFeed: "WORDPRESS", id: "rss_ags_lja", name: "LJA.MX", url: "https://www.lja.mx/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
   { id: "rss_ags_newsweek", name: "Newsweek Aguascalientes", url: "https://newsweekespanol.com/aguascalientes/feed/", type: "RSS", level: "REGIONAL", region: "Aguascalientes", enabled:false, unavailableReason:'RSS_PUBLISHER_DOMAIN_CHANGED' },
-  { id: "rss_ags_hidro", name: "Hidrocálido Digital", url: "https://www.hidrocalidodigital.com/feed", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
+  { searchFeed: "WORDPRESS", id: "rss_ags_hidro", name: "Hidrocálido Digital", url: "https://www.hidrocalidodigital.com/feed", type: "RSS", level: "REGIONAL", region: "Aguascalientes" },
   
   // Nacionales
   { id: "rss_nac_aristegui", name: "Aristegui Noticias", url: "https://editorial.aristeguinoticias.com/feed/", type: "RSS", level: "NACIONAL" },
@@ -95,6 +96,7 @@ for (const feed of RSS_FEEDS) {
     name: feed.nombre,
     url: feed.url,
     ...('enabled' in feed ? {enabled:feed.enabled,unavailableReason:feed.unavailableReason} : {}),
+    ...(["elheraldodeags","pagina24"].includes(identity)?{searchFeed:"WORDPRESS" as const}:{}),
     type: "RSS",
     level: feed.region ? "REGIONAL" : "NACIONAL",
     ...(feed.region ? { region: feed.region } : {}),
@@ -118,5 +120,7 @@ export function getOsintSources(criteria: { level?: OsintSourceLevel, type?: Osi
  * Obtiene exclusivamente los feeds RSS de la región para el barrido automatizado.
  */
 export function getRegionalRSSFeeds(region: string = "Aguascalientes"): OsintSource[] {
-  return OSINT_SOURCES.filter(s => s.type === "RSS" && (s.region === region || s.level === "NACIONAL"));
+  const normalized=(value:string)=>' '+value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';
+  const requested=normalized(region);
+  return OSINT_SOURCES.filter(s => s.type === "RSS" && (s.level === "NACIONAL" || Boolean(s.region&&requested.includes(normalized(s.region)))));
 }

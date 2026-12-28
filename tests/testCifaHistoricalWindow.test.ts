@@ -26,7 +26,7 @@ const tasking:any={status:'CURRENT',current:{id:'tasking-v1',version:1,content_s
 const studyWindow=resolveGdeltStudyWindow(tasking)!;
 const project={id,estado:'ABIERTO',analystDraft:'conservar captura',photoIds:['original-photo']};
 const initialRun=()=>({schema:'PERFILADOR_CIFA_RUN_V1',id:runId,projectId:id,inputFingerprint:'prepared',status:'ACQUIRING',
-  sourceUpdateMode:'LOCAL_ONLY',historyPolicy:'CACHED_STUDY_WINDOW_V2',historyBudgetUsed:0,studyWindow,location:'Aguascalientes',locationSource:'PERSISTED_CASE_LOCATION',
+  rssPolicy:'RSS_STUDY_SOURCE_CAPTURE_V1',sourceUpdateMode:'LOCAL_ONLY',historyPolicy:'CACHED_STUDY_WINDOW_V2',historyBudgetUsed:0,studyWindow,location:'Aguascalientes',locationSource:'PERSISTED_CASE_LOCATION',
   plan:{queries:[{text:'movilidad',reason:'objetivo'}],limitations:[]},jobs:[{source:'gdelt_gkg',query:'movilidad',queryIndex:0}],sourceCursor:0,analysisCursor:0,coverage:[]});
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
 let store:Map<string,any>;

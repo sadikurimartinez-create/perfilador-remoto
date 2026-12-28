@@ -34,6 +34,16 @@ Después del cribado se contrastan únicamente las reseñas pertinentes con el c
 
 Todas las reseñas recibidas se conservan, incluidas las ajenas al objeto y las inciertas. La salida identifica una evaluación por comentario y permanece pendiente de revisión humana; no modifica admisión, confiabilidad, decisiones, difusión o expedientes históricos. El análisis de adquisición usa como máximo dos solicitudes por lote —cribado y contraste— y no altera el presupuesto de dos solicitudes del borrador documental canónico. Las capas ausentes o desactualizadas siguen siendo brechas. La doctrina permanece invisible y el producto operativo no añade citas académicas.
 
+## RSS: ventana confirmada, custodia y admisión
+
+La adquisición RSS de un barrido CIFA aplica el periodo confirmado del estudio, con límite final exclusivo y zona del encargo. No lo sustituye por una ventana móvil de treinta días. El filtro de publicación no acredita fecha de ocurrencia, continuidad del archivo editorial ni exhaustividad histórica. La búsqueda nativa de un editor registrado puede descubrir publicaciones anteriores; conserva el filtro booleano original y el ámbito textual confirmado, sin sortear rechazos HTTP ni restricciones del proveedor.
+
+Cada respuesta nativa válida se conserva en almacenamiento privado e inmutable, con huella y momento real de recepción, incluso cuando contiene publicaciones excluidas o sin fecha. Las fichas conservan URL de origen, publicación, recepción, observaciones duplicadas y referencia al original. Los avances y extractos truncados se identifican como parciales. Una misma URL encontrada en varias consultas no cuenta como fuente independiente.
+
+Las capturas vigentes llegan al inventario documental del ciclo posterior; no se incorporan a su propia base de planificación CIFA. Un cambio de área o periodo excluye la captura del análisis actual y conserva su historial. La ausencia o corrupción del respaldo debe ser visible. Las fichas nuevas permanecen pendientes: el analista define el plan de fuentes, evalúa pertinencia y confiabilidad y decide su selección. La supervisión conserva la aceptación del juicio y los controles de difusión.
+
+El análisis utiliza únicamente las referencias admitidas y declara sus límites al contrastarlas con fotografías, SCINCE, DENUE, incidencia y las demás capas disponibles. Un artículo periodístico o comentario de foro no se convierte en hecho confirmado por haber sido capturado o resumido por IA. El producto conserva el respaldo nativo de las referencias seleccionadas; el ejecutivo mantiene doctrina invisible y el anexo técnico separado permite su consulta. No se certifica una generación real cuando falte aceptación o no pueda acreditarse vigencia de una fuente requerida.
+
 ## Continuidad de adquisición GDELT durante la transición del proveedor
 
 GDELT comunica en su sitio oficial una transición de su infraestructura de búsqueda y recomienda temporalmente Web NGrams. Los nuevos planes CIFA usan rutas identificadas como `gdelt_ngrams` y `gdelt_gkg`; no declaran recuperadas las API DOC o GEO ni sustituyen sus errores por éxitos. Los barridos históricos y sus decisiones no se reescriben.

@@ -33,6 +33,7 @@ import { buildInstitutionalGenerationModels } from "@/utils/institutionalGenerat
 import { enrichInstitutionalPayloadWithCrimeIncidenceVisuals } from "@/utils/crimeIncidenceInstitutionalPayloadBridge";
 import { assertReconciledDocumentSemanticAudit, reconcileDocumentSemanticAudit, reconcileMaterializedDocument, canonicalSemanticValue, equalCanonicalSemanticValues } from "@/utils/institutionalDocumentSemanticIntegrity";
 import { buildExecutiveGeointTechnicalAnnexModel,type ExecutiveGeointTechnicalAnnexModel } from "@/utils/executiveGeointTechnicalAnnexModel";
+import {attachAcceptedRssReportSupport} from '@/utils/rssReportSupport';
 import { renderExecutiveGeointWordDocument } from "@/utils/executiveGeointWordRenderer";
 import { renderExecutiveGeointTechnicalAnnexWordDocument } from "@/utils/executiveGeointTechnicalAnnexWordRenderer";
 import { assertInstitutionalDocxPhysicalParity, renderInstitutionalPdfFromDocx, institutionalAnnexRequiredVisualIds } from "@/utils/institutionalPdfRenderer";
@@ -550,7 +551,7 @@ export async function rebuildAuthorizedInstitutionalPackage(source:AuthorizedIns
   const annex=buildExecutiveGeointTechnicalAnnexModel(context.institutionalReportInput,context.executiveModel,context.visualComposition,context.documentModel,{
     denueContextualSummary:audit?{contextualUniverseCount:audit.denueAvailableCount,contextualDisplayedCount:audit.denueRenderedCount,
       selectionPolicy:audit.displayPolicy,methodology:'B.4/B.5 governed contextual cartography',limitations:audit.disclosures,sourceReferences:audit.sourceReferences,traceabilityIds:audit.traceabilityIds}:null});
-  if(dual&&source.project.serverCanonicalCycle){annex.technicalMetadata.acceptedCanonicalAnalyticalBacking=structuredClone(source.project.serverCanonicalCycle);}
+  if(dual&&source.project.serverCanonicalCycle){annex.technicalMetadata.acceptedCanonicalAnalyticalBacking=structuredClone(source.project.serverCanonicalCycle);attachAcceptedRssReportSupport(annex,source.project.serverCanonicalCycle);}
   // ADR-PERF-00: a decision product and a separate complete technical backing.
   // Preserve the full model before projecting A; never discard source material.
   if(dual){context.deliveryContract='DUAL_DOCUMENT_V1';annex.technicalMetadata.printProfile=COMPACT_ANNEX_PROFILE;annex.technicalMetadata.completeSourceDocumentModel=context.documentModel;annex.technicalMetadata.executiveCharts=executiveDescriptiveCharts(annex.sections.flatMap(s=>s.charts??[]));}

@@ -10,6 +10,7 @@ export function buildCifaRssScope(location:unknown,query:string){
   if(!query.trim()||query.length>1000||(query.match(/"/g)?.length??0)%2!==0)throw Error('RSS_QUERY_INVALID');
   const tokens=query.match(/"[^"]+"|\(|\)|[^\s()]+/g)??[];
   if(tokens.length>100)throw Error('RSS_QUERY_INVALID');
+  const literalTerms:string[]=[];
   let index=0,depth=0;
   type Match=(text:string)=>boolean;
   function primary():Match{
@@ -19,6 +20,7 @@ export function buildCifaRssScope(location:unknown,query:string){
     if(token===')'||/^(?:AND|OR|NOT)$/i.test(token)||/^[-+]|:/.test(token))throw Error('RSS_QUERY_UNSUPPORTED');
     const term=normalizeRssText(token.replace(/^"|"$/g,''));
     if(!term)throw Error('RSS_QUERY_INVALID');
+    literalTerms.push(term);
     return text=>text.includes(' '+term+' ');
   }
   function and():Match{
@@ -34,5 +36,5 @@ export function buildCifaRssScope(location:unknown,query:string){
     return text=>parts.some(part=>part(text));
   }
   const match=or();if(index!==tokens.length)throw Error('RSS_QUERY_INVALID');
-  return {locationTerms,matchesQuery:(text:string)=>match(' '+normalizeRssText(text)+' '),query};
+  return {locationTerms,searchSeed:literalTerms.find(t=>t.split(' ').length>1)??normalizeRssText(specific),matchesQuery:(text:string)=>match(' '+normalizeRssText(text)+' '),query};
 }

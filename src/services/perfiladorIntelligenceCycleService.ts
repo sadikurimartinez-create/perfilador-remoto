@@ -7,6 +7,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { getInstitutionalAdminDb, getInstitutionalAdminBucket } from '@/lib/firebaseAdmin';
 import { authorizeInstitutionalProjectAccess } from './institutionalProjectAccessService';
 import { executeInstitutionalTasking, checkedTasking } from './institutionalIntelligenceTasking';
+import {rssAnalyticalBacking,hydrateRssAnalyticalBacking} from './perfiladorRssCapture';
 import { readOrderedFlowContext } from './perfiladorOrderedContext';
 import { readStoredSweepImage, assertStoredSweepImagesCurrent } from './perfiladorStoredSweepImage';
 import { generatePerfiladorContext } from './perfiladorContextGeneration';
@@ -221,7 +222,7 @@ export async function resolveAcceptedIntelligenceCycle(projectId: string, sessio
     if (cycleHash(output) !== c.analysis.outputHash || c.acceptance.outputHash !== c.analysis.outputHash)
         throw Error('CYCLE_ACCEPTANCE_INVALID');
     const { revision, updatedAt, ...stableAdmission } = c;
-    return { cycle: { ...stableAdmission, state: 'ACCEPTED' as const }, bridge: stored.bridge, ...(stored.nativeBacking ? { nativeBacking: stored.nativeBacking } : {}) };
+    return { cycle: { ...stableAdmission, state: 'ACCEPTED' as const }, bridge: stored.bridge, ...(stored.nativeBacking ? { nativeBacking: await hydrateRssAnalyticalBacking(projectId,stored.nativeBacking) } : {}) };
 }
 export async function intelligenceCycleCommand(projectId: string, session: string, operation: string, input: any) {
     const grant = await access(projectId, session, operation === 'READ' || operation === 'SUMMARY' ? 'READ' : 'WRITE', ['ACCEPT', 'AUTHORIZE_DELIVERY', 'REVOKE_DELIVERY', 'DECIDE_PACKAGE'].includes(operation)), actor = 'user:' + grant.actor.institutionalUserId;
@@ -315,7 +316,9 @@ export async function intelligenceCycleCommand(projectId: string, session: strin
         if (!bridge.bundle.curated_evidence.length)
             fieldError('selection', 'No hay referencias admitidas. Evalúa al menos las fuentes pertinentes.');
         const result = await generateCanonicalCycleProposal(s, bridge, async () => { await ensureFresh(cycle, session); }, cycle.inherited);
-        const id = randomUUID(), bytes = Buffer.from(JSON.stringify({ bridge, ...result }));
+        const admitted=new Set(bridge.bundle.curated_evidence.map(e=>e.evidence_ref)),selectedRefs=new Set(s.cards.filter(c=>admitted.has(c.source+':'+c.id)).map(c=>c.nativeRef));
+        const nativeBacking=rssAnalyticalBacking(s.context.records,selectedRefs);
+        const id = randomUUID(), bytes = Buffer.from(JSON.stringify({ bridge, ...result,...(nativeBacking?{nativeBacking}:{}) }));
         if (bytes.length > 18 * 1024 * 1024)
             throw Error('CYCLE_BACKING_CAPACITY');
         await getInstitutionalAdminBucket().file(`projects/${projectId}/intelligence-cycle/${cycle.id}/${id}.json`).save(bytes, { resumable: false, preconditionOpts: { ifGenerationMatch: 0 }, metadata: { contentType: 'application/json', cacheControl: 'private, no-store', metadata: { projectId, sha256: hashBytes(bytes) } } });

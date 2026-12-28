@@ -17,9 +17,7 @@ import { getOverpassSourceReference, searchGooglePlaces, searchOverpass } from "
 import { DriveIngestionEngine } from "../modules/drive-ingestion/drive-ingestion.engine";
 
 
-import { getRegionalRSSFeeds } from "@/lib/osintSources";
-import {acquireRss} from "@/lib/rssAcquisition";
-import {buildCifaRssScope} from '@/lib/cifaRssScope';
+import {collectCifaRss,type CifaRssOptions} from '@/lib/cifaRssCollection';
 import { getDenueData } from "@/lib/osintActions";
 import { resolveCanonicalAcquisitionGeography } from "@/utils/canonicalProjectGeography";
 import { getSourceRoutes } from "@/lib/providers/sourceRegistry";
@@ -53,15 +51,10 @@ function envConfigured(...values: Array<string | undefined>): boolean {
   return values.some((value) => Boolean(value?.trim()));
 }
 
-async function fetchRegionalRss(location: string, query: string): Promise<any[]> {
-  let scope:ReturnType<typeof buildCifaRssScope>;
-  try{
-    if(query.length>500)throw Error('RSS_QUERY_TOO_LONG');
-    scope=buildCifaRssScope(location,query);
-  }catch(error){throw new ExternalProviderError({reason:'INVALID_REQUEST',technicalCode:error instanceof Error&&/^RSS_[A-Z_]+$/.test(error.message)?error.message:'RSS_QUERY_INVALID'});}
-  const feeds = getRegionalRSSFeeds(location);
-  const result = await acquireRss(feeds.map(feed=>({...feed,kind:feed.id.startsWith('rss_reddit')?'FORUM' as const:'PRESS' as const})), {maxAgeDays:30,locationTerms:scope.locationTerms,matchesQuery:scope.matchesQuery});
-  return Object.assign(result.articles.map(article=>({...article,query})), {rssAcquisition:{...result,lexicalQuery:scope.query,locationName:location}});
+async function fetchRegionalRss(location:string,query:string,options:CifaRssOptions={}){
+ try{return await collectCifaRss(location,query,options);}catch(error){
+  throw new ExternalProviderError({reason:'INVALID_REQUEST',technicalCode:error instanceof Error&&/^RSS_[A-Z_]+$/.test(error.message)?error.message:'RSS_QUERY_INVALID'});
+ }
 }
 function hasCoordinates(lat: number | null, lng: number | null): boolean {
   return lat !== null && lng !== null;
@@ -93,7 +86,7 @@ function countGeoreferenced(data: unknown): number {
   }).length;
 }
 
-export async function acquireCifaSources(project: any, selectedSources: string[], customQuery?: string,options?:{rssLocation?:string;searchWindow?:CifaSearchWindow;placesStudyCriteria?:PlacesStudyCriteria|null;checkpoint?:()=>Promise<void>}) {
+export async function acquireCifaSources(project: any, selectedSources: string[], customQuery?: string,options?:{rssOptions?:CifaRssOptions;rssLocation?:string;searchWindow?:CifaSearchWindow;placesStudyCriteria?:PlacesStudyCriteria|null;checkpoint?:()=>Promise<void>}) {
   // Automated fresh Street View acquisition stays suspended in every Perfilador entry point.
   selectedSources=selectedSources.filter(source=>source!=='street_view');
   const startedAt = Date.now();
@@ -145,7 +138,7 @@ export async function acquireCifaSources(project: any, selectedSources: string[]
     sourceReference: "src/lib/osintSources.ts:getRegionalRSSFeeds",
     rawSourceReference: "rss:regional:http",
     readiness:()=>rssLocation?{ready:true}:{ready:false,status:'UNAVAILABLE',code:'RSS_EXPLICIT_LOCATION_REQUIRED',message:'RSS requiere una ubicación explícita del expediente.'},
-    execute: () => fetchRegionalRss(rssLocation as string, query),
+    execute: () => fetchRegionalRss(rssLocation as string, query,options?.rssOptions),
     providerMetadata: (data:any) => data.rssAcquisition,
     resolveStatus: (data:any) => data.rssAcquisition.status === "FAILED" ? "FAILED" : data.rssAcquisition.status === "PARTIAL" ? "PARTIAL" : data.length ? "ACQUIRED" : "NO_DATA",
     failureCode: "RSS_REQUEST_FAILED",

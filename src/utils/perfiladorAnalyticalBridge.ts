@@ -68,7 +68,8 @@ export function documentaryEvidenceCards(records: OrderedInput[], place: string 
             continue;
         if (/excludedFromAnalyticalUse["\s:]+true|REJECTED|RETURNED_FOR_REANALYSIS/.test(r.content))
             continue;
-        const summary = literalText(r.content);
+        let rss:any=null;try{const value=JSON.parse(r.content);if(value.schema==='PERFILADOR_RSS_DOCUMENTARY_REFERENCE_V1')rss=value;}catch{}
+        const summary = rss?[rss.sourceType==='RSS_FORUM_UNVERIFIED_CONTEXT'?'Publicación de foro pendiente de corroboración.':'Reporte periodístico pendiente de corroboración.',rss.title,rss.description,'Medio: '+rss.source,'Publicación informada por la fuente: '+(rss.publishedAt??'no consignada')].filter(Boolean).join('\n'):literalText(r.content);
         if (summary.length < 20)
             continue;
         try {
@@ -96,7 +97,7 @@ export function documentaryEvidenceCards(records: OrderedInput[], place: string 
             remaining = remaining.slice(end);
         }
         for (const [part, text] of parts.entries())
-            cards.push({ id: 'ref-' + cycleHash(r.id + ':' + part).slice(0, 20), source, nativeRef: r.id, originalSha256: cycleHash(r), inheritedHandling: inheritedCodes(r.content), summary: (parts.length > 1 ? 'Parte ' + (part + 1) + '/' + parts.length + ': ' : '') + text, place, ...(visualId ? { visualId, visualCollection: match![1] as 'photos' | 'documents' | 'intelligence_cycle_evidence' } : {}), limitation: source === 'C5I' ? 'Referencia agregada: conserva periodo y cobertura; no localiza hechos ni acredita hora individual.' : source === 'SCINCE' ? 'Referencia censal de su año y unidades; no acredita condiciones actuales de una calle.' : source === 'DENUE' ? 'Directorio de establecimientos; no acredita aforo, horarios, licencias ni vigilancia.' : source === 'FIELD' ? 'Contextualización declarada por el analista; la toma no prueba persistencia ni causalidad.' : 'Referencia documental bajo su clase de fuente; no equivale a un hecho judicialmente probado.' });
+            cards.push({ id: 'ref-' + cycleHash(r.id + ':' + part).slice(0, 20), source, nativeRef: r.id, originalSha256: cycleHash(r), inheritedHandling: inheritedCodes(r.content), summary: (parts.length > 1 ? 'Parte ' + (part + 1) + '/' + parts.length + ': ' : '') + text, place, ...(rss?{sourceReference:rss.sourceReference,publishedAt:rss.publishedAt,acquiredAt:rss.acquiredAt,nativeCaptureRefs:rss.nativeCaptureRefs}:{}), ...(visualId ? { visualId, visualCollection: match![1] as 'photos' | 'documents' | 'intelligence_cycle_evidence' } : {}), limitation: rss?(rss.sourceType==='RSS_FORUM_UNVERIFIED_CONTEXT'?'Publicación de foro no verificada.':'Reporte periodístico pendiente de corroboración.')+' Publicación no acredita fecha del hecho; coincidencia textual no ubica el evento dentro del área. Las republicaciones no acreditan independencia.'+(rss.excerptTruncated?' La vista de texto es parcial; consulta el original bajo custodia.':''):source === 'C5I' ? 'Referencia agregada: conserva periodo y cobertura; no localiza hechos ni acredita hora individual.' : source === 'SCINCE' ? 'Referencia censal de su año y unidades; no acredita condiciones actuales de una calle.' : source === 'DENUE' ? 'Directorio de establecimientos; no acredita aforo, horarios, licencias ni vigilancia.' : source === 'FIELD' ? 'Contextualización declarada por el analista; la toma no prueba persistencia ni causalidad.' : 'Referencia documental bajo su clase de fuente; no equivale a un hecho judicialmente probado.' });
     }
     return cards;
 }

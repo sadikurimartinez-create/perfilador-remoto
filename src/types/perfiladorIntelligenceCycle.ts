@@ -10,6 +10,10 @@ export type EvidenceCard = {
     inheritedHandling: number[];
     summary: string;
     place: string | null;
+    sourceReference?:string;
+    publishedAt?:string|null;
+    acquiredAt?:string|null;
+    nativeCaptureRefs?:string[];
     visualId?: string;
     visualCollection?: 'photos' | 'documents' | 'intelligence_cycle_evidence';
     limitation: string;

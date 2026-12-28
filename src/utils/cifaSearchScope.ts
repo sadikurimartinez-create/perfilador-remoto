@@ -21,7 +21,13 @@ export function validCifaSearchWindow(value:unknown):CifaSearchWindow|undefined 
   return {from:new Date(v.from).toISOString(),to:new Date(v.to).toISOString()};
 }
 export function cifaRequestedScope(project:any){return {canonicalGeography:project?.canonicalGeography??null,persistedLocation:[project?.osintRssLocationName,project?.locationName].find(v=>typeof v==='string'&&v.trim())?.trim()??null,searchWindow:validCifaSearchWindow(project?.osintSearchWindow)??null};}
-export function cifaEffectiveCoverage(source:string,asOf:string,requested?:CifaSearchWindow,nativeCoverage?:{from:string;to:string;timeStatus?:string;policy?:string;queryComplete?:boolean;endExclusive?:boolean;queriedWindows?:unknown[];pendingWindows?:unknown[]}){
+export function cifaEffectiveCoverage(source:string,asOf:string,requested?:CifaSearchWindow,nativeCoverage?:{from:string;to:string;timeStatus?:string;policy?:string;queryComplete?:boolean;endExclusive?:boolean;queriedWindows?:unknown[];pendingWindows?:unknown[];filterApplied?:boolean;observedFrom?:string|null;observedTo?:string|null}){
+  if(source==='rss_regional'&&nativeCoverage?.policy==='RSS_CONFIRMED_PUBLICATION_WINDOW_V1')return {
+    policy:'CIFA_PROVIDER_COVERAGE_V1',requested:nativeCoverage.filterApplied?{from:nativeCoverage.from,to:nativeCoverage.to}:requested??null,
+    effectiveWindow:nativeCoverage.observedFrom&&nativeCoverage.observedTo?{from:nativeCoverage.observedFrom,to:nativeCoverage.observedTo}:null,
+    requestedWindowApplied:nativeCoverage.filterApplied===true,endExclusive:true,windowStatus:'RSS_FILTERED_EDITORIAL_FEED',
+    spatialFilter:'LEXICAL_CONTEXT_NOT_RADIUS_FILTER',completeness:'PARTIAL_PROVIDER_COVERAGE',absenceOfAntecedentsEstablished:false,
+    limitation:'Se filtraron las publicaciones disponibles por el periodo solicitado. Los RSS y sus búsquedas son ventanas editoriales parciales, no una hemeroteca completa ni cobertura continua del estudio. Publicación no acredita fecha del hecho; coincidencia textual no geocodifica el evento.'};
   if((source==='gdelt_ngrams'||source==='gdelt_gkg')&&nativeCoverage?.policy==='GDELT_HISTORICAL_WINDOW_QUERY_V1'){
     const complete=nativeCoverage.queryComplete===true&&nativeCoverage.endExclusive===true&&Boolean(requested&&Date.parse(requested.from)===Date.parse(nativeCoverage.from)&&Date.parse(requested.to)===Date.parse(nativeCoverage.to));
     return {

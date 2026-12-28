@@ -12,7 +12,7 @@ import { getOverpassSourceReference, searchGooglePlaces, searchOverpass } from "
 import { DriveIngestionEngine } from "../modules/drive-ingestion/drive-ingestion.engine";
 import { runMultiSourceCorrelation } from "./mcmCorrelation";
 import { autoDiscoverSource, logLearningAction } from "./imfoService";
-import { getRegionalRSSFeeds } from "@/lib/osintSources";
+import {collectCifaRss} from '@/lib/cifaRssCollection';
 import { getDenueData } from "@/lib/osintActions";
 import { resolveCanonicalAcquisitionGeography } from "./canonicalProjectGeography";
 import { getSourceRoutes } from "@/lib/providers/sourceRegistry";
@@ -46,41 +46,7 @@ function envConfigured(...values: Array<string | undefined>): boolean {
   return values.some((value) => Boolean(value?.trim()));
 }
 
-function textFromXml(fragment: string, tag: string): string {
-  const cdata = fragment.match(new RegExp(`<${tag}><!\\[CDATA\\[([\\s\\S]*?)\\]\\]><\\/${tag}>`, "i"));
-  const plain = fragment.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-  return (cdata?.[1] ?? plain?.[1] ?? "").replace(/<[^>]+>/g, "").trim();
-}
-
-async function fetchRssFeedData(url: string, name: string, query: string): Promise<any[]> {
-  const response = await fetch(url, { next: { revalidate: 300 } });
-  if (!response.ok) throw classifyHttpFailure(response.status);
-  const acquiredAt = new Date().toISOString();
-  const xmlText = await response.text();
-  const items = [...xmlText.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map((match) => match[1]);
-
-  return items.slice(0, 15).map((item) => ({
-    source: name,
-    feedUrl: url,
-    title: textFromXml(item, "title") || "Sin título",
-    description: textFromXml(item, "description").substring(0, 500),
-    link: textFromXml(item, "link") || null,
-    publishedAt: textFromXml(item, "pubDate") || null,
-    acquiredAt,
-    query,
-  }));
-}
-
-async function fetchRegionalRss(location: string, query: string): Promise<any[]> {
-  const feeds = getRegionalRSSFeeds(location);
-  const settled = await Promise.allSettled(feeds.map((feed) => fetchRssFeedData(feed.url, feed.name, query)));
-  const successful = settled.filter((result): result is PromiseFulfilledResult<any[]> => result.status === "fulfilled");
-  if (feeds.length > 0 && successful.length === 0) {
-    const firstFailure = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
-    throw classifyExternalFailure(firstFailure?.reason);
-  }
-  return successful.flatMap((result) => result.value);
-}
+async function fetchRegionalRss(location:string,query:string){return collectCifaRss(location,query);}
 
 function hasCoordinates(lat: number | null, lng: number | null): boolean {
   return lat !== null && lng !== null;
@@ -158,6 +124,8 @@ export async function runUnifiedCifaScan(project: any, selectedSources: string[]
     sourceReference: "src/lib/osintSources.ts:getRegionalRSSFeeds",
     rawSourceReference: "rss:regional:http",
     execute: () => fetchRegionalRss(location, query),
+    providerMetadata:(data:any)=>data.rssAcquisition,
+    resolveStatus:(data:any)=>data.rssAcquisition.status==='FAILED'?'FAILED':data.rssAcquisition.status==='PARTIAL'?'PARTIAL':data.length?'ACQUIRED':'NO_DATA',
     failureCode: "RSS_REQUEST_FAILED",
     failureMessage: "Ningún feed RSS respondió correctamente.",
   });

@@ -64,6 +64,12 @@ export function renderAnnexConsultation(annex:ExecutiveGeointTechnicalAnnexModel
     out.push(para(section.title+' · distribuciones completas',{bold:true,size:22}));
     for(const chart of section.charts){draw(chart.visualId,chart.title+'. Fuente: '+chart.source+'. '+chart.note,true,300);if(chart.reading)out.push(para(chart.reading));}
   }
+  const rss=sections.find(s=>s.sectionId==='osint')?.records.filter(r=>(r.provenance as any)?.schema==='ACCEPTED_RSS_REFERENCE_V1')??[];
+  if(rss.length){out.push(para('Fuentes abiertas · referencias RSS utilizadas',{bold:true,size:22}),
+    para('Localizador del respaldo del análisis aceptado. La publicación periodística no acredita por sí sola un hecho, su fecha ni su ubicación dentro del área. Las fichas y los originales están en el ZIP de esta edición.'),
+    renderStructuredTable({headers:['Medio y publicación','Fechas de fuente y recepción','Referencia de respaldo'],rows:rss.map(r=>{
+      const p=r.provenance as any;return [String(p.publisher)+'\n'+r.title,'Publicación: '+documentaryDate(p.publishedAt)+'\nRecepción: '+documentaryDate(p.acquiredAt),r.recordId+'\napartados/osint/fichas.json'];
+    })},{columnWidths:[46,32,22],repeatHeader:true,preventRowSplit:true}));}
   const complete=annex.technicalMetadata.completeSourceDocumentModel;
   const remaining=complete.visualPlacements.filter(p=>!rendered.includes(p.visualId));
   if(remaining.length)out.push(para('Soportes visuales adicionales',{bold:true,size:22}));

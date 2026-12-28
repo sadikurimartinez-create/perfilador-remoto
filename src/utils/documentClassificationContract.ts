@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="8ba9eb519081fb8cc307eb8000a87caf6ac490d0159fc28bdd7bda0e872cd565";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="98eefdcfc03a4084160e8b645d12ed4e1552b991130ec51eaad0262771dc09e0";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -8,6 +8,14 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/document-engine/ChartRenderer.ts",
     "sha256": "080d1d531bceda43e77aa640d80e907c56235406551a7845c6a05ea274132840"
+  },
+  {
+    "path": "src/lib/cifaRssCollection.ts",
+    "sha256": "9e46411bd32af6f6b6371a8e07d383bb38de51ab96f5f802b8d11c6ac810aff2"
+  },
+  {
+    "path": "src/lib/cifaRssScope.ts",
+    "sha256": "7df5dd477298b326d2322131245015ba81a45c9dfd08a66e68eef19d4a766af6"
   },
   {
     "path": "src/lib/diagnosticAiTransport.ts",
@@ -62,6 +70,14 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "7260f863c7e054ec7ab11fb2054f93d4a84e76c71bdb057ac32a62651e2eb349"
   },
   {
+    "path": "src/lib/newsRssSources.ts",
+    "sha256": "1a11a96cdbb85fd46290a539dc1e51f1af5eecd4c52d2696c9d1005ed466656c"
+  },
+  {
+    "path": "src/lib/osintSources.ts",
+    "sha256": "0d9005857d6ecf3c6f2d5ce405cb2ea326baa26d1ee55af6cb584feac15329ed"
+  },
+  {
     "path": "src/lib/placesCircleClient.ts",
     "sha256": "fc53bc60943b009d27ced71d29981f46daba0d859819c4c34b58ceff8e7466f2"
   },
@@ -72,6 +88,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/lib/providers/sourceRegistry.ts",
     "sha256": "4f5b08cd7a21c883c1f09c60df45a8bbb4906149a9468fdce648f2384909b554"
+  },
+  {
+    "path": "src/lib/rssAcquisition.ts",
+    "sha256": "ac2ae20b1dedb27b0e18d2917c01612c5444b05d6d61d2d7d17cfaa2adf6810a"
   },
   {
     "path": "src/lib/scinceHumanContextActions.ts",
@@ -115,7 +135,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/institutionalReportPackageService.ts",
-    "sha256": "47c52471a444c1954d3c3087c359b47b61f3abd1e12fdb13c99c4f18a40d5e75"
+    "sha256": "1f394f6f1c24747df9ccf141362b9c63e998202de64dc777353cefb8275d37a1"
   },
   {
     "path": "src/services/institutionalReportReviewContextService.ts",
@@ -147,11 +167,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorCifaAcquisition.ts",
-    "sha256": "eae6de25cf39cadbe0699998c65217ffba6c344c216608e12e28a5acd96dcc7e"
+    "sha256": "93a1729d5c114b64d6b2bb3f24106c029242355c015cabed80d28cde3729b537"
   },
   {
     "path": "src/services/perfiladorCifaSweep.ts",
-    "sha256": "398993c63ebd9b7dddf8918eb86d0f682393bbf1a1d390ad62dd52120bb74ebd"
+    "sha256": "5a114428efecd4079d0bfba57e6897904538578b1c6cec49b92a692d6b48d8fc"
   },
   {
     "path": "src/services/perfiladorContextGeneration.ts",
@@ -187,7 +207,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorIntelligenceCycleService.ts",
-    "sha256": "a03d1ba7694bfd753518d3834a6bd739f7da3866bc4a5db5b6be13f791ffa92c"
+    "sha256": "5961fb4687a7104147aaf43d90e817f27da5b37014b9270ce66a99106f61c64c"
   },
   {
     "path": "src/services/perfiladorMultimodalGeneration.ts",
@@ -199,7 +219,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorOrderedContext.ts",
-    "sha256": "9fc54340e024ded2ae558cb7de4e69c4e9aed9466f7a0bff7e38a6a93473004a"
+    "sha256": "c672b04c4ea883273c6187375e59fe1cb5783e744dc8e3b06017218122e84ea3"
+  },
+  {
+    "path": "src/services/perfiladorRssCapture.ts",
+    "sha256": "56021069b64e73206e311c63fcdd96e8129ef207361b11b339e775e2e900e56a"
   },
   {
     "path": "src/services/perfiladorWorkflowMinimum.ts",
@@ -223,7 +247,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/types/perfiladorIntelligenceCycle.ts",
-    "sha256": "64a93b85b3ab19b074b14c56bd697046585d5b6a268f81a7c8002c66c4c0af54"
+    "sha256": "632c4b6ad8c8d5ee3c171f3a045b5ad0b7ad4367a48e6d8d70a57446d065da82"
   },
   {
     "path": "src/utils/analysisAreaPolicy.ts",
@@ -251,7 +275,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/cifaSearchScope.ts",
-    "sha256": "ae8649cdc54f63247128f4d4a7b752fee317272eafb80ca7fac4ae51e8c00e2e"
+    "sha256": "3f50ffbd5db939423ec57bf7fdb42565b15b23b4a133f28cf5b32b37acc706bd"
   },
   {
     "path": "src/utils/denueCircleScope.ts",
@@ -363,7 +387,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorAnalyticalBridge.ts",
-    "sha256": "dc77be837b9ef375e087103afc8f03572f385be2b3a2021863ea2e6f650d0b10"
+    "sha256": "e2e687199ff2ce8a98eaa6021cfd96bdc0f5c7ac76d8c40f832af77fc67b07db"
   },
   {
     "path": "src/utils/perfiladorCifaPlan.ts",
@@ -422,6 +446,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "5a5ed6055c1069ac131e54362e306e16cfaec0288e21a5f7e61b66db7d0d8fbf"
   },
   {
+    "path": "src/utils/rssReportSupport.ts",
+    "sha256": "212b1eacf2909d318cd28db4fdcfc868034bc541b0381e096fe6639da38ed736"
+  },
+  {
     "path": "src/utils/scinceCompactSnapshot.ts",
     "sha256": "4ddb4cd533c2d46a2c29d29b178dc1a935106f5876be78f589b7182c9fd8041d"
   },
@@ -439,7 +467,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/technicalAnnexConsultationRenderer.ts",
-    "sha256": "ec4ca25925b49ecd12238cc8ec9c59712dead6a99f7d97b2cb97e097197b10ac"
+    "sha256": "e019d549e0d88541f36fb017f98c9067862746518284b3561c944732cc9dd53d"
   },
   {
     "path": "src/utils/unifiedReportPresentation.ts",
