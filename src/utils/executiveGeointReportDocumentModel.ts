@@ -117,6 +117,7 @@ export interface ExecutiveGeointReportDocumentModel {
     };
   };
   technicalMetadata: {
+    automaticProductBinding?:import('./perfiladorAutomaticProductDocument').AutomaticProductBinding;
     analyticalCycleBinding?:ReturnType<typeof import('./canonicalCycleDocument').canonicalCycleBinding>;
     operationalSynthesis?:import('./operationalIntelligenceSynthesis').OperationalIntelligenceSynthesis;
     operationalSelection?:import('./operationalExecutiveProjection').OperationalBriefSelection;

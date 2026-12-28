@@ -11,7 +11,7 @@ Comprueba especialmente: una foto estática no demuestra recurrencia, flujo prom
 ${DOCTRINA_INVISIBLE_INSTRUCTION}`;
 
 type Prepared=Awaited<ReturnType<typeof preparePerfiladorMultimodalSweep>>;
-type Options={signal?:AbortSignal;checkpoint?:()=>Promise<void>;fetcher?:typeof fetch;governanceContext?:PerfiladorAiContext;onRejected?:(error:unknown,text:string)=>void};
+type Options={automaticProduct?:boolean;signal?:AbortSignal;checkpoint?:()=>Promise<void>;fetcher?:typeof fetch;governanceContext?:PerfiladorAiContext;onRejected?:(error:unknown,text:string)=>void};
 /** Same protected generator and sources; at most two native model requests in
  * total. A technical recovery consumes the slot available for machine review. */
 export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared:Prepared,options:Options={}){
@@ -39,5 +39,5 @@ export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared
  try{reviewed=await generatePerfiladorContext(reviewParts,{resilient:true,visual:prepared.images.length>0,maxModelRequests:1,signal,checkpoint:options.checkpoint,fetcher:options.fetcher,outputSchema:prepared.outputSchema,governanceContext:{...options.governanceContext,stage:(options.governanceContext?.stage??'multimodal')+'-machine-review'},validateText:text=>validate(text)});}
  catch(error){throw Object.assign(error instanceof Error?error:Error('MULTIMODAL_MACHINE_REVIEW_FAILED'),{attempts:[...attempts,...((error as any)?.attempts??[])],generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt}});}
  if(!Array.isArray(reviewed.providerAttempts)||reviewed.providerAttempts.length!==1)throw Error('MULTIMODAL_MODEL_BUDGET_UNVERIFIED');
- return {...reviewed,providerAttempts:[...attempts,...reviewed.providerAttempts],groundingReview:{status:'COMPLETED',initialDraftSha256,finalDraftSha256:createHash('sha256').update(reviewed.text).digest('hex'),model:reviewed.model,humanReviewRequired:true},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt,finalGovernance:reviewed.governance}};
+ return {...reviewed,providerAttempts:[...attempts,...reviewed.providerAttempts],groundingReview:{status:'COMPLETED',initialDraftSha256,finalDraftSha256:createHash('sha256').update(reviewed.text).digest('hex'),model:reviewed.model,humanReviewRequired:!options.automaticProduct},generationAudit:{initialDraft:first.text,initialGovernance:first.governance,reviewPrompt,finalGovernance:reviewed.governance}};
 }

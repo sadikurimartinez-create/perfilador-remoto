@@ -1,5 +1,8 @@
 # Aplicación técnica: contraste y respaldo completo de las fuentes
 
+> Regla operativa vigente (28/12/2026): la [adenda de seis etapas y producto automático](ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md) sustituye para Perfilador los requisitos de revisión analítica duplicada, plan adicional, evaluación 4x4 manual y aceptación previa del análisis para generar. Los antecedentes, fuentes, permisos y contratos nativos WA-5 se conservan. La retroalimentación queda para una fase posterior.
+
+
 Fecha: 27 de diciembre de 2026. Derivación de ADR-PERF-00, ADR-PERF-02 a 08 y las adendas de ciclo controlado, cobertura documental y anexo compacto. No cambia el estado de ratificación de los ADRs ni sustituye decisiones institucionales.
 
 ## Contraste verificable

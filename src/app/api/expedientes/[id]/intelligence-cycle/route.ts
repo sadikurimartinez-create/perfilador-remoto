@@ -37,6 +37,7 @@ export async function POST(request: Request, { params }: {
         const body = JSON.parse(text);
         if (!body || Object.keys(body).sort().join('|') !== 'input|operation' || typeof body.operation !== 'string')
             throw Error('CYCLE_REQUEST_INVALID');
+        if(!['READ','SUMMARY'].includes(body.operation))return NextResponse.json({error:'ANALYTICAL_REVIEW_RETIRED',message:'La revisión analítica fue retirada. Completa los módulos y utiliza el generador de PDF o Word.'},{status:410,headers});
         return NextResponse.json(await intelligenceCycleCommand((await params).id, session, body.operation, body.input), { headers });
     }
     catch (error) {

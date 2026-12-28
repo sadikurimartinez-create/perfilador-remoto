@@ -17,10 +17,20 @@ export const PERFILADOR_FLOW_STEPS=[
 ] as const;
 export type PerfiladorFlowStep=typeof PERFILADOR_FLOW_STEPS[number]['id'];
 export const PERFILADOR_FLOW_AREAS=[
- {id:'evidence',label:'Expediente y evidencias',steps:['geography','clock','capture','album']},
- {id:'planning',label:'Objetivo y planeación',steps:['objective']},
+ {id:'planning',label:'Planeación: geografía y objetivo',steps:['geography','objective']},
+ {id:'evidence',label:'Recopilación y evidencias',steps:['clock','capture','album']},
  {id:'sources',label:'Fuentes y análisis',steps:['scince','denue','map','multimodal','incidence','gangs','cifa']},
- {id:'delivery',label:'Revisión e informe',steps:['report','saved']},
+ {id:'delivery',label:'Informe y difusión',steps:['report','saved']},
+] as const;
+/** Logical intelligence stages are distinct from the preserved source-order
+ * identifiers used by historical snapshots and workflow receipts. */
+export const PERFILADOR_INTELLIGENCE_STAGES=[
+ {id:'PLANEACION',label:'Planeación',modules:['geography','objective']},
+ {id:'RECOPILACION',label:'Recopilación',modules:['clock','capture','album','scince','denue','map','multimodal','incidence','gangs','cifa']},
+ {id:'EXPLOTACION',label:'Explotación',automatic:true},
+ {id:'ANALISIS',label:'Análisis',automatic:true},
+ {id:'DISENO',label:'Diseño',automatic:true},
+ {id:'DIFUSION',label:'Difusión',requiresAuthorizedRecipient:true},
 ] as const;
 const titles:Record<string,PerfiladorFlowStep>={
  'Imágenes de la geografía y Reloj':'geography','Capturar y agregar fotografías':'capture',

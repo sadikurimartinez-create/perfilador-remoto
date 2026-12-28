@@ -1,5 +1,7 @@
 # RSS: adquisición, cruce y respaldo documental
 
+> Registro histórico de la reparación RSS. La exigencia posterior de selección y aceptación analítica general descrita aquí quedó sustituida por la [adenda de seis etapas](../adr-perf/ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md). Las noticias conservan su clase documental y custodia; el análisis general se prepara automáticamente desde los módulos completos, sin otra revisión manual. Este registro no certifica la nueva versión del generador.
+
 ## Problemas comprobados
 
 1. La selección de fuentes regionales comparaba literalmente la etiqueta del lugar. Una etiqueta compuesta que contenía Aguascalientes perdía los editores regionales.

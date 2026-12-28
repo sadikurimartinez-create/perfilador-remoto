@@ -140,6 +140,11 @@ async function readBridge(cycle: IntelligenceCycle) {
         throw Error('CYCLE_BACKING_INVALID');
     return JSON.parse(b.toString('utf8'));
 }
+/** Preserve native source references from the retired general review. Native
+ * acceptance is revalidated by its frozen adapter, never fabricated here. */
+export async function readLegacyNativeWaReference(projectId:string,session:string){
+ const c=await current(projectId);if(!c?.analysis)return null;await access(projectId,session,'GENERATE_REPORT');const backing=await readBridge(c);return backing.nativeWa??null;
+}
 /** Native counts stay literal. Proposed action targets are separate from factual numeric claims. */
 export function assertDocumentaryNumerics(output: any, bundle: any) {
     // C5I is a source name, not a claim of five events. Mexican thousands
@@ -225,6 +230,7 @@ export async function resolveAcceptedIntelligenceCycle(projectId: string, sessio
     return { cycle: { ...stableAdmission, state: 'ACCEPTED' as const }, bridge: stored.bridge, ...(stored.nativeBacking ? { nativeBacking: await hydrateRssAnalyticalBacking(projectId,stored.nativeBacking) } : {}) };
 }
 export async function intelligenceCycleCommand(projectId: string, session: string, operation: string, input: any) {
+      if(!['READ','SUMMARY'].includes(operation))throw Error('ANALYTICAL_REVIEW_RETIRED');
     const grant = await access(projectId, session, operation === 'READ' || operation === 'SUMMARY' ? 'READ' : 'WRITE', ['ACCEPT', 'AUTHORIZE_DELIVERY', 'REVOKE_DELIVERY', 'DECIDE_PACKAGE'].includes(operation)), actor = 'user:' + grant.actor.institutionalUserId;
     const commit = async (...args: Parameters<typeof change>) => { const fresh = await access(projectId, session, 'WRITE', ['ACCEPT', 'AUTHORIZE_DELIVERY', 'REVOKE_DELIVERY', 'DECIDE_PACKAGE'].includes(operation)); if (fresh.actor.institutionalUserId !== grant.actor.institutionalUserId || fresh.actor.role !== grant.actor.role)
         fieldError('session', 'Cambió la autorización durante la operación. Tu captura se conserva.'); return change(...args); };

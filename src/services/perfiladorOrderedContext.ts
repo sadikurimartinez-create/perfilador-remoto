@@ -22,6 +22,8 @@ import type {ScinceCompactSnapshotV2,ScinceReviewView} from '@/types/scinceCompa
 import {normalizeGeointGovernanceStatus} from '@/types/geointGovernance';
 import {cookies} from 'next/headers';
 import {readCurrentRssInputs} from './perfiladorRssCapture';
+import {readCurrentCifaSourceInputs} from './perfiladorCifaSourceInputs';
+import {readNativeWaProductSource} from './perfiladorNativeWaSource';
 import {resolveGdeltStudyWindow} from '@/lib/gdeltStudyWindow';
 import {cifaRequestedScope} from '@/utils/cifaSearchScope';
 import {assertSharedIncidenceReportSnapshot,isSharedIncidenceReportSchema,SHARED_INCIDENCE_REPORT_SCHEMA,sharedIncidenceScopeMatches} from '@/utils/sharedIncidenceReportSnapshot';
@@ -71,10 +73,16 @@ async function collectOrderedFlowContext(projectId:string,stage:PerfiladorFlowSt
  for(const bar of bars)for(const school of schools)spatialPairs.push({barId:bar.sourceEvidenceId,barName:bar.name,schoolId:school.sourceEvidenceId,schoolName:school.name,distanceMeters:Math.round(rectorDistance(bar,school)),relation:'CO_OCCURRENCE_IN_RECTOR_CIRCLE',isCriminalEvidence:false});
  add('denue','catalogSpatialCooccurrence',spatialPairs);
   const tasking = await readInstitutionalTaskingState(projectId, db);
-  let rssStatus:string|undefined;
+  let waNativeStatus:string|undefined;
+  if(stage==='report'){
+   try{let token:string|undefined;try{token=(await cookies()).get('ceipol_session')?.value;}catch{}const native=await readNativeWaProductSource(projectId,token,db);records.push(...native.records);if(native.status!=='NOT_EXECUTED')waNativeStatus=native.status;}
+   catch{waNativeStatus='UNAVAILABLE';add('cifa','nativeWaSourceStatus',{sourceStatus:'UNAVAILABLE',excludedFromAnalyticalUse:true});}
+  }
+  let rssStatus:string|undefined,cifaCaptureStatus:string|undefined;
   if(stage!=='cifa'&&permittedInputStep(stage,'cifa')){
     const rss=await readCurrentRssInputs(projectId,project,resolveGdeltStudyWindow(tasking),db);
-    records.push(...rss.records);if(rss.status!=='NOT_EXECUTED')rssStatus=rss.status;
+    records.push(...rss.records);if(rss.status!=='NOT_EXECUTED')rssStatus=stage==='report'&&rss.status==='PENDING_HUMAN_EVALUATION'?'SAVED_DOCUMENTARY_SOURCES':rss.status;
+    const basis=await readOrderedFlowContext(projectId,'cifa',state),native=await readCurrentCifaSourceInputs(ref,projectId,basis.fingerprint,flowHash(cifaRequestedScope(project)));records.push(...native.records);if(native.status!=='NOT_EXECUTED')cifaCaptureStatus=native.status;
     if(rss.exclusions.length)add('cifa','rssCaptureExclusions',{sourceStatus:'STALE',excludedFromAnalyticalUse:true,exclusions:rss.exclusions});
   }
   // No legacy rewrite. Formal tasking participates in freshness, including when stale.
@@ -82,6 +90,8 @@ async function collectOrderedFlowContext(projectId:string,stage:PerfiladorFlowSt
   const purpose=getInstitutionalAnalysisPurpose({...project,id:projectId,analysisObjective:objective,analysisObjectiveStatus:'LOADED'});
  const statuses:OrderedFlowContext['statuses']={scince:permittedInputStep(stage,'scince')?(analysis.scinceCanonicalSnapshot?'PERSISTED':'NOT_EXECUTED'):'NOT_IN_PRECEDING_FLOW',denue:permittedInputStep(stage,'denue')?(denue.stale?'STALE':denue.contextRef?'PERSISTED':'NOT_EXECUTED'):'NOT_IN_PRECEDING_FLOW'};
  if(rssStatus)statuses.rss=rssStatus;
+  if(waNativeStatus)statuses.wa5=waNativeStatus;
+  if(cifaCaptureStatus)statuses.cifa=cifaCaptureStatus;
  if(permittedInputStep(stage,'incidence'))statuses.incidence=incidenceStatus;if(permittedInputStep(stage,'gangs'))statuses.gangs=gangsStatus;
  if(stage!=='multimodal'&&permittedInputStep(stage,'multimodal'))statuses.multimodal=multimodalStatus;
  if(permittedInputStep(stage,'scince')&&analysis.scinceCanonicalSnapshot){const fresh=await(state.scinceFreshness??=getScinceContextFreshness(projectId,analysis.scinceCanonicalSnapshot));statuses.scince=fresh.success?fresh.freshness.territorialFreshness:'UNAVAILABLE';}

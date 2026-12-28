@@ -12,7 +12,8 @@ export class AdminInstitutionalReportPackageRepository implements InstitutionalR
   private db = getInstitutionalAdminDb();
   private ref(projectId: string, packageId: string) { return this.db.collection("projects").doc(projectId).collection("reportPackages").doc(packageId); }
   async reserve(projectId: string, packageId: string, create: (version: number) => InstitutionalReportPackageManifest) {
-    const privateReview=this.generationContext?.documentModel?.technicalMetadata?.analyticalCycleBinding?await preparePrivateInstitutionalReviewSnapshot(projectId,packageId,this.generationContext):undefined;
+    const meta=this.generationContext?.documentModel?.technicalMetadata;
+    const privateReview=meta?.analyticalCycleBinding||meta?.automaticProductBinding?await preparePrivateInstitutionalReviewSnapshot(projectId,packageId,this.generationContext):undefined;
     const inputSeals=this.generationContext?{inputHash:semanticHash(this.generationContext.institutionalReportInput),modelHash:semanticHash(this.generationContext.documentModel)}:undefined;
     return this.db.runTransaction(async transaction => {
       const ref = this.ref(projectId, packageId);

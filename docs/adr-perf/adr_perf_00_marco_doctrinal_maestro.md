@@ -1,5 +1,8 @@
 # ADR-PERF-00: Marco Doctrinal Maestro del Módulo Perfilador (Ciclo de Inteligencia y Criminología Ambiental)
 
+> Regla operativa vigente (28/12/2026): la [adenda de seis etapas y producto automático](ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md) sustituye para Perfilador los requisitos de revisión analítica duplicada, plan adicional, evaluación 4x4 manual y aceptación previa del análisis para generar. Los antecedentes, fuentes, permisos y contratos nativos WA-5 se conservan. La retroalimentación queda para una fase posterior.
+
+
 - **Estado:** Validado (SSPE–CEIPOL)
 - **Fecha:** 2026-12-03
 - **Alcance:** Ajuste evolutivo del motor analítico, instrucciones de IA (*prompts*) y generador de informes del módulo **Perfilador Remoto**, sin alterar la infraestructura base ni los conectores existentes.

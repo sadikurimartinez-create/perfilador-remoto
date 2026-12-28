@@ -9,7 +9,7 @@ export interface OperationalBriefSelection {
   pages?:Array<{number:number;title:string;visualIds:string[];notes:string[]}>;
   paragraphs:Array<{reference:string;claimId:string;sectionId:ExecutiveDocumentSectionId;page:number;originalParagraphIndex:number;sourceSectionId?:string;sourceClaimId?:string;sourceClaimIds?:string[];sourceSpan?:{start:number;end:number}}>;
   omittedClaims:Array<{claimId:string;reason:'TECHNICAL_BACKING'|'DUPLICATE'|'EXECUTIVE_CAPACITY'|'VISUAL_CAPACITY'}>;
-  omittedVisualIds:string[];reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE';
+  omittedVisualIds:string[];reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE'|'AUTOMATIC_EDITORIAL_PROJECTION';
 }
 /** Keep literal source spans while reserving machine locators for B. This is
  * selection, never a rewritten conclusion or a replacement of the source. */
@@ -44,7 +44,7 @@ export function projectOperationalExecutive(source:ExecutiveGeointReportDocument
     const section=working.sections.find(s=>s.sectionId==='territorial-situation')!;
     for(const e of contextEntries){const paragraphIndex=section.content.length;section.content.push(e.claim.text);working.semanticIntegrity!.narrativeClaims.push({...e.claim,paragraphIndex});}
   }
-  const selected:DocumentClaim[]=[],selection:OperationalBriefSelection={schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1',paragraphs:[],omittedClaims:[],omittedVisualIds:[],reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE'};
+  const selected:DocumentClaim[]=[],selection:OperationalBriefSelection={schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1',paragraphs:[],omittedClaims:[],omittedVisualIds:[],reviewStatus:source.technicalMetadata.automaticProductBinding?'AUTOMATIC_EDITORIAL_PROJECTION':'PENDING_HUMAN_PRODUCT_ACCEPTANCE'};
   const seen=new Set<string>(),required=new Set<string>(['principal-territorial-map']);
   const budgets={1:2600,2:1600,3:3200},maxVisuals=4;
   const policy:Array<[ExecutiveDocumentSectionId,1|2|3,number]>=[
@@ -105,7 +105,7 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
  assertReconciledDocumentSemanticAudit(source.semanticIntegrity);
  reconcileMaterializedDocument(source,assets);
  const model=structuredClone(source),original=source.semanticIntegrity!;
- const selection:OperationalBriefSelection={schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1',profile:'DOCTRINAL_8_12_V1',paragraphs:[],omittedClaims:[],omittedVisualIds:[],reviewStatus:'PENDING_HUMAN_PRODUCT_ACCEPTANCE',pages:[
+ const selection:OperationalBriefSelection={schema:'OPERATIONAL_EXECUTIVE_SELECTION_V1',profile:'DOCTRINAL_8_12_V1',paragraphs:[],omittedClaims:[],omittedVisualIds:[],reviewStatus:source.technicalMetadata.automaticProductBinding?'AUTOMATIC_EDITORIAL_PROJECTION':'PENDING_HUMAN_PRODUCT_ACCEPTANCE',pages:[
   {number:1,title:'INFORME EJECUTIVO OPERATIVO',visualIds:[],notes:[]},
   {number:2,title:'Territorio y alcance de la decisión',visualIds:[],notes:[]},
   {number:3,title:'Condiciones del entorno y actividad económica',visualIds:[],notes:[]},
@@ -129,7 +129,7 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
   rows.push(claim);kept.set(parent.sectionId,rows);selected.push(claim);used.add(parent.claimId);seen.add(text);budget[page]-=text.length;
   selection.paragraphs.push({reference:'R'+(selection.paragraphs.length+1),claimId:claim.claimId,sectionId:parent.sectionId as ExecutiveDocumentSectionId,page,originalParagraphIndex:parent.paragraphIndex,sourceClaimId:parent.claimId,sourceSectionId:parent.sectionId,sourceSpan:span});return true;
  };
- const canonical=(source.technicalMetadata as any).analyticalCycleBinding;
+ const canonical=(source.technicalMetadata as any).analyticalCycleBinding??((source.technicalMetadata as any).automaticProductBinding?{cycleId:(source.technicalMetadata as any).automaticProductBinding.productId}:undefined);
  const claims=original.narrativeClaims.filter(c=>!canonical||c.analysisIds.includes(canonical.cycleId)||['initial-hypothesis','territorial-situation','key-evidence'].includes(c.sectionId)).sort((a,b)=>canonical?Number(b.analysisIds.includes(canonical.cycleId))-Number(a.analysisIds.includes(canonical.cycleId)):0);
  const objective=claims.find(c=>c.sectionId==='initial-hypothesis'&&/^Objetivo del an[aá]lisis:/i.test(c.text))??claims.find(c=>c.sectionId==='initial-hypothesis');
  if(objective){const first=[...new Intl.Segmenter('es',{granularity:'sentence'}).segment(objective.text)][0]?.segment.trim()??objective.text;const bounded=first.length<=540?first:first.slice(0,500).replace(/\s+\S*$/,'');add(objective,1,bounded);}

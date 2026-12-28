@@ -36,7 +36,7 @@ async function readState(db:any,tx:any,projectId:string){
   return {ref,root,project:{...project,album:normalized},mapped,tasking};
 }
 function describe(projectId:string,state:Awaited<ReturnType<typeof readState>>,writable:boolean):WorkflowReadiness{
- const {project,mapped,root,tasking}=state,assessment=assessReportReadiness(project),pending:Record<string,string[]>={};
+ const {project,mapped,root,tasking}=state,assessment=assessReportReadiness(project,{automaticPerfilador:true}),pending:Record<string,string[]>={};
  const add=(step:string,text:string)=>{(pending[step]??=[]).push(text);};
  if(tasking.status!=='CURRENT')add('objective','Confirma un encargo vigente con pregunta, geografía y audiencia.');
  for(const reason of [...assessment.blockingReasons,...assessment.unresolvedItems]){if(reason.code==='SUPPORTED_ANALYSIS_MISSING'&&!assessment.analysisReady&&project.approvedFindingRefs?.some((v:any)=>v.schemaVersion==='PERFILADOR_CONTEXT_OBSERVATION_V1'))continue;add(readinessStepForDomain(reason.domain),workflowPendingMessage(reason.domain));}

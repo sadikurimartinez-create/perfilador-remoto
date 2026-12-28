@@ -6,7 +6,6 @@ import {PerfiladorFlowSection,PerfiladorReportActions,usePerfiladorWorkflow} fro
 import {registeredSweepProgress} from '@/utils/perfiladorWorkflow';
 import {ReplacedPhotoHistory} from "./ReplacedPhotoHistory";
 import {storedInstitutionalReportDownloadUrl,downloadStoredInstitutionalReport} from '@/utils/downloadStoredInstitutionalReport';
-import {PerfiladorIntelligenceCyclePanel} from './PerfiladorIntelligenceCyclePanel';
 import {InstitutionalReportDownloads} from './InstitutionalReportDownloads';
 import {ReportReadinessIssues} from './ReportReadinessIssues';
 import {focusValidationTarget} from './FieldValidation';
@@ -1335,7 +1334,7 @@ export function PhotoAlbum({
       analysisOutputs: (project as any)?.analysisOutputs || (analysisResult as any)?.analysisOutputs || [],
       findings: (project as any)?.findings || (analysisResult as any)?.findings || [],
     };
-    return assessReportReadiness(liveProject);
+    return assessReportReadiness(liveProject,{automaticPerfilador:true});
   }, [project, album, documents, analysisResult]);
   const reportAnalysisCandidates = useMemo(() => {
     return [
@@ -1430,105 +1429,6 @@ export function PhotoAlbum({
     if (user.name && user.name.trim()) identity.name = user.name.trim();
     return Object.keys(identity).length > 0 ? identity : null;
   }, [user]);
-
-  const handleApproveReportAnalysis = useCallback(async () => {
-    if (isReadOnly || reportAnalysisCandidates.length === 0) return;
-    setIsApprovingReportAnalysis(true);
-    try {
-      const validation = {
-        validatedAt: new Date().toISOString(),
-        validatedBy: buildValidatorIdentity(),
-      };
-      const approvedAnalysisOutputs = compactReportAnalysisOutputs(reportAnalysisCandidates.map((item: any) =>
-        (item.humanValidationStatus==='APPROVED'||item.validationStatus==='APPROVED')?item:item.acquisitionMode === "AI_GENERATED" || item.epistemicClass === "AI_GENERATED"
-          ? approveAiAnalyticalOutput(item, validation)
-          : approveReportAnalysisOutput(item, validation)
-      ));
-      const nextAnalysisResult = {
-        ...((analysisResult as any) || {}),
-        analysisOutputs: approvedAnalysisOutputs,
-      };
-      setAnalysisResult(nextAnalysisResult as any);
-      await updateProjectDetails({
-        analysisOutputs: approvedAnalysisOutputs,
-      } as any);
-    } catch (err: any) {
-      setError(err?.message || "No fue posible confirmar la revisión humana del análisis.");
-    } finally {
-      setIsApprovingReportAnalysis(false);
-    }
-  }, [isReadOnly, reportAnalysisCandidates, analysisResult, setAnalysisResult, updateProjectDetails, buildValidatorIdentity]);
-
-  const handleCreateInstitutionalAnalysis = useCallback(async () => {
-    if (isReadOnly || acceptedReportAnalysisCount > 0) return;
-    setIsApprovingReportAnalysis(true);
-    try {
-      if (institutionalAnalysisEvidenceIds.length === 0 || institutionalAnalysisFindingIds.length === 0) {
-        const reasonCode = "INSTITUTIONAL_ANALYSIS_CANONICAL_REFS_INSUFFICIENT";
-        console.error("[INSTITUTIONAL ANALYSIS CREATE BLOCKED]", {
-          projectId: project?.id || projectId || reportReadyAssessment.projectId,
-          evidenceRefCount: institutionalAnalysisEvidenceIds.length,
-          findingRefCount: institutionalAnalysisFindingIds.length,
-          reasonCode,
-        });
-        throw new Error("No existen referencias canónicas suficientes para crear el análisis institucional.");
-      }
-      const output = createInstitutionalReviewedAnalysisOutput({
-        projectId: String(project?.id || projectId || "UNAVAILABLE"),
-        geographyId: (project as any)?.geographyId || (project as any)?.canonicalGeography?.geographyId || null,
-        geographyType: (project as any)?.canonicalGeography?.type || (project as any)?.geometryType || null,
-        evidenceIds: institutionalAnalysisEvidenceIds,
-        findingIds: institutionalAnalysisFindingIds,
-        sourceReferences: ["src/components/PhotoAlbum.tsx:handleCreateInstitutionalAnalysis"],
-        validatedAt: new Date().toISOString(),
-        validatedBy: buildValidatorIdentity(),
-      });
-      const approvedAnalysisOutputs = [
-        ...reportAnalysisCandidates
-          .filter((item: any) => (item.outputId || item.analysisId || item.id) !== output.outputId)
-          .map((item: any) => ({ ...item, usedInReport: false })),
-        output,
-      ];
-      const compactAnalysisOutputs = compactReportAnalysisOutputs(approvedAnalysisOutputs);
-      const nextAnalysisResult = {
-        ...((analysisResult as any) || {}),
-        analysisOutputs: compactAnalysisOutputs,
-      };
-      setAnalysisResult(nextAnalysisResult as any);
-      await updateProjectDetails({
-        analysisOutputs: compactAnalysisOutputs,
-      } as any);
-      console.info("[INSTITUTIONAL ANALYSIS CREATED]", {
-        projectId: project?.id || projectId || reportReadyAssessment.projectId,
-        evidenceRefCount: institutionalAnalysisEvidenceIds.length,
-        findingRefCount: institutionalAnalysisFindingIds.length,
-        analysisOutputCount: compactAnalysisOutputs.length,
-        candidateCount: compactAnalysisOutputs.length,
-        acceptedCount: compactAnalysisOutputs.filter((item: any) => {
-          const supported = item.lineageStatus === "SUPPORTED" || item.lineageStatus === "PARTIALLY_SUPPORTED";
-          const reviewed = item.validationStatus === "APPROVED" || item.humanValidationStatus === "APPROVED";
-          return supported && reviewed;
-        }).length,
-      });
-    } catch (err: any) {
-      setError(err?.message || "No fue posible crear el análisis institucional revisado.");
-    } finally {
-      setIsApprovingReportAnalysis(false);
-    }
-  }, [
-    isReadOnly,
-    reportAnalysisCandidates,
-    acceptedReportAnalysisCount,
-    project,
-    projectId,
-    institutionalAnalysisEvidenceIds,
-    institutionalAnalysisFindingIds,
-    buildValidatorIdentity,
-    analysisResult,
-    setAnalysisResult,
-    updateProjectDetails,
-    reportReadyAssessment.projectId,
-  ]);
 
   const handleAcceptReportPreflight = useCallback(() => {
     setShowReportPreflightModal(false);
@@ -4044,36 +3944,10 @@ return (
                 {pendingEvidenceState.status==='ERROR'&&<button type="button" onClick={pendingEvidenceState.retry} className="ml-2 underline">Reintentar comprobación</button>}
               </div>}
 
-      {project&&<PerfiladorIntelligenceCyclePanel key={project.id} projectId={project.id} readOnly={reportGenerationBusy} planningPending={localPlanningPending} onBusyChange={setIsPreparingGeoint}/>}
+      {project&&<p className="text-sm text-slate-400">Al completar los módulos, el generador depura y cruza sus resultados con el objetivo del estudio. PDF y Word usan el mismo análisis y conservan todos los soportes.</p>}
       <PerfiladorReportActions><InstitutionalReportDownloads busy={reportGenerationBusy} analysisBusy={isPreparingGeoint} format={requestedReportFormat} onGenerate={format=>void handleInstitutionalProductExport(institutionalProducts.actions.executiveReport.reportKind,format)} /></PerfiladorReportActions>
       <button type="button" className="rounded border border-cyan-600 px-4 py-2" onClick={()=>focusValidationTarget('institutional-report-downloads')}>Ir a los botones PDF y Word</button>
-              <PerfiladorFlowSection step="album"><div id="report-readiness-analysis">{!institutionalProducts.readyForInstitutionalReport && (
-                ((reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly) || showInstitutionalAnalysisCreationTrigger) && (
-                  <div className="space-y-3">
-                    {reportAnalysisCandidates.length > 0 && pendingReportAnalysisCount > 0 && !isReadOnly && (
-                      <button
-                        type="button"
-                        onClick={() => void handleApproveReportAnalysis()}
-                        disabled={isApprovingReportAnalysis}
-                        className="w-full bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-100 border border-emerald-500/40 font-black px-4 py-2.5 rounded-lg uppercase tracking-wider text-[10px] transition disabled:opacity-50"
-                      >
-                        {isApprovingReportAnalysis ? "Confirmando revisión..." : "Validar el análisis para el informe"}
-                      </button>
-                    )}
-                    {showInstitutionalAnalysisCreationTrigger && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCreateInstitutionalAnalysis()}
-                        disabled={isApprovingReportAnalysis}
-                        className="w-full bg-emerald-900/50 hover:bg-emerald-800/60 text-emerald-100 border border-emerald-500/40 font-black px-4 py-2.5 rounded-lg uppercase tracking-wider text-[10px] transition disabled:opacity-50"
-                      >
-                        {isApprovingReportAnalysis ? "Guardando vínculos..." : "Confirmar las evidencias y observaciones del análisis"}
-                      </button>
-                    )}
-                  </div>
-                )
-              )}
-              </div></PerfiladorFlowSection>
+              <span id="report-readiness-analysis" aria-hidden="true" />
               {user && (
               <div className="pt-3 border-t border-slate-800 space-y-3">
                 <button

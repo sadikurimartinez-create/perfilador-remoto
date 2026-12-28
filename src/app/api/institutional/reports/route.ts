@@ -27,6 +27,7 @@ import {createDocumentGovernanceService} from '@/services/documentGovernanceServ
 import {serverDocumentEmblems} from '@/services/documentPresentationAssets';
 import {releaseInstitutionalReportWorkingMemory} from '@/services/institutionalReportMemoryBudget';
 import {materializeDocumentaryOriginals} from '@/services/institutionalDocumentaryOriginals';
+import {AutomaticProductError} from '@/services/perfiladorAutomaticProductService';
 const DOCUMENT_STRUCTURED_CODES = ['P5_BLOCKED', 'CRIME_INCIDENCE_VISUAL_SNAPSHOT_NOT_ADMITTED',
   'SHARED_INCIDENCE_REPORT_INVALID','SHARED_INCIDENCE_REPORT_GEOGRAPHY_MISMATCH',
   'CRIME_INCIDENCE_VISUAL_QUERY_NOT_EXECUTED', 'CRIME_INCIDENCE_VISUAL_ADMISSION_NOT_ACCEPTED',
@@ -167,7 +168,8 @@ export async function POST(request: Request) {
     const manifest = await service.persistGeneratedPackage(input);
     return NextResponse.json(manifest, { headers });
   } catch(error) {
-    if(error instanceof Error&&error.message==='CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED')return NextResponse.json({error:error.message,fields:[{field:'canonical-intelligence-cycle',code:'HUMAN_ACCEPTANCE_REQUIRED'}],artifactsGenerated:false},{status:409,headers});
+    if(error instanceof AutomaticProductError)return NextResponse.json({error:error.code,message:error.fields[0]?.message,fields:error.fields,artifactsGenerated:false},{status:409,headers});
+    if(error instanceof Error&&error.message==='AUTOMATIC_PRODUCT_REQUIRED')return NextResponse.json({error:error.message,message:'Prepara nuevamente el informe con los módulos vigentes. Los datos se conservan.',fields:[{field:'institutional-report-downloads',code:'AUTOMATIC_PRODUCT_REQUIRED'}],artifactsGenerated:false},{status:409,headers});
 
     if(error instanceof InstitutionalReportVisualCoverageError){
       headers['X-Report-Error-Code']='REPORT_VISUAL_COVERAGE_INCOMPLETE';

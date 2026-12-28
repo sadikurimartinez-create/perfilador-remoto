@@ -29,6 +29,7 @@ export interface ReportReadyReason {
 }
 
 export interface ReportReadyAssessment {
+  processingPolicy?:'PERFILADOR_SIX_STAGE_PRODUCT_V1';
   projectId: string;
   status: ReportReadyStatus;
   assessedAt: string;
@@ -167,7 +168,8 @@ function sweepSupportsReport(sweep: any, reportEvidenceIds: Set<string>, reportF
     || asArray<string>(sweep?.outputFindingIds).some((id) => reportFindingIds.has(id));
 }
 
-export function assessReportReadiness(project: any, options: { assessedAt?: string } = {}): ReportReadyAssessment {
+export function assessReportReadiness(project: any, options: { assessedAt?: string;automaticPerfilador?:boolean } = {}): ReportReadyAssessment {
+  const automaticPerfilador=options.automaticPerfilador??project?.documentGovernance?.module==='Per';
   const assessedAt = options.assessedAt || new Date().toISOString();
   const projectId = String(project?.projectId || project?.id || project?.expedienteId || "UNAVAILABLE");
   const blockingReasons: ReportReadyReason[] = [];
@@ -211,8 +213,8 @@ export function assessReportReadiness(project: any, options: { assessedAt?: stri
   }
 
   const findings = collectFindings(project);
-  const reportFindings = findings.filter((finding) => finding?.usedInReport !== false);
-  let findingsReady = reportFindings.length > 0;
+  const reportFindings = findings.filter((finding) => finding?.usedInReport !== false&&(!automaticPerfilador||isHumanApproved(finding)));
+  let findingsReady = automaticPerfilador || reportFindings.length > 0;
   if (!findingsReady) {
     add(
       blockingReasons,
@@ -230,8 +232,9 @@ export function assessReportReadiness(project: any, options: { assessedAt?: stri
   }
 
   const analysis = collectAnalysis(project);
-  const reportAnalysis = analysis.filter((item: any) => item?.usedInReport !== false);
-  let analysisReady = reportAnalysis.length > 0;
+  // Perfilador generates its grounded analysis after the saved modules are complete.
+  const reportAnalysis = automaticPerfilador?[]:analysis.filter((item: any) => item?.usedInReport !== false);
+  let analysisReady = automaticPerfilador || reportAnalysis.length > 0;
   if (!analysisReady) {
     add(blockingReasons, "ANALYSIS", "SUPPORTED_ANALYSIS_MISSING", "At least one supported, human-reviewed analysis object is required.");
   }
@@ -295,6 +298,7 @@ export function assessReportReadiness(project: any, options: { assessedAt?: stri
       : "REPORT_READY";
 
   return {
+    ...(automaticPerfilador?{processingPolicy:'PERFILADOR_SIX_STAGE_PRODUCT_V1' as const}:{}),
     projectId,
     status,
     assessedAt,

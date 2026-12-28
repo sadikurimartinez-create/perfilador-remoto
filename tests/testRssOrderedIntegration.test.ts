@@ -22,7 +22,7 @@ async function fixture(){
 }
 test('native RSS reaches report context, changes its freshness and never invalidates its own CIFA planning basis',async()=>{
  const {f,state}=await fixture(),before=f.entries(),report=await readOrderedFlowContext(id,'report',state()),cifa=await readOrderedFlowContext(id,'cifa',state());
- expect(report.statuses.rss).toBe('PENDING_HUMAN_EVALUATION');expect(report.records.filter(r=>r.path.startsWith('rssArticles/'))).toHaveLength(1);
+ expect(report.statuses.rss).toBe('SAVED_DOCUMENTARY_SOURCES');expect(report.records.filter(r=>r.path.startsWith('rssArticles/'))).toHaveLength(1);
  expect(cifa.records.some(r=>r.path.startsWith('rssArticles/'))).toBe(false);expect(cifa.statuses.rss).toBeUndefined();expect(f.entries()).toEqual(before);
  const h=f.entries().find(([p])=>p.includes('/rss_capture_heads/'))!;await f.db.doc(h[0]).delete();
  const without=await readOrderedFlowContext(id,'report',state()),withoutCifa=await readOrderedFlowContext(id,'cifa',state());

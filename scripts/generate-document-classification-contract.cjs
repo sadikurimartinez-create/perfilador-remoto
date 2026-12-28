@@ -38,6 +38,9 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/lib/gdeltMonthlyBudget.ts','src/lib/gdeltSourceCache.ts','src/lib/gdeltCacheScope.ts',
  'src/lib/rssAcquisition.ts','src/lib/cifaRssScope.ts','src/lib/cifaRssCollection.ts','src/lib/osintSources.ts','src/lib/newsRssSources.ts','src/services/perfiladorRssCapture.ts',
  'src/utils/rssReportSupport.ts',
+ 'src/services/perfiladorAutomaticProductService.ts','src/utils/perfiladorAutomaticProductDocument.ts','src/utils/reportReadyGovernance.ts',
+ 'src/services/perfiladorCifaSourceInputs.ts',
+ 'src/services/perfiladorNativeWaSource.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

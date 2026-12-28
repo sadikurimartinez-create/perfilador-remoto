@@ -1,0 +1,26 @@
+# Perfilador: retiro de la revisión analítica duplicada
+
+Decisión del usuario: generación desde los módulos habituales completos, con planeación, recopilación, explotación, análisis, diseño y difusión. Retroalimentación e impacto fuera del flujo activo. Rige la [adenda vigente](../adr-perf/ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md).
+
+## Cambio efectivo
+
+- Se elimina el componente de revisión analítica y sus acciones de aceptación general. Sus comandos de escritura devuelven `ANALYTICAL_REVIEW_RETIRED`; las rutas devuelven HTTP 410. Las consultas y descargas históricas autorizadas permanecen disponibles.
+- El análisis automático lee los módulos guardados, el encargo original y todas las imágenes actuales de sus colecciones originales. Conserva en el diseño y respaldo las capturas históricas y los originales. No inicia nuevos barridos ni consultas pagadas BigQuery.
+- El generador comparte un resultado de explotación y análisis para PDF y Word, ligado a las huellas de insumos y contrato. Una reserva evita duplicar solicitudes concurrentes; no se crean aceptaciones, evaluaciones humanas ni certificaciones ficticias.
+- Los pendientes se devuelven como campos concretos y se resaltan en rojo. Se conserva la captura local. Se separan las peticiones de análisis y clasificación para no sumar sus plazos en una sola solicitud.
+- El cruce incorpora las referencias RSS nativas y las capturas originales de CIFA, incluidos comentarios de negocios. Las interpretaciones previas de máquina, registros excluidos, simulaciones, metadatos y límites mantienen funciones distintas de la observación. Las páginas nuevas de custodia CIFA llevan huella de integridad.
+- La clasificación de acceso, los permisos y las responsabilidades de difusión siguen vigentes. El protocolo nativo congelado WA-5 conserva sus controles originales; no recibe una segunda aceptación analítica general.
+
+## Verificaciones registradas
+
+La batería principal pasó 170 pruebas en 12 suites: producto automático, reserva concurrente, conservación, retiro de comandos, frontera institucional, clasificación, doctrina, fuente WA-5 y renderizadores Word/PDF. Las pruebas adicionales cubren imágenes en documentos, custodia nativa CIFA y rechazo de propuestas como corroboración factual. El navegador comprobó preparación, reintento, cancelación por cambio de expediente, señalamiento rojo del apartado y conservación del texto sin guardar. Los resultados y registros detallados quedan fuera del repositorio, en el directorio privado de auditoría.
+
+Una lectura real del expediente `5b9c5188-8397-4a96-a834-f2e1813943a7` confirmó 29 referencias RSS en el contexto final y ocho imágenes en el inventario, sin cambios en la raíz, decisiones humanas ni consultas BigQuery pagadas. La comprobación local de vigencia SCINCE recibió PostgreSQL `42P01`: falta el catálogo en esa base local. Ese resultado no prueba un fallo en producción y no se sustituye por un estado `CURRENT` inventado.
+
+La conexión de Google AI Studio respondió HTTP 200 el 28 de diciembre de 2026 a las 19:47:41 UTC. No se observaron bloqueos de facturación en esa comprobación.
+
+## Condición de publicación
+
+El chequeo opcional `PERFILADOR_VERIFY_RSS_PROJECT_ID` verifica el catálogo real y el cruce de las referencias nativas durante la construcción candidata. No sustituye la generación del expediente real desde una sesión autorizada: la admisión de los datos censales compactos también exige una concesión institucional de datos auténtica, que una identidad técnica de QA no puede fabricar. Antes de promover el dominio deben comprobarse el análisis, las fotografías y las gráficas en sus Word y PDF reales. La prueba del motor con un expediente de ensayo se registra como tal y no como una emisión del expediente real.
+
+Los documentos fundamentales originales permanecen intactos; la vigencia y prevalencia operativa se actualizan mediante adendas versionadas y el directorio maestro. `ADR-000` y `MAN-002` sólo están disponibles por sus referencias de catálogo, por lo que no se afirma haber releído sus originales ausentes. Las fuentes disponibles mantienen sus huellas comprobables.

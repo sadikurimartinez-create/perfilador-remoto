@@ -36,6 +36,7 @@ type Dependencies = {
   diagnosticStage?: (stage: 'REPORT_SOURCE_AUTHORIZATION'|'REPORT_SOURCE_PROJECT_READ'|'REPORT_SOURCE_PROJECT_AVAILABILITY'|'REPORT_SOURCE_GEOGRAPHY_RECONCILIATION'|'REPORT_SOURCE_INPUT_PROJECTION'|'REPORT_SOURCE_EVIDENCE_NORMALIZATION'|'REPORT_SOURCE_SERIALIZATION')=>void;
   authorize: typeof authorizeInstitutionalProjectAccess;
   readCycle?:(id:string,session:unknown)=>Promise<unknown>;
+  readAutomaticProduct?:(id:string,session:unknown,project:any)=>Promise<unknown>;
   readProject: (id: string) => Promise<Record<string, any> | null>;
   readNativeReviewSources:(id:string)=>Promise<NativeReviewSourceProjection>;
 };
@@ -73,7 +74,7 @@ function serialized(value: unknown): string {
 }
 
 /** Client identity, roles and client-side analytical content are not inputs to this boundary. */
-export async function resolveAuthorizedInstitutionalReportSource(input: { projectId: unknown; sessionToken: unknown;includeNativeReviewSources?:boolean },
+export async function resolveAuthorizedInstitutionalReportSource(input: { projectId: unknown; sessionToken: unknown;includeNativeReviewSources?:boolean;prepareAutomaticProduct?:boolean },
   overrides: Partial<Dependencies> = {}): Promise<AuthorizedInstitutionalReportSource> {
   const deps = { ...defaults, ...overrides };
   const stage=(value:Parameters<NonNullable<Dependencies['diagnosticStage']>>[0])=>{try{deps.diagnosticStage?.(value);}catch{/* Diagnostics cannot affect source resolution. */}};
@@ -151,8 +152,9 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   let boundStored=hasPandillasCross?{stored,pandillasCrossReportEvidence:(project.evidence||[]).filter((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS'),currentPandillasCross:project.perfiladorPandillasCross?.fingerprint??null}:stored;
   if((stored.reviewedAssistantAnalyses??[]).some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))boundStored={stored:boundStored,orderedAssistantProjection:{version:'ORDERED_ASSISTANT_SOURCE_SCOPE_V3',excluded:project.reportAnalyticalExclusions,eligible:(project.reviewedAssistantAnalyses??[]).filter((row:any)=>row.orderedFlowBinding).map((row:any)=>({id:row.id,inputFingerprint:row.orderedFlowBinding.inputFingerprint,reviewedAt:row.reviewedAt})).sort((a:any,b:any)=>String(a.id).localeCompare(String(b.id)))}};
   delete project.serverCanonicalCycle;
-  const cycleReader=deps.readCycle??(overrides.readProject?undefined:async(id:string,session:unknown)=>(await import('./perfiladorIntelligenceCycleService')).resolveAcceptedIntelligenceCycle(id,String(session??'')));
-  if(cycleReader&&project.documentGovernance?.module==='Per'){const admitted=await cycleReader(access.projectId,input.sessionToken);if(admitted){project.serverCanonicalCycle=admitted;boundStored={stored:boundStored,serverCanonicalCycle:admitted};}}
+  delete project.serverAutomaticProduct;
+  const automaticReader=deps.readAutomaticProduct??(overrides.readProject?undefined:async(id:string,session:unknown,p:any)=>(await import('./perfiladorAutomaticProductService')).prepareAutomaticPerfiladorProduct(id,session,p,{allowGenerate:input.prepareAutomaticProduct===true}));
+  if(automaticReader&&project.documentGovernance?.module==='Per'){const product=await automaticReader(access.projectId,input.sessionToken,project);if(product){project.serverAutomaticProduct=product;boundStored={stored:boundStored,serverAutomaticProduct:product};}}
   const sourceFingerprint = `sha256:${createHash("sha256").update(serialized(nativeReviewSources?{stored:boundStored,nativeReviewSources}:boundStored)).digest("hex")}`;
   return { projectId: access.projectId, project: JSON.parse(serialized(project)),
     actor: { uid: `user:${access.actor.institutionalUserId}`, displayName: access.actor.username },

@@ -1,4 +1,6 @@
 # DIRECTORIO MAESTRO DE ADR Y DOCUMENTOS RECTORES
+
+> **Flujo vigente desde el 28/12/2026:** [seis etapas y producto automático](docs/adr-perf/ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md): Planeación → Recopilación → Explotación → Análisis → Diseño → Difusión. Los [complementos operacional](docs/adr-perf/MANUAL-OPERACIONAL-SEIS-ETAPAS.md) y [algorítmico](docs/adr-perf/MANUAL-ALGORITMICO-PRODUCTO-AUTOMATICO.md) sustituyen los requisitos incompatibles de los manuales y la hoja histórica siguiente. Se retira Revisión Analítica; generar no requiere otro plan de fuentes, selección 4x4 ni aceptación manual del análisis. Se conservan clasificación, permisos, integridad, información histórica y doctrina invisible. Retroalimentación se desarrollará después.
 ## PERFILADOR REMOTO SSPE-CEIPOL
 ### VERSIÓN 2.0 — OPERATIVO E2E
 

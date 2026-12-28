@@ -285,7 +285,7 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     expect(gateBlock).toContain("album");
     expect(gateBlock).toContain("documents");
     expect(gateBlock).toContain("analysisResult");
-    expect(gateBlock).toContain("return assessReportReadiness(liveProject);");
+    expect(gateBlock).toContain("return assessReportReadiness(liveProject,{automaticPerfilador:true});");
     expect(gateBlock).not.toContain("project as any)?.reportReadyAssessment || assessReportReadiness");
   });
 
@@ -562,20 +562,7 @@ describe("QA-02 / QA-06 / QA-07 - UI productos institucionales", () => {
     }).analysisReady).toBe(true);
   });
 
-  test("45 P4-T PhotoAlbum aprueba y crea análisis con compactación sin serializar expediente completo", () => {
-    const photoAlbum = source("src/components/PhotoAlbum.tsx");
-    const approveHandler = photoAlbum.slice(photoAlbum.indexOf("const handleApproveReportAnalysis"), photoAlbum.indexOf("const handleCreateInstitutionalAnalysis"));
-    const createHandler = photoAlbum.slice(photoAlbum.indexOf("const handleCreateInstitutionalAnalysis"), photoAlbum.indexOf("const handleInstitutionalProductExport"));
-
-    expect(approveHandler).toContain("compactReportAnalysisOutputs(reportAnalysisCandidates.map");
-    expect(approveHandler).toContain("approveReportAnalysisOutput(item, validation)");
-    expect(approveHandler).toContain("analysisOutputs: approvedAnalysisOutputs");
-    expect(approveHandler).not.toContain("iaAnalysis");
-    expect(createHandler).toContain("usedInReport: false");
-    expect(createHandler).toContain("const compactAnalysisOutputs = compactReportAnalysisOutputs(approvedAnalysisOutputs)");
-    expect(createHandler).toContain("analysisOutputs: compactAnalysisOutputs");
-    expect(createHandler).not.toContain("iaAnalysis");
-  });
+  test('45 la generación automática reemplaza las confirmaciones analíticas duplicadas sin reescribir los insumos',()=>{const text=source('src/components/PhotoAlbum.tsx'),boundary=source('src/services/institutionalReportSourceService.ts');expect(text).not.toContain('handleApproveReportAnalysis');expect(text).not.toContain('handleCreateInstitutionalAnalysis');expect(text).not.toContain('PerfiladorIntelligenceCyclePanel');expect(boundary).toContain('serverAutomaticProduct');expect(source('src/services/perfiladorAutomaticProductService.ts')).toContain('humanAcceptanceCreated:false');});
 
   test("46 P4-T compatibilidad lectura iaAnalysis legacy permanece en ProjectContext", () => {
     const projectContext = source("src/context/ProjectContext.tsx");

@@ -1,0 +1,34 @@
+# Perfilador: seis etapas y generación automática del producto
+
+Vigencia operativa: 28 de diciembre de 2026. Cambio expresamente autorizado por el usuario. Contrato `PERFILADOR_SIX_STAGE_PRODUCT_V1`.
+
+Esta adenda sustituye, para el Perfilador general, la exigencia de un segundo plan de fuentes, selección y evaluación 4×4 manual, aceptación supervisora del análisis y retroalimentación como requisitos para generar el informe. Retira el módulo «Revisión analítica, difusión y seguimiento». Prevalece sobre los apartados incompatibles del directorio maestro, manuales operacional y algorítmico y adendas de ciclo controlado. Los originales documentales, registros y productos históricos se conservan. No modifica el protocolo nativo congelado WA-5 ni inventa evaluaciones humanas para sus fuentes.
+
+| Etapa | Entradas y trabajo | Resultado verificable |
+| --- | --- | --- |
+| Planeación | Geografía confirmada, objetivo del estudio, periodo, audiencia, límites y alcance ya capturados. Las hipótesis continúan opcionales. | Un solo encargo vigente; no se recaptura en otro módulo. |
+| Recopilación | Todas las imágenes, contextualizaciones y archivos del expediente, y los resultados guardados de SCINCE, DENUE, incidencia, Pandillas, OSINT, RSS y los demás barridos. | Originales, fechas, procedencia, cobertura y estados de adquisición bajo custodia. Un fallo no se convierte en ausencia de resultados. |
+| Explotación | Normalización, deduplicación y depuración de ruido por el procesamiento automático, conservando originales, referencias y exclusiones. Separar datos, testimonios, prensa, comentarios no corroborados y propuestas anteriores. | Insumos legibles y trazables; ninguna calificación de fuente o confirmación humana fabricada. |
+| Análisis | Cruce de las capas pertinentes con el objetivo; observación, interpretación, contradicción, límite y comprobación. Control automático de referencias, alcance y cobertura de módulos. | Dictamen operativo, confianza separada de probabilidad, explicaciones alternativas condicionales, supuestos sensibles y acciones proporcionales. |
+| Diseño | El mismo análisis alimenta PDF y Word mediante los motores existentes. | Carátula, índice, texto, mapas, imágenes y gráficas; ejecutivo de 8 a 12 páginas y anexo técnico separado con respaldo completo. |
+| Difusión | Descarga y entrega a destinatarios autorizados, conservando clasificación y permisos. | Producto disponible al tomador de decisiones por el canal autorizado. No se envían mensajes ni se amplían permisos automáticamente. |
+
+La retroalimentación y la evaluación de impacto quedan reservadas para una ampliación posterior. Su historial no se elimina ni se exige para producir una edición nueva.
+
+## Puerta de generación
+
+El usuario completa los módulos habituales y pulsa PDF o Word. El servidor vuelve a leer sus fuentes autorizadas y comprueba los pendientes concretos. Un módulo sin resultados aplicables debe quedar concluido como tal en su propio apartado; no se le atribuye un barrido inexistente. Los problemas se señalan en el módulo o campo correspondiente, con explicación precisa y sin perder la captura.
+
+No hay una segunda pantalla de selección de fuentes ni un acto adicional de aceptación analítica. El procesamiento de IA es una operación técnica identificada como automática, no una firma humana. Generar no certifica ni atribuye veracidad judicial a las fuentes. La clasificación de acceso y la autorización de entrega mantienen sus responsabilidades y controles de seguridad.
+
+## Presupuesto, vigencia y conservación
+
+Se reutiliza el procesamiento multimodal y los renderizadores existentes. La proyección de fuentes no trunca sus valores; el contexto censal utiliza las vistas oficiales con sus unidades completas. El primer borrador y la comprobación automática comparten el límite de dos solicitudes nativas de modelo, incluidos intentos de transporte. Una salida inválida no se publica por agotar ese límite.
+
+El producto se guarda por huella del contexto y contrato, con una reserva de ejecución para evitar duplicar solicitudes concurrentes. PDF y Word reutilizan el mismo resultado. Cambiar datos, imágenes, objetivo, periodo, geografía o contrato invalida la vigencia; conserva la edición anterior. Generar no dispara barridos externos ni consultas de pago en BigQuery.
+
+Las fotografías y anexos se conservan completos en el producto y su respaldo. Una restricción de capacidad se informa; no se oculta una selección de cuatro imágenes. Las referencias RSS utilizadas conservan publicación y recepción por separado y un localizador en el anexo; prensa o comentarios no se convierten en hechos confirmados. SCINCE conserva año y cobertura; DENUE no acredita aforo; incidencia agregada no localiza hechos individuales. La doctrina y los documentos fundamentales gobiernan internamente el razonamiento, sin citas académicas, autores o teorías en el texto operativo.
+
+## Compatibilidad
+
+Las escrituras del antiguo módulo quedan retiradas con HTTP 410; las lecturas y descargas históricas autorizadas permanecen disponibles. El informe nuevo usa una vinculación automática propia, sin un `acceptedBy` ficticio ni una aceptación 4×4 simulada. Los paquetes anteriores mantienen sus contratos y bytes.

@@ -1,5 +1,8 @@
 # Adenda técnica: conciliación, difusión y retroalimentación
 
+> Regla operativa vigente (28/12/2026): la [adenda de seis etapas y producto automático](ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md) sustituye para Perfilador los requisitos de revisión analítica duplicada, plan adicional, evaluación 4x4 manual y aceptación previa del análisis para generar. Los antecedentes, fuentes, permisos y contratos nativos WA-5 se conservan. La retroalimentación queda para una fase posterior.
+
+
 Fecha: 26 de diciembre de 2026. Estado: implementación autorizada por el usuario, pendiente de validación integral conectada y publicación. Esta adenda no cambia la ratificación institucional de los ADR-PERF propuestos.
 
 ## Contratos y conservación

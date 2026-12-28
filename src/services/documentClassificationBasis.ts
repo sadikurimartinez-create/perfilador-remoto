@@ -36,7 +36,7 @@ export function encodeClassificationDocument(value:unknown){
  if(Buffer.byteLength(text,'utf8')>CLASSIFICATION_TEXT_LIMIT)throw Error('CLASSIFICATION_DOCUMENT_CAPACITY');
  return text;
 }
-export async function readClassificationSource(projectId:string,sessionToken:unknown){return resolveAuthorizedInstitutionalReportSource({projectId,sessionToken});}
+export async function readClassificationSource(projectId:string,sessionToken:unknown){return resolveAuthorizedInstitutionalReportSource({projectId,sessionToken,prepareAutomaticProduct:true});}
 export async function buildClassificationBasis(source:Awaited<ReturnType<typeof readClassificationSource>>,sessionToken:unknown,generatedAt:string){
  const projectId=source.projectId,project={...source.project};delete project.documentGovernance;delete project.classification;delete project.clasificacion;
  const payload=await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({...project,classification:'PENDIENTE DE REVISIÓN HUMANA',projectId,expedienteId:projectId,personaPerfiladora:project.createdBy||source.actor.displayName});

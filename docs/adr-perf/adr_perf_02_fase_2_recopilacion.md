@@ -1,5 +1,8 @@
 # ADR-PERF-02 — Recopilación dirigida, preservación y evaluación de insumos
 
+> Regla operativa vigente (28/12/2026): la [adenda de seis etapas y producto automático](ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md) sustituye para Perfilador los requisitos de revisión analítica duplicada, plan adicional, evaluación 4x4 manual y aceptación previa del análisis para generar. Los antecedentes, fuentes, permisos y contratos nativos WA-5 se conservan. La retroalimentación queda para una fase posterior.
+
+
 - Estado: PROPUESTO_PARA_VALIDACION_FASE_1; no implementado por esta entrega.
 - Fecha: 2026-12-04; zona de referencia: America/Mexico_City.
 - Origen: redacción nueva para cubrir la dependencia ausente; no recuperación de un ADR aprobado.

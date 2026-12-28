@@ -132,6 +132,7 @@ export interface ExecutiveGeointTechnicalAnnexModel {
     inputMutated: boolean;
   };
   technicalMetadata: {
+    automaticProductBacking?:import('./perfiladorAutomaticProductDocument').PerfiladorAutomaticProduct;
     acceptedCanonicalAnalyticalBacking?:import('./canonicalCycleDocument').CanonicalCycleAdmission;
     printProfile?:'CONSULTATION_WITH_COMPLETE_BACKING_V1';
     executiveCharts?:InstitutionalDescriptiveChart[];

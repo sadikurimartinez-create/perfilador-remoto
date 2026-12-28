@@ -1,5 +1,8 @@
 # ADR-PERF-04: Fase 4 — Explotación Analítica y Motor de Inteligencia Criminológica
 
+> Regla operativa vigente (28/12/2026): la [adenda de seis etapas y producto automático](ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md) sustituye para Perfilador los requisitos de revisión analítica duplicada, plan adicional, evaluación 4x4 manual y aceptación previa del análisis para generar. Los antecedentes, fuentes, permisos y contratos nativos WA-5 se conservan. La retroalimentación queda para una fase posterior.
+
+
 - **Estado:** Propuesto para validación
 - **Depende de:** `ADR-PERF-00`, `ADR-PERF-01`, `ADR-PERF-02`, `ADR-PERF-03`
 - **Fase del Ciclo de Inteligencia:** 4. Explotación (*Inference Development, Hypothesis Testing & Actionable Synthesis*)
