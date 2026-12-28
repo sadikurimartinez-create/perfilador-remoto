@@ -21,7 +21,17 @@ export function validCifaSearchWindow(value:unknown):CifaSearchWindow|undefined 
   return {from:new Date(v.from).toISOString(),to:new Date(v.to).toISOString()};
 }
 export function cifaRequestedScope(project:any){return {canonicalGeography:project?.canonicalGeography??null,persistedLocation:[project?.osintRssLocationName,project?.locationName].find(v=>typeof v==='string'&&v.trim())?.trim()??null,searchWindow:validCifaSearchWindow(project?.osintSearchWindow)??null};}
-export function cifaEffectiveCoverage(source:string,asOf:string,requested?:CifaSearchWindow,nativeCoverage?:{from:string;to:string;timeStatus?:string}){
+export function cifaEffectiveCoverage(source:string,asOf:string,requested?:CifaSearchWindow,nativeCoverage?:{from:string;to:string;timeStatus?:string;policy?:string;queryComplete?:boolean;endExclusive?:boolean;queriedWindows?:unknown[];pendingWindows?:unknown[]}){
+  if((source==='gdelt_ngrams'||source==='gdelt_gkg')&&nativeCoverage?.policy==='GDELT_HISTORICAL_WINDOW_QUERY_V1'){
+    const complete=nativeCoverage.queryComplete===true&&nativeCoverage.endExclusive===true&&Boolean(requested&&Date.parse(requested.from)===Date.parse(nativeCoverage.from)&&Date.parse(requested.to)===Date.parse(nativeCoverage.to));
+    return {
+    policy:'CIFA_PROVIDER_COVERAGE_V1',requested:requested??null,
+    effectiveWindow:complete?{from:nativeCoverage.from,to:nativeCoverage.to}:null,
+    endExclusive:true,windowStatus:complete?'FULL_STUDY_INDEX_QUERY':'HISTORICAL_QUERY_PENDING',
+    requestedWindowApplied:complete,queriedWindows:nativeCoverage.queriedWindows??[],pendingWindows:nativeCoverage.pendingWindows??[],
+    spatialFilter:'LEXICAL_CONTEXT_NOT_RADIUS_FILTER',completeness:'PARTIAL_PROVIDER_COVERAGE',absenceOfAntecedentsEstablished:false,
+    limitation:'El periodo sólo se acredita como consultado al terminar todos sus bloques y páginas. No acredita un inventario exhaustivo de noticias, publicaciones o hechos. NGrams busca coocurrencias de términos en contextos nativos del mismo documento; GKG busca metadatos, no artículos completos. Las fechas del índice y los lugares mencionados requieren validación humana.'};
+  }
   if(source==='gdelt_ngrams'||source==='gdelt_gkg')return {policy:'CIFA_PROVIDER_COVERAGE_V1',requested:requested??null,effectiveWindow:nativeCoverage&&nativeCoverage.timeStatus!=='FUTURE_PARTITION_LABEL'?{from:nativeCoverage.from,to:nativeCoverage.to}:null,windowStatus:nativeCoverage?.timeStatus==='FUTURE_PARTITION_LABEL'?'UNVERIFIED_PARTITION_CLOCK':nativeCoverage?'NATIVE_INDEX_PARTITION':'NOT_ACQUIRED',requestedWindowApplied:false,spatialFilter:'LEXICAL_CONTEXT_NOT_RADIUS_FILTER',completeness:'PARTIAL_PROVIDER_COVERAGE',absenceOfAntecedentsEstablished:false,limitation:'Sólo la partición nativa consultada; su fecha es la del índice, no fecha verificada de publicación u ocurrencia. Una etiqueta de partición adelantada queda sin ventana temporal acreditada. Sin coincidencias no acredita ausencia de antecedentes.'};
   const days=source.startsWith('gdelt_')?1:source==='rss_regional'?30:source==='x_twitter'?7:source==='news_api'&&!requested?30:null;
   const supportsRequested=['news_api','youtube','google_dorks'].includes(source);

@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="9dd17c33a98c4230b661bb04910d4bfba26866a8b1d682d413da44e9c491d320";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="8ba9eb519081fb8cc307eb8000a87caf6ac490d0159fc28bdd7bda0e872cd565";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -14,16 +14,40 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "8f1351f4fe7c64595fe09e79040de3ce5787dc54533d68a5eb51b8c205701e4c"
   },
   {
+    "path": "src/lib/gdeltCacheScope.ts",
+    "sha256": "6110723bac8cc8f84d517d0b0b4be263246ce009825761d06ad0d3ef7ba81d25"
+  },
+  {
+    "path": "src/lib/gdeltHistoricalQuery.ts",
+    "sha256": "06a29d08d2ebe755eb0d711ea34e09ad31189c009ac839d01503babcdd0cfbc8"
+  },
+  {
+    "path": "src/lib/gdeltHistoricalSearch.ts",
+    "sha256": "27d65f28cae81106c9ef211558fa38611742aaf84a93dc67da707960a69d8b3c"
+  },
+  {
+    "path": "src/lib/gdeltMonthlyBudget.ts",
+    "sha256": "fdd9bd29ba8041792dc87485c11b520415193d939169e300eb37167861fe815b"
+  },
+  {
     "path": "src/lib/gdeltNativeFeeds.ts",
     "sha256": "0ffe9b318f17c05b36bda3fff6a97929eb8a1af8f8b05fe44e21f757464048a2"
   },
   {
     "path": "src/lib/gdeltNativeQuery.ts",
-    "sha256": "27a53f48b114b62a3773a8d2e690ede36fcd25eb4f661a42bd3ed8ca141e7d08"
+    "sha256": "da644dfb483aeb26595e98d95cf6b4cdf9cc3a1a694da94bf3839fe99462fd71"
   },
   {
     "path": "src/lib/gdeltRecoveryWindow.ts",
     "sha256": "1d83d757f6ef2c02e2cf59f0f0f260f4202310e9e31ff8991df2b24e43e46870"
+  },
+  {
+    "path": "src/lib/gdeltSourceCache.ts",
+    "sha256": "43ba169d36097437953293b20b2e4866badfb49cc3f4d8b36bd0a15afde03145"
+  },
+  {
+    "path": "src/lib/gdeltStudyWindow.ts",
+    "sha256": "f57b6e7404cf75ba740596d0a0ff35e5f286728f485ea468368ce6c0ccdbb9e1"
   },
   {
     "path": "src/lib/googleApiFailureDiagnostic.ts",
@@ -47,7 +71,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/lib/providers/sourceRegistry.ts",
-    "sha256": "74236b479da44c77efaf9c2765f6a3c561464772710add0e9178977b103e0dfc"
+    "sha256": "4f5b08cd7a21c883c1f09c60df45a8bbb4906149a9468fdce648f2384909b554"
   },
   {
     "path": "src/lib/scinceHumanContextActions.ts",
@@ -127,7 +151,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorCifaSweep.ts",
-    "sha256": "d606445ae0955511d21e1871ff069b99b907c7d7d129453c1e386aac7baf8825"
+    "sha256": "398993c63ebd9b7dddf8918eb86d0f682393bbf1a1d390ad62dd52120bb74ebd"
   },
   {
     "path": "src/services/perfiladorContextGeneration.ts",
@@ -227,7 +251,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/cifaSearchScope.ts",
-    "sha256": "39f15a25683c39c2c5e35d3a5df5b5eebb7e0c420dcd082737dda20d062414ca"
+    "sha256": "ae8649cdc54f63247128f4d4a7b752fee317272eafb80ca7fac4ae51e8c00e2e"
   },
   {
     "path": "src/utils/denueCircleScope.ts",
@@ -343,7 +367,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorCifaPlan.ts",
-    "sha256": "3a9ffb814bee866ba95e24acf1b3891eab67238adf569b531c7f72d650540aea"
+    "sha256": "d7c5a1085ac6932783764edb7a5effb03cb6d96b2e62cef4ec7e724d23e1c88a"
   },
   {
     "path": "src/utils/perfiladorCrimeSelection.ts",

@@ -9,5 +9,11 @@
       "maxDuration": 180
     }
   },
-  "installCommand": "node scripts/install-locked-dependencies.cjs"
+  "installCommand": "node scripts/install-locked-dependencies.cjs",
+  "crons": [
+    {
+      "path": "/api/internal/gdelt-cache-drain",
+      "schedule": "17 * * * *"
+    }
+  ]
 }

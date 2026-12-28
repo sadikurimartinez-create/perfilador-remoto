@@ -34,6 +34,8 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/lib/googlePlaces.ts','src/lib/placesCircleClient.ts','src/lib/placesReviewAnalysis.ts','src/services/placesStudyCriteria.ts',
  'src/services/perfiladorCifaAcquisition.ts','src/services/perfiladorCifaSweep.ts','src/utils/perfiladorCifaPlan.ts','src/utils/urbanProviders.ts','src/utils/cifaExpandedProviders.ts',
  'src/lib/gdeltNativeFeeds.ts','src/lib/gdeltNativeQuery.ts','src/lib/gdeltRecoveryWindow.ts','src/lib/providers/sourceRegistry.ts','src/utils/cifaSearchScope.ts','src/utils/cifaAcquisition.ts','src/utils/externalProviderError.ts',
+ 'src/lib/gdeltStudyWindow.ts','src/lib/gdeltHistoricalQuery.ts','src/lib/gdeltHistoricalSearch.ts',
+ 'src/lib/gdeltMonthlyBudget.ts','src/lib/gdeltSourceCache.ts','src/lib/gdeltCacheScope.ts',
 ])].sort();
 const sources=paths.map(file=>{const item={path:file};
  if(typeof item.path!=='string'||!item.path.startsWith('src/')||item.path.split('/').includes('..'))throw Error('CLASSIFICATION_CONTRACT_SOURCE_INVALID');

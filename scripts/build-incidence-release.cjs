@@ -2,6 +2,7 @@
 // Version-scoped build wrapper. Credentials remain inside Vercel's production environment.
 const fs=require('fs'),path=require('path'),{spawnSync}=require('child_process');
 async function main(){
+const gdelt=spawnSync(process.execPath,['scripts/probe-gdelt-budget-runtime.cjs'],{stdio:'inherit',env:process.env});if(gdelt.status!==0)throw Error('GDELT_BUDGET_RUNTIME_NOT_READY');
 const mediaRuntime=spawnSync(process.execPath,['scripts/prepare-mining-media-runtime.cjs'],{stdio:'inherit',env:process.env});if(mediaRuntime.status!==0)throw Error('MINING_MEDIA_RUNTIME_UNAVAILABLE');
 const field=spawnSync(process.execPath,["scripts/probe-field-creation-policy.cjs"],{stdio:"inherit",env:process.env});if(field.status!==0)throw Error("FIELD_OPERATOR_POLICY_PROBE_FAILED");
 const executive=spawnSync(process.execPath,['scripts/probe-pandillas-executive-programs.cjs'],{stdio:'inherit',env:process.env});if(executive.status!==0)throw Error('PANDILLAS_EXECUTIVE_EXACT_PROBE_FAILED');
