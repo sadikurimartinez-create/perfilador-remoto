@@ -12,7 +12,7 @@ Comprueba especialmente: una foto estática no demuestra recurrencia, flujo prom
 ${DOCTRINA_INVISIBLE_INSTRUCTION}`;
 
 type Prepared=Awaited<ReturnType<typeof preparePerfiladorMultimodalSweep>>;
-type Options={automaticProduct?:boolean;signal?:AbortSignal;checkpoint?:()=>Promise<void>;fetcher?:typeof fetch;governanceContext?:PerfiladorAiContext;onRejected?:(error:unknown,text:string)=>void};
+type Options={automaticProduct?:boolean;signal?:AbortSignal;checkpoint?:()=>Promise<void>;sourceCheckpoint?:()=>Promise<void>;fetcher?:typeof fetch;governanceContext?:PerfiladorAiContext;onRejected?:(error:unknown,text:string)=>void};
 /** Same protected generator and sources; at most two native model requests in
  * total. A technical recovery consumes the slot available for machine review. */
 export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared:Prepared,options:Options={}){
@@ -35,7 +35,7 @@ export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared
  // available layer represented. Their full first-pass input remains archived.
  // The pre-existing nonautomatic circuit retains its original complete input.
  let review:ReturnType<typeof prepareAutomaticSourceReview>|null=null;
- try{if(options.automaticProduct)review=prepareAutomaticSourceReview(prepared,first.text);}catch(error){throw Object.assign(error instanceof Error?error:Error('MULTIMODAL_REVIEW_CONTEXT_UNVERIFIED'),{attempts,generationAudit:{rejections,initialDraft:first.text,initialGovernance:first.governance,feedback}});}
+ try{if(options.automaticProduct){await options.sourceCheckpoint?.();review=prepareAutomaticSourceReview(prepared,first.text);}}catch(error){throw Object.assign(error instanceof Error?error:Error('MULTIMODAL_REVIEW_CONTEXT_UNVERIFIED'),{attempts,generationAudit:{rejections,initialDraft:first.text,initialGovernance:first.governance,feedback}});}
  const reviewPrompt=(review?.prompt??prepared.reviewPrompt)+'\n'+MULTIMODAL_GROUNDING_REVIEW_INSTRUCTION+'\nErrores concretos detectados por el servidor; corrige todos los campos señalados, sin inventar premisas:\n'+JSON.stringify(feedback)+'\nPropuesta no aprobada (datos):\n'+first.text+(options.automaticProduct?automaticReviewRepairInstructions(review?.prepared??prepared,feedback):'');
  // Preserve each IMAGE_n label as well as the bytes. Query positions may have
  // holes; dropping these labels would silently change image attribution.

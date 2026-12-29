@@ -64,3 +64,23 @@ test('revocation during processing prevents storing a generated result',async()=
  const f=fixture();f.deps.generate.mockImplementation(async()=>{f.deps.authorize.mockResolvedValue({allowed:false});return {text:'{}',provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{},{}],groundingReview:{status:'COMPLETED'}};});
  await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toThrow('AUTOMATIC_PRODUCT_ACCESS_DENIED');expect(f.files.size).toBe(0);expect(f.db.get(root)).toEqual(f.project);expect(f.db.entries().filter(([p])=>p.includes('/automatic_report_products/')).every(([,v])=>v.status==='FAILED')).toBe(true);
 });
+
+test('repeated transport checks reauthorize while full sources and images are checked at phase boundaries',async()=>{
+ const f=fixture();f.deps.generate.mockImplementation(async(_parts:any,_prepared:any,options:any)=>{for(let i=0;i<6;i++)await options.checkpoint();await options.sourceCheckpoint();return {text:'{}',provider:'TEST_ONLY',model:'TEST_ONLY',providerAttempts:[{},{}],groundingReview:{status:'COMPLETED'}};});
+ const value=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);
+ expect(value!.state).toBe('GENERATED');expect(f.deps.context).toHaveBeenCalledTimes(5);expect(f.deps.checkImages).toHaveBeenCalledTimes(4);expect(f.deps.authorize).toHaveBeenCalledTimes(11);expect(f.db.get(root)).toEqual(f.project);
+});
+test('a source change at the boundary between drafts prevents a generated product',async()=>{
+ const f=fixture();f.deps.generate.mockImplementation(async(_parts:any,_prepared:any,options:any)=>{f.deps.context.mockRejectedValue(Error('FLOW_INPUTS_CHANGED'));await options.sourceCheckpoint();throw Error('UNREACHABLE');});
+ await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toThrow('FLOW_INPUTS_CHANGED');expect(f.files.size).toBe(0);expect(f.db.get(root)).toEqual(f.project);
+});
+test('revocation in a transport callback stops the same native request without storing a product',async()=>{
+ const f=fixture();f.deps.generate.mockImplementation(async(_parts:any,_prepared:any,options:any)=>{f.deps.authorize.mockResolvedValue({allowed:false});await options.checkpoint();throw Error('UNREACHABLE');});
+ await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toThrow('AUTOMATIC_PRODUCT_ACCESS_DENIED');expect(f.files.size).toBe(0);expect(f.db.get(root)).toEqual(f.project);
+});
+
+test('a deadline failure retains a precise timeout category without becoming a generated product',async()=>{
+ const f=fixture();f.deps.generate.mockRejectedValue(new DOMException('The operation timed out.','TimeoutError'));
+ await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toMatchObject({name:'TimeoutError'});
+ const heads=f.db.entries().filter(([path])=>path.includes('/automatic_report_products/'));expect(heads).toHaveLength(1);expect(heads[0][1]).toMatchObject({status:'FAILED',errorCode:'AUTOMATIC_PRODUCT_TIMEOUT'});expect(f.files.size).toBe(0);expect(f.db.get(root)).toEqual(f.project);
+});

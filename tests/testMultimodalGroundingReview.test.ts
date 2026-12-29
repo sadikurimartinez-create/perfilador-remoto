@@ -49,3 +49,9 @@ test('automatic review keeps cited originals, image attribution and both final v
 test('an automatic product cannot escape an oversized review even when its first draft passed',async()=>{
  call.mockResolvedValueOnce(result(1,'{"sourceIds":["R0"]}'));await expect(generatePerfiladorMultimodalDraft([{text:'Entrada'}],automaticPrepared('x'.repeat(400000)),{automaticProduct:true})).rejects.toMatchObject({message:'MULTIMODAL_REVIEW_INPUT_CAPACITY',generationAudit:{initialDraft:'{"sourceIds":["R0"]}'}});expect(call).toHaveBeenCalledTimes(1);
 });
+
+test('changed sources between native passes block the second call and preserve the private first draft',async()=>{
+ call.mockResolvedValueOnce(result(1,'{"sourceIds":["R0"]}'));const sourceCheckpoint=jest.fn().mockRejectedValue(Error('FLOW_INPUTS_CHANGED'));
+ await expect(generatePerfiladorMultimodalDraft([{text:'Entrada completa'}],automaticPrepared(),{automaticProduct:true,sourceCheckpoint})).rejects.toMatchObject({message:'FLOW_INPUTS_CHANGED',attempts:[{httpStatus:200}],generationAudit:{initialDraft:'{"sourceIds":["R0"]}'}});
+ expect(sourceCheckpoint).toHaveBeenCalledTimes(1);expect(call).toHaveBeenCalledTimes(1);
+});
