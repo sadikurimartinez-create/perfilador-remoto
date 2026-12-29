@@ -7,9 +7,10 @@ import {generatePerfiladorMultimodalDraft} from '../src/services/perfiladorMulti
 const originalEnv={...process.env};
 beforeEach(()=>{process.env.GCP_PROJECT_ID='synthetic-qa';process.env.GCP_CLIENT_EMAIL='synthetic@example.invalid';process.env.GCP_PRIVATE_KEY='synthetic-fixture';delete process.env.GEMINI_API_KEY;});
 afterEach(()=>{process.env={...originalEnv};});
-async function input(){
+async function input(extra:Array<{alias:string;step:string;path:string;kind:string;text:string}>=[]){
  const geography=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type:'INDIVIDUAL',now:1,points:[{lat:21.88,lng:-102.29}]}),steps=['album','scince','denue','incidence','gangs','cifa'];
  const rows=steps.map((step,i)=>({alias:'R'+i,step,path:step+'/observations/a',kind:'PERSISTED_SOURCE',text:JSON.stringify({text:'Referencia original de '+step+' con alcance documental y vigencia limitada.'})}));
+ rows.push(...extra);
  const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Objetivo documentado',action:'Contrastar los datos guardados',environment:'Ámbito confirmado',imageBase64:'AAAA',sourceEvidenceId:'photo'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',stage:'report',inputFingerprint:'a'.repeat(64),inputSha256:'b'.repeat(64),sourceCount:rows.length,aliases:rows.map(r=>({alias:r.alias,sourceId:'native:'+r.step})),aliasEvidence:rows,payload:{originals:rows}}},geography,{automaticProduct:true});
  return {prepared,parts:[{text:prepared.prompt},{text:'Imagen IMAGE_1'},prepared.images[0]]};
 }
@@ -62,4 +63,29 @@ test('a conditional night-inspection hypothesis survives while unsupported movem
  const review=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
  expect(review).toContain('UNMEASURED_INTENSITY');expect(review).toContain('UNMEASURED_ROUTINE_FLOW');expect(review).not.toContain('CURRENT_LIGHTING_UNVERIFIED');expect(review).toContain('no acreditan flujos peatonales cotidianos');
  expect(JSON.parse(output.text).operationalJudgment.alternatives[1]).toEqual(alternative);expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('hashes and contract labels cannot masquerade as factual layer coverage or positive support',async()=>{
+ const extra=[{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify('a'.repeat(64))},{alias:'R7',step:'gangs',path:'perfiladorPandillasCross/catalogSnapshotHash',kind:'PERSISTED_SOURCE',text:JSON.stringify('b'.repeat(64))},{alias:'R8',step:'incidence',path:'crimeIncidenceExportContract/analyticalLevel',kind:'PERSISTED_SOURCE',text:JSON.stringify('AGGREGATE_RECORDS')}];
+ const {prepared,parts}=await input(extra),bad=draft(true),fixed=draft(true);
+ bad.geointProduct.objectiveSourceIds=['R0','R6','R2','R8','R7','R5'];bad.geointProduct.relations[0].kind='SPATIAL_CO_OCCURRENCE';bad.geointProduct.relations[0].sourceIds=['R6','R2'];bad.operationalJudgment.actions[0].sourceIds=['R8'];
+ bad.operationalJudgment.alternatives[1].explanation='Si se confirma que la vegetación facilita el ocultamiento, se explicaría la recurrencia de detenciones en zonas abiertas.';
+ bad.geointProduct.checks[0].action='Proponer una inspección nocturna en los cruces con mayor registro de reportes.';
+ expect(extra.every(row=>prepared.sourceRestrictions.has(row.alias))).toBe(true);expect(prepared.admittedLayers.every(layer=>layer.sourceIds.every(id=>!['R6','R7','R8'].includes(id)))).toBe(true);
+ const fetcher=jest.fn().mockResolvedValueOnce(response(bad)).mockResolvedValueOnce(response(fixed)),output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
+ const review=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
+ expect(review).toContain('SOURCE_NOT_ADMITTED_FOR_FACTUAL_SUPPORT');expect(review).toContain('ADMITTED_LAYER_NOT_CONTRASTED:scince');expect(review).toContain('ADMITTED_LAYER_NOT_CONTRASTED:gangs');expect(review).toContain('UNVERIFIED_POINT_EVENT_PREMISE');expect(review).toContain('geointProduct.checks.0.action');expect(review).toContain('No cambies sólo el alias');
+ expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('an unmeasured routine flow cannot escape through the short narrative or observations',async()=>{
+ const {prepared}=await input();const bad:any=draft(true);bad.analysis='Los comercios generan flujos peatonales cotidianos en la zona.';bad.observations=['La avenida presenta circulación diaria.'];
+ expect(()=>parsePerfiladorMultimodalResult(bad,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');try{parsePerfiladorMultimodalResult(bad,prepared);}catch(error){expect((error as any).issues).toEqual(expect.arrayContaining([{field:'sourceNarrative',reason:'UNMEASURED_ROUTINE_FLOW'},{field:'observations.0',reason:'UNMEASURED_ROUTINE_FLOW'}]));}
+});
+
+test('the complete official census projection remains factual under its historical fingerprint locator',async()=>{
+ const census={projection:'OFFICIAL_CENSUS_REVIEW_AND_COMPLETE_UNIT_REFERENCES',review:{referenceTotals:{population:100}},unitReferences:[['AGEB','unit','PARTIAL']],humanReview:{decision:'INCORPORATED'}};
+ const {prepared}=await input([{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify(census)}]);
+ expect(prepared.sourceRestrictions.has('R6')).toBe(false);expect(prepared.admittedLayers.find(layer=>layer.step==='scince')?.sourceIds).toContain('R6');expect(prepared.sourceTexts.get('R6')).toBe(JSON.stringify(census));
+ const result=draft(true);result.geointProduct.objectiveSourceIds=result.geointProduct.objectiveSourceIds.map(id=>id==='R1'?'R6':id);expect(()=>parsePerfiladorMultimodalResult(result,prepared)).not.toThrow();
 });

@@ -36,7 +36,7 @@ export function encodeClassificationDocument(value:unknown){
  if(Buffer.byteLength(text,'utf8')>CLASSIFICATION_TEXT_LIMIT)throw Error('CLASSIFICATION_DOCUMENT_CAPACITY');
  return text;
 }
-export async function readClassificationSource(projectId:string,sessionToken:unknown){return resolveAuthorizedInstitutionalReportSource({projectId,sessionToken,prepareAutomaticProduct:true});}
+export async function readClassificationSource(projectId:string,sessionToken:unknown,prepareAutomaticProduct=true){return resolveAuthorizedInstitutionalReportSource({projectId,sessionToken,prepareAutomaticProduct});}
 export async function buildClassificationBasis(source:Awaited<ReturnType<typeof readClassificationSource>>,sessionToken:unknown,generatedAt:string){
  const projectId=source.projectId,project={...source.project};delete project.documentGovernance;delete project.classification;delete project.clasificacion;
  const payload=await enrichInstitutionalPayloadWithCrimeIncidenceVisuals({...project,classification:'PENDIENTE DE REVISIÓN HUMANA',projectId,expedienteId:projectId,personaPerfiladora:project.createdBy||source.actor.displayName});
@@ -65,7 +65,9 @@ export async function buildClassificationBasis(source:Awaited<ReturnType<typeof 
  return {projectId,actorId:source.actor.uid.slice(5),inputFingerprint:classificationSourceFingerprint(source.project,source.actor.uid.slice(5)),generatedAt,sourceIds,text,imageParts,imageBindings,limitations:[...new Set(limitations)],coverage:{documentBytes:Buffer.byteLength(text,'utf8'),reportSections:report.sections.length,annexSections:annex.sections.length,imagesRequested:seen.size,imagesExamined:imageBindings.length,imageBytes,logicalModelCalls:1 as const,maximumModelRequests:2 as const,externalSearches:0 as const}};
 }
 export async function assertClassificationBasisCurrent(projectId:string,sessionToken:unknown,actorId:string,inputFingerprint:string,imageBindings:ClassificationImageBinding[]){
- const source=await readClassificationSource(projectId,sessionToken);
+ // A freshness check must never start another analysis when the saved inputs
+ // changed. Reuse only their matching product; otherwise reject the old basis.
+ const source=await readClassificationSource(projectId,sessionToken,false);
  if(source.actor.uid!=='user:'+actorId)throw Error('CLASSIFICATION_ACCESS_CHANGED');
  if(classificationSourceFingerprint(source.project,actorId)!==inputFingerprint)throw Error('CLASSIFICATION_INPUT_CHANGED');
  await assertStoredSweepImagesCurrent(projectId,imageBindings.filter((b):b is StoredSweepImageBinding=>!('kind'in b)));

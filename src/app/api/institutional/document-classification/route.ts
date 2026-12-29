@@ -9,7 +9,7 @@ import {DOCUMENT_MODULES,type DocumentModule} from '@/utils/documentGovernance';
 import {randomUUID} from 'node:crypto';
 import {classificationPreparationFailure} from '@/utils/documentClassificationFailure';
 import {AutomaticProductError} from '@/services/perfiladorAutomaticProductService';
-export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=180;
+export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}});
 export async function POST(request:Request){const correlationId=randomUUID();try{
  if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')return reply({error:'CLASSIFICATION_ACCESS_DENIED'},403);

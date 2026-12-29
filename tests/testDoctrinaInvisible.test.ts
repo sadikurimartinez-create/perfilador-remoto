@@ -104,3 +104,11 @@ test.each(['No se acredita baja vigilancia natural con una fotografía estática
 test('a measurement denial does not excuse a subsequent positive intensity assertion',()=>{
  expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'No se acredita una mayor afluencia. El entorno presenta baja vigilancia natural.',relations:[],limitations:[]})).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
 });
+
+test.each(['Si se confirma que la vegetación facilita el ocultamiento, se explicaría la recurrencia de detenciones en zonas abiertas.','Proponer una inspección nocturna en los cruces con mayor registro de reportes.'])('a conditional mechanism or proposed check does not establish an embedded event-location premise: %s',text=>{
+ const product={objectiveAnswer:'La evidencia conserva sus límites documentales.',relations:[],checks:[{action:text,completionEvidence:'Una bitácora de comprobación fechada.'}],limitations:[]};
+ expect(()=>assertDescriptiveSourceScope(product)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+test.each(['No se acredita recurrencia de detenciones en zonas abiertas.','Verificar si existen cruces con mayor registro de reportes.'])('a denied or explicitly unverified event-location premise remains a gap: %s',objectiveAnswer=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer,relations:[],limitations:[]})).not.toThrow();
+});
