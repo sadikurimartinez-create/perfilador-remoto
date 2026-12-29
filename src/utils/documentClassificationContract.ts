@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="347167b95cf12e2f0ee2639a08aee86e68f833ee9dfa2939fb3a60dbf08814be";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="4e12507d1d9129bc069d796a1fd6bb1dce535563acfa37dbf34cacffa9bb7322";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -162,6 +162,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "ff8d57fd7a06b49d873702580ae521f340621bbb854c04c0a4731dfb98637141"
   },
   {
+    "path": "src/services/perfiladorBoundedContext.ts",
+    "sha256": "b8807c976c9bfdf16a5a8fab2d15e2dd45bb86ef9198f291dbd6e8269147d944"
+  },
+  {
     "path": "src/services/perfiladorBoundedMultimodalExecution.ts",
     "sha256": "3be283c6fecc78ba73920d8bbbc161e65cf2f5717a296b1a239a240ce42af753"
   },
@@ -223,7 +227,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "62ba75072e415c79db50cdebe8c33b0636dcfdecc91991cfd5f1fdae1b4f399a"
+    "sha256": "fe1253a4f8e7f366996f3a050c10c84593e6e7bd9b8cf87691d627387d80ffcd"
   },
   {
     "path": "src/services/perfiladorNativeWaSource.ts",
@@ -410,6 +414,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "c25bd3b4abca4def25852d340d56641f5b8d3987f339b4cc1355bc3e0137a066"
   },
   {
+    "path": "src/utils/perfiladorBudgetPolicy.ts",
+    "sha256": "ec253334f507495c4a1e526029be80a7a17d7bb8aacbaf5b5d6f6fc0b17762d9"
+  },
+  {
     "path": "src/utils/perfiladorCifaPlan.ts",
     "sha256": "d7c5a1085ac6932783764edb7a5effb03cb6d96b2e62cef4ec7e724d23e1c88a"
   },
@@ -431,7 +439,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorGovernanceSources.ts",
-    "sha256": "2b975d481fe9ba922bea0c405ac801fc47ef75fe5e9ec247a45fd8a5c001b173"
+    "sha256": "882bf2222e4ece501a0313997e0d60c7c9db875d13521976edd36c3c75e6afda"
   },
   {
     "path": "src/utils/perfiladorInstitutionalCut.ts",

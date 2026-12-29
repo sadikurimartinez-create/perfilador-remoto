@@ -115,7 +115,9 @@ export async function preparePerfiladorMultimodalSweep(body:any,rawGeography:unk
  const crossSourceInstruction=final?'\nLa síntesis final debe contrastar las capas admitidas y citar al menos un R factual de cada una en la respuesta, las relaciones, las alternativas o las acciones. Si una capa no sustenta un mecanismo, explica ese límite con una relación INFORMATION_GAP; no inventes un mecanismo ni uses metadatos como soporte. Las explicaciones rivales son hipótesis condicionales: usa «puede», «podría», «posible» o «si se confirma» y señala la observación que las refutaría. Capas disponibles y ejemplos de R factuales:\n'+JSON.stringify(admittedLayers.map(l=>({step:l.step,exampleSourceIds:l.examples})))+'\n':'';
  const basePrompt=descriptiveScope+sourceResolution+crossSourceInstruction+prompt+geointInstruction+provenanceInstruction;
  const priorities:Record<string,number>={incidence:0,scince:1,gangs:2,cifa:3,objective:4,geography:5,album:6,capture:7,clock:8,multimodal:9,denue:10};
- const allowance=Math.max(0,Math.min(48000,PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES-Buffer.byteLength(basePrompt,'utf8')-1000));
+ // Reserve the final instructions, guide envelope and all 64 image labels.
+ // The guide repeats values already present in the complete compact block.
+ const allowance=Math.max(0,Math.min(48000,PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES-Buffer.byteLength(basePrompt,'utf8')-4096));
  const candidates=(Array.isArray(context?.aliasEvidence)?context.aliasEvidence:[]).filter((r:any)=>evidenceAliases.includes(r.alias)&&typeof r.step==='string'&&r.step!=='denue').sort((a:any,b:any)=>(priorities[a.step]??20)-(priorities[b.step]??20)||a.alias.localeCompare(b.alias,undefined,{numeric:true}));
  const guide:any[]=[];let guideBytes=0;
  for(const row of candidates){let value:unknown;try{value=JSON.parse(row.text);}catch{value=row.text;}const entry={sourceId:row.alias,step:row.step,path:row.path,role:row.kind,value},bytes=Buffer.byteLength(JSON.stringify(entry),'utf8')+1;if(guideBytes+bytes<=allowance){guide.push(entry);guideBytes+=bytes;}}
