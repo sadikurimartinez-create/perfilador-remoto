@@ -23,7 +23,7 @@ export function automaticProductParagraphs(value:PerfiladorAutomaticProduct){
  'Supuesto sensible: '+j.sensitiveAssumption,
  ...j.actions.map((a:any)=>'Acción '+a.kind.toLowerCase()+' propuesta: '+a.purpose+' Lugar: '+a.place+'. Horario: '+a.time+'. Responsable propuesto: '+a.responsible+'. Proporcionalidad: '+a.proportionality+'. Cumplimiento: '+a.measure),
  ...p.checks.map((c:any)=>'Verificación propuesta: '+c.action+' Evidencia de cumplimiento: '+c.completionEvidence),
- ...p.limitations.map((s:string)=>'Limitación: '+s)];
+ ...p.limitations.map((s:string)=>'Limitación del producto: '+s),...(value.data.serverSourceDisclosures??[]).map((s:string)=>'Limitación documental: '+s)];
 }
 /** Automatic processing is explicit. No human acceptance, 4x4 assessment or
  * certification is invented to satisfy the historical cycle contract. */

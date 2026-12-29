@@ -2,11 +2,14 @@ jest.mock('server-only',()=>({}),{virtual:true});
 jest.mock('../src/lib/firebaseAdmin',()=>({getInstitutionalAdminDb:jest.fn(),getInstitutionalAdminBucket:jest.fn()}));
 jest.mock('../src/services/institutionalIntelligenceTasking',()=>({readInstitutionalTaskingState:jest.fn()}));
 jest.mock('../src/services/perfiladorDenueContextService',()=>({readPerfiladorDenueContext:jest.fn().mockResolvedValue({pois:[],stale:false,contextRef:null})}));
+jest.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'TEST_ONLY_SESSION'})})}));
+jest.mock('../src/services/perfiladorPandillasCrossService',()=>{const actual=jest.requireActual('../src/services/perfiladorPandillasCrossService');return {...actual,resolvePerfiladorPandillasReportBindings:jest.fn(async(p:any,_token:any,options:any)=>options?.sourcePolicy==='RECEIPT_AS_CAPTURED'?{...p,perfiladorPandillasCrossReportState:{status:'AS_CAPTURED',queriedAt:'2026-12-03T16:52:04.151Z'}}:{...p,perfiladorPandillasCross:undefined})};});
 import {createHash} from 'node:crypto';
 import {persistRssCapture} from '../src/services/perfiladorRssCapture';
 import {readOrderedFlowContext,type FlowReadState} from '../src/services/perfiladorOrderedContext';
 import {readInstitutionalTaskingState} from '../src/services/institutionalIntelligenceTasking';
 import {adminFixture} from './helpers/p8InstitutionalAdminFixture';
+import {perfiladorCrossHash,perfiladorCrossProjectScope} from '../src/services/perfiladorPandillasCrossService';
 
 const id='00000000-0000-4000-8000-000000000001',runId='00000000-0000-4000-8000-000000000002',root='projects/'+id;
 const window={from:'2024-01-01T06:00:00.000Z',to:'2026-12-02T06:00:00.000Z',endExclusive:true as const};
@@ -32,4 +35,9 @@ test('a changed human study period excludes old RSS from the report without dele
  const {f,state}=await fixture(),before=f.entries();(readInstitutionalTaskingState as jest.Mock).mockResolvedValue({...tasking,current:{...tasking.current,version:2,payload:{...tasking.current.payload,observation_period:{date_from:'2025-01-01',date_to:'2026-12-01'}}}});
  const report=await readOrderedFlowContext(id,'report',state());expect(report.records.some(r=>r.path.startsWith('rssArticles/'))).toBe(false);expect(report.statuses.rss).toBe('NO_CURRENT_RSS_CANDIDATES');
  expect(report.records.some(r=>r.path.includes('rssCaptureExclusions'))).toBe(true);expect(f.entries()).toEqual(before);
+});
+test('a final dated Pandillas snapshot does not alter the preceding CIFA acquisition fingerprint through the shared read cache',async()=>{
+ const {f,state}=await fixture(),hash='e'.repeat(64),cross={projectId:id,fingerprint:hash,matches:[],queriedAt:'2026-12-03T16:52:04.151Z'},extended={...project,perfiladorPandillasCross:cross,evidence:[{source:'INSTITUTIONAL_PANDILLAS',evidenceId:'pandillas-cross-'+hash}]};f.seed(root+'/perfiladorPandillasCrosses/'+hash,{schema:'PERFILADOR_PANDILLAS_RECEIPT_V1',cross,scopeHash:perfiladorCrossHash(perfiladorCrossProjectScope({...extended,id}))});
+ const scope=async()=>{const s=state(),source=await s.source!;s.source=Promise.resolve({...source,project:extended});return s;},strict=await readOrderedFlowContext(id,'cifa',await scope()),shared=await scope(),report=await readOrderedFlowContext(id,'report',shared),after=await readOrderedFlowContext(id,'cifa',shared);
+ expect(report.statuses.gangs).toBe('PERSISTED_CAPTURE_SNAPSHOT');expect(after.statuses.gangs).toBe('STALE');expect(after.fingerprint).toBe(strict.fingerprint);expect(report.records.some(r=>r.path==='metadata/pandillasCapturedSourceState')).toBe(true);
 });

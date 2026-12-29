@@ -108,7 +108,7 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   stage('REPORT_SOURCE_INPUT_PROJECTION');
   if(stored.iaAnalysis)stored.iaAnalysis=await decodeScinceAnalysisFromStorage(stored.iaAnalysis);
   if(stored.denueContextRef){const context=await readPerfiladorDenueContext(access.projectId,stored);stored.denuePois=context.pois;stored.denueContextStatus=context.stale?'STALE':'CURRENT';}
-  const project = await resolvePerfiladorPandillasReportBindings(projectPersistedInstitutionalInputs(stored).project, input.sessionToken);
+  const project = await resolvePerfiladorPandillasReportBindings(projectPersistedInstitutionalInputs(stored).project, input.sessionToken,stored.documentGovernance?.module==='Per'?{sourcePolicy:'RECEIPT_AS_CAPTURED'}:{});
   // Never accept a persisted/client assertion of completeness. Retain active
   // historical captures as documentary records, without promoting their facts.
   delete project.serverDocumentaryInventory;
@@ -149,7 +149,7 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   const nativeReviewSources=input.includeNativeReviewSources===true?await deps.readNativeReviewSources(access.projectId):undefined;
   if(nativeReviewSources){const fresh=await deps.authorize({projectId:access.projectId,sessionToken:input.sessionToken,action:'GENERATE_REPORT'});if(!fresh.allowed||fresh.projectId!==access.projectId||fresh.actor.institutionalUserId!==access.actor.institutionalUserId)throw Error('INSTITUTIONAL_REPORT_SOURCE_UNAVAILABLE');}
   const hasPandillasCross=Array.isArray(stored.evidence)&&stored.evidence.some((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS');
-  let boundStored=hasPandillasCross?{stored,pandillasCrossReportEvidence:(project.evidence||[]).filter((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS'),currentPandillasCross:project.perfiladorPandillasCross?.fingerprint??null}:stored;
+  let boundStored=hasPandillasCross?{stored,pandillasCrossReportEvidence:(project.evidence||[]).filter((item:any)=>item?.source==='INSTITUTIONAL_PANDILLAS'),currentPandillasCross:project.perfiladorPandillasCross?.fingerprint??null,...(project.perfiladorPandillasCrossReportState?{pandillasCrossReportSourceState:project.perfiladorPandillasCrossReportState}:{})}:stored;
   if((stored.reviewedAssistantAnalyses??[]).some((row:any)=>row.orderedFlowBinding||['PERFILADOR_MULTIMODAL_SWEEP','PERFILADOR_CIFA_SWEEP'].includes(row.origin)))boundStored={stored:boundStored,orderedAssistantProjection:{version:'ORDERED_ASSISTANT_SOURCE_SCOPE_V3',excluded:project.reportAnalyticalExclusions,eligible:(project.reviewedAssistantAnalyses??[]).filter((row:any)=>row.orderedFlowBinding).map((row:any)=>({id:row.id,inputFingerprint:row.orderedFlowBinding.inputFingerprint,reviewedAt:row.reviewedAt})).sort((a:any,b:any)=>String(a.id).localeCompare(String(b.id)))}};
   delete project.serverCanonicalCycle;
   delete project.serverAutomaticProduct;

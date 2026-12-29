@@ -66,7 +66,21 @@ async function collectOrderedFlowContext(projectId:string,stage:PerfiladorFlowSt
  let incidenceStatus='NOT_EXECUTED';const incidence=project.crimeIncidenceExportContract??analysis.crimeIncidenceExportContract;
  if(permittedInputStep(stage,'incidence')&&incidence){incidenceStatus='LEGACY_REFERENCE';if(isSharedIncidenceReportSchema(incidence?.schemaVersion)){try{assertSharedIncidenceReportSnapshot(incidence,geography);incidenceStatus=incidence.sharedInstitutionalSources.projectId===projectId&&sharedIncidenceScopeMatches(incidence.sharedInstitutionalSources,geography)?'PERSISTED':'STALE';}catch{incidenceStatus='STALE';}}add('incidence','crimeIncidenceExportContract',incidenceStatus==='STALE'?{sourceStatus:'STALE',excludedFromAnalyticalUse:true}:incidence);}
  let gangsStatus='NOT_EXECUTED';
- if(permittedInputStep(stage,'gangs')&&project.perfiladorPandillasCross){const bound=await(state.gangs??=(async()=>{try{const cross=project.perfiladorPandillasCross,hash=cross.fingerprint;if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash)||!(project.evidence??[]).some((e:any)=>e?.source==='INSTITUTIONAL_PANDILLAS'&&e.evidenceId==='pandillas-cross-'+hash))return{status:'UNVERIFIED',cross:null};const receipt=(await db.doc('projects/'+projectId+'/perfiladorPandillasCrosses/'+hash).get()).data();if(receipt?.schema!=='PERFILADOR_PANDILLAS_RECEIPT_V1'||receipt.cross?.projectId!==projectId||perfiladorCrossHash(receipt.cross)!==perfiladorCrossHash(cross)||receipt.scopeHash!==perfiladorCrossHash(perfiladorCrossProjectScope({...project,id:projectId})))return{status:'STALE',cross:null};const resolved=await resolvePerfiladorPandillasReportBindings({...project,id:projectId},(await cookies()).get('ceipol_session')?.value);return resolved.perfiladorPandillasCross?{status:'PERSISTED',cross:receipt.cross}:{status:'STALE',cross:null};}catch{return{status:'UNAVAILABLE',cross:null};}})());gangsStatus=bound.status;add('gangs','perfiladorPandillasCross',bound.cross??{sourceStatus:gangsStatus,excludedFromAnalyticalUse:true});}
+ if(permittedInputStep(stage,'gangs')&&project.perfiladorPandillasCross){
+  const readGang=async()=>{try{
+   const cross=project.perfiladorPandillasCross,hash=cross.fingerprint;
+   if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash)||!(project.evidence??[]).some((e:any)=>e?.source==='INSTITUTIONAL_PANDILLAS'&&e.evidenceId==='pandillas-cross-'+hash))return{status:'UNVERIFIED',cross:null};
+   const receipt=(await db.doc('projects/'+projectId+'/perfiladorPandillasCrosses/'+hash).get()).data();
+   if(receipt?.schema!=='PERFILADOR_PANDILLAS_RECEIPT_V1'||receipt.cross?.projectId!==projectId||perfiladorCrossHash(receipt.cross)!==perfiladorCrossHash(cross)||receipt.scopeHash!==perfiladorCrossHash(perfiladorCrossProjectScope({...project,id:projectId})))return{status:'STALE',cross:null};
+   const resolved=await resolvePerfiladorPandillasReportBindings({...project,id:projectId},(await cookies()).get('ceipol_session')?.value,stage==='report'?{sourcePolicy:'RECEIPT_AS_CAPTURED'}:{});
+   return resolved.perfiladorPandillasCross?{status:resolved.perfiladorPandillasCrossReportState?.status==='AS_CAPTURED'?'PERSISTED_CAPTURE_SNAPSHOT':'PERSISTED',cross:receipt.cross,reportState:resolved.perfiladorPandillasCrossReportState}:{status:'STALE',cross:null};
+  }catch{return{status:'UNAVAILABLE',cross:null};}};
+  // A final report's dated snapshot must not change the acquisition basis of
+  // CIFA or other preceding modules sharing this request-local read cache.
+  const bound=await(stage==='report'?readGang():(state.gangs??=readGang()));gangsStatus=bound.status;
+  add('gangs','perfiladorPandillasCross',bound.cross??{sourceStatus:gangsStatus,excludedFromAnalyticalUse:true});
+  if('reportState' in bound&&bound.reportState)add('gangs','metadata/pandillasCapturedSourceState',bound.reportState);
+ }
  add('cifa','osintFindings',project.osintFindings);
  // Spatial co-occurrence only, using official activity codes. No causal or legal claim.
  const schools=businesses.filter((p:any)=>denueActivityCategory(p.activityCode)==='SCHOOL'),bars=businesses.filter((p:any)=>denueActivityCategory(p.activityCode)==='BAR'),spatialPairs:any[]=[];

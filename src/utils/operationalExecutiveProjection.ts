@@ -153,6 +153,9 @@ function projectDoctrinalExecutive(source:ExecutiveGeointReportDocumentModel,ass
  for(const c of claims.filter(c=>c.sectionId==='multisource-analysis'&&!/no constan|no consta|^Limitaci[oó]n:|^Sin |^Nivel de soporte:/i.test(c.text)))if(!used.has(c.claimId))add(c,6);
  for(const c of claims.filter(c=>c.sectionId==='decision-implications'))if(!used.has(c.claimId))add(c,7);
  for(const c of claims.filter(c=>c.sectionId==='validated-conclusions'&&!/^No consta/.test(c.text)))if(!used.has(c.claimId))add(c,8);
+ // A dated-source limit is part of the decision product, not merely its trace.
+ // Reserve its space before optional limitations can exhaust the page budget.
+ if(source.technicalMetadata.automaticProductBinding)for(const r of fragments.filter(r=>/^Limitaci[oó]n documental:/i.test(r.text)))if(!add(r.parent,8,r.text,r.start))throw Error('EXECUTIVE_SOURCE_LIMITATION_CAPACITY');
  for(const r of fragments.filter(r=>/^(?:Limitaci[oó]n del producto|Probabilidad del escenario)/i.test(r.text)))add(r.parent,8,r.text,r.start);
  if(canonical){
   const accepted=claims.filter(c=>c.analysisIds.includes(canonical.cycleId));

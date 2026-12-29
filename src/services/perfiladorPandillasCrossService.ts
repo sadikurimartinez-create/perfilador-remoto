@@ -110,14 +110,17 @@ async function savePerfiladorPandillasCross(projectId:string,expectedScope:strin
 /** Only server receipts may supply the documentary result to institutional reports. */
 export async function resolvePerfiladorPandillasReportBindings(project:Record<string,any>,token:unknown,overrides:Partial<{
  list:()=>Promise<GangEntity[]>;receipt:(fingerprint:string)=>Promise<any>;
+ sourcePolicy:'CURRENT_CATALOG'|'RECEIPT_AS_CAPTURED';
 }>={}){
+ // Report annotations are a server projection, never a persisted/client grant.
+ project={...project};delete project.perfiladorPandillasCrossReportState;
  const rows=Array.isArray(project.evidence)?project.evidence:[],managed=rows.filter((e:any)=>e?.source==='INSTITUTIONAL_PANDILLAS'&&typeof e.evidenceId==='string'&&e.evidenceId.startsWith('pandillas-cross-'));
  if(!managed.length)return project.perfiladorPandillasCross?{...project,perfiladorPandillasCross:undefined}:project;
  const d={list:async()=>{const rows=await new InstitutionalPandillasRepository().listMasterGangs();return rows.map(({scope,custody,...g})=>({...g,projectId:custody.custodyProjectId}));},
   receipt:async(fingerprint:string)=>(await getInstitutionalAdminDb().doc('projects/'+project.id+'/perfiladorPandillasCrosses/'+fingerprint).get()).data(),...overrides};
  if(typeof token!=='string'||!token)throw Error('PANDILLAS_CROSS_DENIED');
  const catalog=await d.list(),current=new Set(catalog.map(g=>g.id)),catalogHash=perfiladorCrossHash(catalogScope(catalog)),excluded=new Set<string>();
- let verifiedCross:PerfiladorPandillasCross|undefined;
+ let verifiedCross:PerfiladorPandillasCross|undefined,retainedSnapshot=false;
  for(const item of managed){
   const hash=item.evidenceId.slice('pandillas-cross-'.length);
   if(!/^[a-f0-9]{64}$/.test(hash))throw Error('PANDILLAS_CROSS_CHANGED');
@@ -125,8 +128,13 @@ export async function resolvePerfiladorPandillasReportBindings(project:Record<st
   if(receipt?.schema!=='PERFILADOR_PANDILLAS_RECEIPT_V1'||!cross||cross.projectId!==project.id||cross.fingerprint!==hash
    ||perfiladorCrossHash(receipt.evidence)!==perfiladorCrossHash(item))throw Error('PANDILLAS_CROSS_CHANGED');
   if(project.perfiladorPandillasCross?.fingerprint===hash){if(perfiladorCrossHash(project.perfiladorPandillasCross)!==perfiladorCrossHash(cross))throw Error('PANDILLAS_CROSS_CHANGED');verifiedCross=cross;}
-  if(receipt.scopeHash!==perfiladorCrossHash(perfiladorCrossProjectScope(project))||cross.matches.some((m:CrossMatch)=>!current.has(m.gangId))||cross.catalogSnapshotHash&&cross.catalogSnapshotHash!==catalogHash)excluded.add(item.evidenceId);
+  const scopeChanged=receipt.scopeHash!==perfiladorCrossHash(perfiladorCrossProjectScope(project)),referenceUnavailable=cross.matches.some((m:CrossMatch)=>!current.has(m.gangId)),catalogChanged=!!cross.catalogSnapshotHash&&cross.catalogSnapshotHash!==catalogHash;
+  const dated=typeof cross.queriedAt==='string'&&Number.isFinite(Date.parse(cross.queriedAt));
+  if(scopeChanged||referenceUnavailable||catalogChanged&&(overrides.sourcePolicy!=='RECEIPT_AS_CAPTURED'||!dated))excluded.add(item.evidenceId);
+  else if(catalogChanged&&project.perfiladorPandillasCross?.fingerprint===hash)retainedSnapshot=true;
  }
+ const reportState=retainedSnapshot&&verifiedCross&&!excluded.has('pandillas-cross-'+verifiedCross.fingerprint)?{schema:'PANDILLAS_CAPTURED_REPORT_SOURCE_V1',status:'AS_CAPTURED',queriedAt:verifiedCross.queriedAt,receiptFingerprint:verifiedCross.fingerprint,currentCatalogEquivalent:false,limitations:['Se utiliza la consulta documental guardada en la fecha indicada por su fuente. El catálogo recibió cambios posteriores; esta consulta no acredita su estado actual.','Las coincidencias son referencias documentales y geográficas, no prueba de pertenencia individual, actividad delictiva ni control territorial.']}:undefined;
+ if(reportState)return {...project,evidence:rows.filter((e:any)=>!excluded.has(e.evidenceId)),sweeps:(project.sweeps??[]).filter((s:any)=>!excluded.has(s.id)),perfiladorPandillasCross:verifiedCross,perfiladorPandillasCrossReportState:reportState};
  if(!excluded.size&&(!project.perfiladorPandillasCross||verifiedCross))return project;
  return {...project,evidence:rows.filter((e:any)=>!excluded.has(e.evidenceId)),sweeps:(project.sweeps??[]).filter((s:any)=>!excluded.has(s.id)),perfiladorPandillasCross:verifiedCross&&!excluded.has('pandillas-cross-'+verifiedCross.fingerprint)?verifiedCross:undefined};
 }

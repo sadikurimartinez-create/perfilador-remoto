@@ -39,6 +39,9 @@ test('an unavailable registered native source blocks processing with a precise f
  const f=fixture();f.context.sourceStatuses={wa5:'UNAVAILABLE'};
  await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toMatchObject({fields:expect.arrayContaining([expect.objectContaining({field:'perfilador-step-cifa',code:'NATIVE_SOURCE_UNAVAILABLE'})])});expect(f.deps.generate).not.toHaveBeenCalled();expect(f.db.get(root)).toEqual(f.project);
 });
+test('an available dated Pandillas snapshot needs no second confirmation and carries an explicit source disclosure',async()=>{
+ const f=fixture();f.context.sourceStatuses={gangs:'PERSISTED_CAPTURE_SNAPSHOT'};f.context.aliasEvidence.push({alias:'R1',step:'gangs',path:'perfiladorPandillasCross',kind:'PERSISTED_SOURCE',text:'Consulta documental guardada con recibo íntegro.'});f.context.aliases.push({alias:'R1',sourceId:'gangs:captured'});f.context.sourceIds.push('gangs:captured');f.deps.readiness.mockResolvedValue({steps:['geography','album','objective','scince','denue','multimodal','incidence','gangs','cifa','report'].map(step=>({step,pending:[],confirmed:step!=='gangs'}))});const value=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);expect(value!.data.serverSourceDisclosures.join(' ')).toContain('impiden atribuirle actualidad');expect(value!.machineProcessing.humanAcceptanceCreated).toBe(false);expect(f.db.get(root)).toEqual(f.project);
+});
 test('concurrent requests cannot both fund the same product',async()=>{
  const f=fixture();let ready!:()=>void,finish!:(v:any)=>void;const started=new Promise<void>(r=>ready=r),result=new Promise(r=>finish=r);f.deps.generate.mockImplementation(async()=>{ready();return result;});
  const first=prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);await started;

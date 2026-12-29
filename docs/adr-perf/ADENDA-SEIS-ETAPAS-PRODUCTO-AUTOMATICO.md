@@ -29,6 +29,8 @@ El producto se guarda por huella del contexto y contrato, con una reserva de eje
 
 Las fotografías y anexos se conservan completos en el producto y su respaldo. Una restricción de capacidad se informa; no se oculta una selección de cuatro imágenes. Las referencias RSS utilizadas conservan publicación y recepción por separado y un localizador en el anexo; prensa o comentarios no se convierten en hechos confirmados. SCINCE conserva año y cobertura; DENUE no acredita aforo; incidencia agregada no localiza hechos individuales. La doctrina y los documentos fundamentales gobiernan internamente el razonamiento, sin citas académicas, autores o teorías en el texto operativo.
 
+Un cruce de Pandillas ya incorporado y respaldado por su recibo íntegro puede utilizarse como consulta documental fechada aunque el catálogo general haya recibido ediciones posteriores. La geografía, el recibo, la evidencia y los permisos actuales se verifican; las referencias retiradas o inaccesibles se excluyen. No se marca el catálogo como vigente, no se repite la consulta y no se modifican las decisiones anteriores. El contexto y el informe declaran expresamente su límite de actualidad. Una revisión ajena al expediente no obliga a ejecutar de nuevo todos los barridos ni invalida por sí sola esa fotografía documental.
+
 ## Compatibilidad
 
 Las escrituras del antiguo módulo quedan retiradas con HTTP 410; las lecturas y descargas históricas autorizadas permanecen disponibles. El informe nuevo usa una vinculación automática propia, sin un `acceptedBy` ficticio ni una aceptación 4×4 simulada. Los paquetes anteriores mantienen sus contratos y bytes.

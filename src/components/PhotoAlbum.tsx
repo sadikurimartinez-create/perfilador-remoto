@@ -760,6 +760,15 @@ function SweepSummaryItemRow({ sweep, updateSweep }: { sweep: any; updateSweep: 
   );
 }
 
+function sweepHistoryDate(row:any){
+  for(const raw of [row.timestamp,row.generatedAt,row.acquiredAt]){
+    if(raw===undefined||raw===null||raw==='')continue;
+    const value=typeof raw?.toDate==='function'?raw.toDate():typeof raw?.seconds==='number'?new Date(raw.seconds*1000):typeof raw?._seconds==='number'?new Date(raw._seconds*1000):new Date(typeof raw==='string'&&/^\d{13}$/.test(raw)?Number(raw):raw);
+    if(Number.isFinite(value.getTime()))return value.toLocaleString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }
+  return 'Fecha no registrada';
+}
+
 export function PhotoAlbum({
   beforeSweepWorkspace,
   onDeletePhoto,
@@ -3869,13 +3878,7 @@ return (
                                     <td className="p-3 font-semibold text-slate-400">{s.type}</td>
                                     <td className="p-3">{getRelevanceBadgeLocal(s.relevance)}</td>
                                     <td className="p-3 font-mono text-[10px] text-slate-400">
-                                      {new Date(s.timestamp).toLocaleString("es-MX", {
-                                        day: "2-digit",
-                                        month: "2-digit",
-                                        year: "numeric",
-                                        hour: "2-digit",
-                                        minute: "2-digit"
-                                      })}
+                                      {sweepHistoryDate(s)}
                                     </td>
                                     <td className="p-3 space-y-1">
                                       {getStatusBadgeLocal(s.status)}
