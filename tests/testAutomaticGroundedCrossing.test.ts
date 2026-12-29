@@ -41,3 +41,15 @@ test('structural failures in the initial native attempts also retain private rej
  await expect(generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any})).rejects.toMatchObject({message:'GOOGLE_AI_UNAVAILABLE',generationAudit:{rejections:expect.arrayContaining([expect.objectContaining({stage:'INITIAL_STRUCTURE',code:'MULTIMODAL_GEOINT_PRODUCT_INVALID',text:JSON.stringify(invalid)})])}});
  expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+test('real-case rejection categories get explicit final repair directions and must pass the unchanged gates',async()=>{
+ const {prepared,parts}=await input(),bad=draft(true),fixed=draft(true);
+ bad.operationalJudgment.alternatives[0].explanation='Las obstrucciones físicas facilitan conductas delictivas al reducir la visibilidad.';bad.geointProduct.objectiveSourceIds=bad.geointProduct.objectiveSourceIds.filter(id=>id!=='R0');
+ fixed.operationalJudgment.alternatives[0].explanation='Si se confirma la obstrucción, podría requerirse una verificación preventiva del acceso.';
+ const fetcher=jest.fn().mockResolvedValueOnce(response(bad)).mockResolvedValueOnce(response(fixed)),output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
+ const review=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
+ expect(review.lastIndexOf('INSTRUCCIONES FINALES DEL SERVIDOR')).toBeGreaterThan(review.lastIndexOf(JSON.stringify(bad)));
+ expect(review).toContain('operationalJudgment.alternatives.0.explanation: REESCRIBE');expect(review).toContain('Un condicional en weakeningEvidence no corrige explanation');expect(review).toContain('falta la capa album. Lee sus originales R0');
+ expect(prepared.prompt.trimEnd().endsWith(']')).toBe(true);expect(prepared.prompt).toContain('VERIFICACIÓN FINAL:');
+ expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
+});

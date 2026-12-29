@@ -16,3 +16,10 @@ test('an invented citation or a missing layer reference cannot be silently remov
 test('automatic review requires a source-bound server basis',()=>{
  const prepared=fixture();prepared.automaticReviewBasis=null;expect(()=>prepareAutomaticSourceReview(prepared,'{}')).toThrow('MULTIMODAL_REVIEW_CONTEXT_UNVERIFIED');
 });
+
+test('an already cited layer does not add unrelated bulky examples or advertise absent review references',()=>{
+ const prepared=fixture();prepared.automaticReviewBasis.rows.push({alias:'R7',step:'incidence',path:'unrelated/later-record',kind:'PERSISTED_SOURCE',text:JSON.stringify('UNCITED_ORIGINAL_'.repeat(30000))});prepared.evidenceAliases.push('R7');prepared.evidenceAliasSources.push({id:'R7',reference:'saved:R7'});prepared.sourceTexts.set('R7','UNCITED_ORIGINAL');prepared.admittedLayers[0].sourceIds.push('R7');prepared.admittedLayers[0].examples.push('R7');
+ prepared.automaticReviewBasis.instructions+='\n'+JSON.stringify(prepared.admittedLayers.map((layer:any)=>({step:layer.step,exampleSourceIds:layer.examples})));
+ const review=prepareAutomaticSourceReview(prepared,JSON.stringify({geointProduct:{objectiveSourceIds:['R0']}}));
+ expect(review.audit.requiredReferenceIds).toEqual(expect.arrayContaining(['R0','R2','R4']));expect(review.audit.selectedReferenceIds).not.toContain('R7');expect(review.prompt).not.toContain('R7');expect(review.prompt).not.toContain('UNCITED_ORIGINAL_');expect(prepared.automaticReviewBasis.rows.some((row:any)=>row.alias==='R7')).toBe(true);
+});
