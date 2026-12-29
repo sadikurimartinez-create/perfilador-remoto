@@ -26,7 +26,9 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   // Log only bounded categories: never provider text, source content or credentials.
   console.error(JSON.stringify({event:'AUTOMATIC_PRODUCT_FAILED',correlationId,stage,code,
    preparationStage:typeof (error as any)?.automaticProductStage==='string'&&( /^[A-Z_]{1,60}$/.test((error as any).automaticProductStage))?(error as any).automaticProductStage:undefined,
-   dependencyCode:typeof (error as any)?.code==='number'?(error as any).code:undefined}));
+   dependencyCode:typeof (error as any)?.code==='number'?(error as any).code:undefined,
+   inputBytes:Number.isSafeInteger((error as any)?.inputBytes)?(error as any).inputBytes:undefined,
+   maximumInputBytes:Number.isSafeInteger((error as any)?.maximumInputBytes)?(error as any).maximumInputBytes:undefined}));
   const ai=perfiladorAiFailure(error);if(ai)return NextResponse.json({...ai,correlationId},{status:503,headers});
   return NextResponse.json({error:code,correlationId,message:'No se completó la preparación del informe. Referencia técnica: '+code+' · '+correlationId+'. Tus datos se conservan y no se emitió un informe incompleto.'},{status:/DENIED|ACCESS/.test(code)?403:409,headers});
  }

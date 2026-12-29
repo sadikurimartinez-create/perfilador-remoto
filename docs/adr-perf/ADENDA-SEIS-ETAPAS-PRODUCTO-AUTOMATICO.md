@@ -33,6 +33,8 @@ Un cruce de Pandillas ya incorporado y respaldado por su recibo íntegro puede u
 
 ## Compatibilidad
 
+La enumeración de alias puede expresarse mediante intervalos inclusivos exactos: conserva huecos y literales sin conceder identificadores nuevos. La validación del servidor continúa comprobando cada referencia contra el conjunto original. Cuando el censo se proyecta en resultados oficiales y referencias de unidades, el registro utilizado para comprobar el análisis contiene esa misma proyección; el localizador y la huella del original se conservan, sin presentar una huella aislada como si fuese el dato observado.
+
 El contexto compacto V2 agrupa metadatos repetidos y abrevia referencias internas de cadenas y columnas. Su reconstrucción conserva cada alias, rol, valor y coordenada; no resume ni elimina fuentes. Los archivos V1 siguen siendo legibles. El presupuesto de 384 KiB y el máximo de dos solicitudes de modelo permanecen iguales; la guía auxiliar reserva espacio para todas las instrucciones y etiquetas de imágenes y sólo repite referencias ya incluidas en el bloque completo.
 
 Las escrituras del antiguo módulo quedan retiradas con HTTP 410; las lecturas y descargas históricas autorizadas permanecen disponibles. El informe nuevo usa una vinculación automática propia, sin un `acceptedBy` ficticio ni una aceptación 4×4 simulada. Los paquetes anteriores mantienen sus contratos y bytes.

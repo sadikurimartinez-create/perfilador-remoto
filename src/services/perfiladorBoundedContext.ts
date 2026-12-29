@@ -15,8 +15,10 @@ export function prepareBoundedFlowContext(context:OrderedFlowContext){
  const censusRow=sourceView?context.records.find(r=>r.path.startsWith('scinceNamedReview')&&r.path.endsWith('snapshotFingerprint'))??context.records.find(r=>r.path.startsWith('scinceNamedReview')):undefined;
  const records=censusRow?context.records.filter(r=>!['scinceSnapshot','scinceNamedReview'].some(path=>r.step==='scince'&&(r.path===path||r.path.startsWith(path+'/')))):context.records;
  const aliases:Alias[]=records.map((record,index)=>({id:'R'+index,record}));
- if(censusRow)aliases.push({id:'R'+aliases.length,record:censusRow});
- const analytical=aliases.map(({id,record})=>[id,record.step,record.kind,Boolean(record.businessId),record===censusRow?{projection:'OFFICIAL_CENSUS_REVIEW_AND_COMPLETE_UNIT_REFERENCES',...sourceView}:parseContent(record.content)]);
+ // The validator and source registry must see the exact official projection
+ // sent to the model, not merely the fingerprint used to locate its snapshot.
+ if(censusRow)aliases.push({id:'R'+aliases.length,record:{...censusRow,content:JSON.stringify({projection:'OFFICIAL_CENSUS_REVIEW_AND_COMPLETE_UNIT_REFERENCES',...sourceView})}});
+ const analytical=aliases.map(({id,record})=>[id,record.step,record.kind,Boolean(record.businessId),parseContent(record.content)]);
  const frequency=new Map<string,number>();const count=(v:any):void=>{if(typeof v==='string'&&v.length>=12)frequency.set(v,(frequency.get(v)||0)+1);else if(Array.isArray(v))v.forEach(count);else if(v&&typeof v==='object')Object.values(v).forEach(count);};count(analytical);
  const strings:string[]=[],stringIds=new Map<string,number>(),shapes:string[][]=[],shapeIds=new Map<string,number>();
  const encode=(v:any):any=>{
@@ -33,7 +35,7 @@ export function prepareBoundedFlowContext(context:OrderedFlowContext){
  const text=JSON.stringify(payload),inputBytes=Buffer.byteLength(text,'utf8'),inputSha256=createHash('sha256').update(text).digest('hex');
  return {payload,text,inputBytes,inputSha256,aliases,originalRecords:context.records.length,analyticalRows:aliases.length,businessCount:aliases.filter(a=>a.record.businessId).length,withinBudget:inputBytes<=PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES};
 }
-export function assertBoundedAnalyticalText(parts:unknown[]){const bytes=parts.reduce<number>((sum,part)=>sum+(typeof (part as any)?.text==='string'?Buffer.byteLength((part as any).text,'utf8'):0),0);if(bytes>PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES)throw Error('FLOW_CONTEXT_CAPACITY');return bytes;}
+export function assertBoundedAnalyticalText(parts:unknown[]){const bytes=parts.reduce<number>((sum,part)=>sum+(typeof (part as any)?.text==='string'?Buffer.byteLength((part as any).text,'utf8'):0),0);if(bytes>PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES)throw Object.assign(Error('FLOW_CONTEXT_CAPACITY'),{inputBytes:bytes,maximumInputBytes:PERFILADOR_MAX_ANALYTICAL_TEXT_BYTES});return bytes;}
 export function decodeBoundedValues(p:{protocol:string;strings:string[];shapes:string[][];rows?:unknown;groups?:Array<[string,string,boolean,Array<[number,unknown]>]>}):unknown[]{
  const legacy=p.protocol==='BOUNDED_ORDERED_SOURCES_V1';
  const decode=(v:any):any=>Array.isArray(v)?v.map(decode):v&&typeof v==='object'?(Object.hasOwn(v,legacy?'text':'t')?p.strings[v[legacy?'text':'t']]:Object.fromEntries(p.shapes[v[legacy?'columns':'c']].map((key,i)=>[key,decode(v[legacy?'values':'v'][i])]))):v;
