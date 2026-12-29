@@ -25,6 +25,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   const code=error instanceof Error&&/^[A-Z0-9_:]+$/.test(error.message)?error.message:'AUTOMATIC_PRODUCT_UNAVAILABLE';
   // Log only bounded categories: never provider text, source content or credentials.
   console.error(JSON.stringify({event:'AUTOMATIC_PRODUCT_FAILED',correlationId,stage,code,
+   validationCodes:[...new Set([...(Array.isArray((error as any)?.attempts)?(error as any).attempts:[]).map((a:any)=>a?.validationCode),...(Array.isArray((error as any)?.generationAudit?.rejections)?(error as any).generationAudit.rejections:[]).map((r:any)=>r?.code)].filter((code:unknown)=>typeof code==='string'&&/^[A-Z0-9_]{1,100}$/.test(code)))].slice(0,8),
    preparationStage:typeof (error as any)?.automaticProductStage==='string'&&( /^[A-Z_]{1,60}$/.test((error as any).automaticProductStage))?(error as any).automaticProductStage:undefined,
    dependencyCode:typeof (error as any)?.code==='number'?(error as any).code:undefined,
    inputBytes:Number.isSafeInteger((error as any)?.inputBytes)?(error as any).inputBytes:undefined,

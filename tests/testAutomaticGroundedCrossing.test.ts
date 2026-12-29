@@ -1,0 +1,43 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+jest.mock('../src/lib/googleWebRuntime',()=>({createGoogleWebRuntime:()=>({project:'synthetic-qa',auth:{getAccessToken:async()=> 'synthetic-token'}})}));
+import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
+import {preparePerfiladorMultimodalSweep,parsePerfiladorMultimodalResult} from '../src/services/perfiladorMultimodalSweep';
+import {generatePerfiladorMultimodalDraft} from '../src/services/perfiladorMultimodalGeneration';
+
+const originalEnv={...process.env};
+beforeEach(()=>{process.env.GCP_PROJECT_ID='synthetic-qa';process.env.GCP_CLIENT_EMAIL='synthetic@example.invalid';process.env.GCP_PRIVATE_KEY='synthetic-fixture';delete process.env.GEMINI_API_KEY;});
+afterEach(()=>{process.env={...originalEnv};});
+async function input(){
+ const geography=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type:'INDIVIDUAL',now:1,points:[{lat:21.88,lng:-102.29}]}),steps=['album','scince','denue','incidence','gangs','cifa'];
+ const rows=steps.map((step,i)=>({alias:'R'+i,step,path:step+'/observations/a',kind:'PERSISTED_SOURCE',text:JSON.stringify({text:'Referencia original de '+step+' con alcance documental y vigencia limitada.'})}));
+ const prepared=await preparePerfiladorMultimodalSweep({queries:[{subject:'Objetivo documentado',action:'Contrastar los datos guardados',environment:'Ámbito confirmado',imageBase64:'AAAA',sourceEvidenceId:'photo'}],caseContext:{schema:'ORDERED_DIRECT_CONTEXT_V2',stage:'report',inputFingerprint:'a'.repeat(64),inputSha256:'b'.repeat(64),sourceCount:rows.length,aliases:rows.map(r=>({alias:r.alias,sourceId:'native:'+r.step})),aliasEvidence:rows,payload:{originals:rows}}},geography,{automaticProduct:true});
+ return {prepared,parts:[{text:prepared.prompt},{text:'Imagen IMAGE_1'},prepared.images[0]]};
+}
+function draft(complete=false){return {
+ analysis:'Síntesis documental de fuentes guardadas con sus límites originales.',sourceIds:['IMAGE_1','PREVIOUS_CONTEXT'],observations:[],
+ operationalJudgment:{confidence:{level:'BAJO',reason:'Las fuentes tienen alcances distintos y requieren verificación.'},alternatives:[{kind:'MAIN',explanation:'El entorno podría requerir una verificación de sus accesos.',sourceIds:['R2'],weakeningEvidence:'Un recorrido fechado que documente condiciones diferentes.'},{kind:'ALTERNATIVE',explanation:'La diferencia puede deberse al momento de las observaciones.',sourceIds:['R3'],weakeningEvidence:'Registros comparables en el mismo periodo de observación.'}],sensitiveAssumption:'La compatibilidad de las fechas debe comprobarse antes de interpretar coincidencias.',actions:[{kind:'SITUACIONAL',sourceIds:['R2'],place:'Ámbito confirmado del estudio',time:'Horario pendiente de confirmar',responsible:'Área operativa propuesta',purpose:'Verificar los accesos mediante recorrido documentado.',proportionality:'Comprobación documental sin atribuir conductas individuales.',measure:'Bitácora fechada de observaciones y fuentes.'}]},
+ geointProduct:{schema:'PERFILADOR_GEOINT_PRODUCT_V1',geographyId:'geo',objectiveAnswer:'Los registros guardados orientan una comprobación territorial conservando sus límites de fecha y cobertura.',objectiveSourceIds:complete?['R0','R1','R2','R3','R4','R5']:['R2','R3'],relations:[{id:'G1',kind:'INFORMATION_GAP',sourceIds:complete?['R2','R3']:['R2'],statement:'El registro económico y la incidencia requieren ubicaciones y fechas comparables antes de proponer una correspondencia territorial.',limitation:'Las referencias documentales no prueban causalidad ni coincidencia puntual.'}],checks:[{relationIds:['G1'],action:'Solicitar una comprobación fechada del ámbito de las fuentes.',completionEvidence:'Registro con alcance territorial y fechas verificables.'}],limitations:['Las fuentes conservan sus límites de cobertura y adquisición.']}
+};}
+const response=(value:unknown)=>new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(value)}]}}]}),{status:200,headers:{'content-type':'application/json'}});
+
+test('the actual transport repairs missing layers and a missing cross-module relation within two requests',async()=>{
+ const {prepared,parts}=await input(),fetcher=jest.fn().mockResolvedValueOnce(response(draft())).mockResolvedValueOnce(response(draft(true)));
+ expect(prepared.prompt).toContain('DOS módulos distintos');
+ const output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
+ expect(fetcher).toHaveBeenCalledTimes(2);const prompt=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
+ expect(prompt).toContain('ADMITTED_LAYER_NOT_CONTRASTED:album');expect(prompt).toContain('CROSS_MODULE_RELATION_REQUIRED');expect(prompt).toContain('DOS módulos distintos');
+ expect(parsePerfiladorMultimodalResult(JSON.parse(output.text),prepared).data.geointProduct.reviewStatus).toBe('MACHINE_GROUNDED');
+ expect(output.groundingReview.status).toBe('COMPLETED');expect(output.generationAudit.rejections).toEqual(expect.arrayContaining([expect.objectContaining({stage:'INITIAL_GROUNDING',code:'MULTIMODAL_GEOINT_SCOPE_EXCEEDED'})]));
+});
+
+test('a rejected second response retains exact failed fields and its private content without a third request',async()=>{
+ const {prepared,parts}=await input(),fetcher=jest.fn().mockResolvedValueOnce(response(draft())).mockResolvedValueOnce(response(draft()));
+ await expect(generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any})).rejects.toMatchObject({message:'GOOGLE_AI_UNAVAILABLE',generationAudit:{rejections:expect.arrayContaining([expect.objectContaining({stage:'REVIEW_SCOPED',text:JSON.stringify(draft()),code:'MULTIMODAL_GEOINT_SCOPE_EXCEEDED',issues:expect.arrayContaining([{field:'geointProduct.relations',reason:'CROSS_MODULE_RELATION_REQUIRED'}])})])}});
+ expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('structural failures in the initial native attempts also retain private rejection diagnostics',async()=>{
+ const {prepared,parts}=await input(),invalid=draft(true);invalid.geointProduct.geographyId='different';const fetcher=jest.fn().mockImplementation(async()=>response(invalid));
+ await expect(generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any})).rejects.toMatchObject({message:'GOOGLE_AI_UNAVAILABLE',generationAudit:{rejections:expect.arrayContaining([expect.objectContaining({stage:'INITIAL_STRUCTURE',code:'MULTIMODAL_GEOINT_PRODUCT_INVALID',text:JSON.stringify(invalid)})])}});
+ expect(fetcher).toHaveBeenCalledTimes(2);
+});
