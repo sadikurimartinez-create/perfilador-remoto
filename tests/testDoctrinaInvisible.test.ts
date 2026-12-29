@@ -79,3 +79,28 @@ test('review checks contradicting assumptions and refutation fields as well as t
  judgment.sensitiveAssumption='Se asume que la iluminación es insuficiente basándose en la observación diurna.';
  expect(()=>assertDescriptiveSourceScope(product,judgment)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
 });
+
+test('a conditional lighting alternative with a nocturnal refutation test is not a current diagnosis',()=>{
+ const product={objectiveAnswer:'La evidencia permite describir las condiciones visibles.',relations:[],limitations:[]};
+ const judgment={confidence:{reason:'Las imágenes diurnas no acreditan la situación nocturna.'},alternatives:[{explanation:'Si se confirma que las áreas abiertas presentan baja iluminación nocturna, esto podría facilitar condiciones de oportunidad.',weakeningEvidence:'Que las inspecciones nocturnas demuestren una cobertura efectiva del alumbrado público.'}],sensitiveAssumption:'La interpretación depende de comprobar las condiciones en campo.',actions:[]};
+ expect(()=>assertDescriptiveSourceScope(product,judgment)).not.toThrow();
+ judgment.alternatives[0].explanation='Las áreas abiertas presentan baja iluminación nocturna y podrían facilitar condiciones de oportunidad.';
+ expect(()=>assertDescriptiveSourceScope(product,judgment)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+ judgment.alternatives[0].explanation='Si se confirma que las áreas abiertas presentan baja iluminación nocturna, esto podría facilitar condiciones de oportunidad.';judgment.alternatives[0].weakeningEvidence='Una imagen diurna con otro encuadre.';
+ expect(()=>assertDescriptiveSourceScope(product,judgment)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+
+test.each(['Los registros muestran áreas de baja vigilancia natural.','Se observa escasa vigilancia natural en el entorno.','La zona tiene reducida vigilancia natural.','Los comercios generan flujos peatonales cotidianos.','Los servicios generan tránsito vehicular habitual.','La avenida presenta circulación diaria.','Los comercios generan flujos peatonales cotidianos. Se propone verificar los accesos.'])('counts and still photographs cannot establish unmeasured supervision or routine movement: %s',objectiveAnswer=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer,relations:[],limitations:[]})).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+
+test.each(['Los comercios podrían generar flujos peatonales cotidianos, por lo que se requieren aforos para comprobarlo.','No se han medido flujos peatonales cotidianos en el expediente.','Los establecimientos registrados no acreditan flujos peatonales cotidianos.','No se acreditan flujos peatonales cotidianos en este expediente.','No se dispone de aforos para establecer flujos peatonales cotidianos.'])('conditional movement or an explicit measurement gap remains admissible: %s',objectiveAnswer=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer,relations:[],limitations:[]})).not.toThrow();
+});
+
+test.each(['No se acredita baja vigilancia natural con una fotografía estática.','Sin aforos no puede establecerse una mayor afluencia.'])('an explicit intensity measurement gap is not a positive measurement: %s',objectiveAnswer=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer,relations:[],limitations:[]})).not.toThrow();
+});
+test('a measurement denial does not excuse a subsequent positive intensity assertion',()=>{
+ expect(()=>assertDescriptiveSourceScope({objectiveAnswer:'No se acredita una mayor afluencia. El entorno presenta baja vigilancia natural.',relations:[],limitations:[]})).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});

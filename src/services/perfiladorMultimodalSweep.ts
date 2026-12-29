@@ -185,11 +185,13 @@ export function validateOperationalJudgment(v:any,known:Set<string>,restricted=n
  * require their own admitted measurements; neither pictures nor counts replace them. */
 export function assertDescriptiveSourceScope(product:any,judgment?:any){
  const issues:Array<{field:string;reason:string}>=[];
- const check=(text:string,field:string)=>{
+ const check=(text:string,field:string,conditionalInspection=false)=>{
   let reason:string|undefined;
-  if(/\b(?:alta densidad|alta concentraci[oó]n|mayor afluencia|menor vigilancia natural)\b/i.test(text))reason='UNMEASURED_INTENSITY';
+  for(const clause of text.split(/(?<=[.;])\s+|\bpero\b/i))for(const intensity of clause.matchAll(/\b(?:alta densidad|alta concentraci[oó]n|mayor afluencia|menor vigilancia natural|baja vigilancia natural|escasa vigilancia natural|reducida vigilancia natural)\b/gi)){
+   if(!/\b(?:no (?:se )?(?:puede(?:n)?|permite(?:n)?|acredita(?:n)?|demuestra(?:n)?|consta)|no hay evidencia|sin mediciones|sin aforos)\b/i.test(clause.slice(0,intensity.index)))reason='UNMEASURED_INTENSITY';
+  }
   if(/\bDENUE\b.{0,100}\b(?:autorizad[oa]s?|licenciad[oa]s?)\b/i.test(text))reason='DENUE_IS_NOT_LICENSING';
-  if(/(?:alumbrado|iluminaci[oó]n).{0,35}(?:limitad|deficient|reducid|inexistente|insuficient)|(?:baja|falta de|ausencia de)\s+(?:iluminaci[oó]n|alumbrado)/i.test(text)&&!/(?:censal|censo|hist[oó]ric)/i.test(text))reason='CURRENT_LIGHTING_UNVERIFIED';
+  if(/(?:alumbrado|iluminaci[oó]n).{0,35}(?:limitad|deficient|reducid|inexistente|insuficient)|(?:baja|falta de|ausencia de)\s+(?:iluminaci[oó]n|alumbrado)/i.test(text)&&!/(?:censal|censo|hist[oó]ric)/i.test(text)&&!conditionalInspection)reason='CURRENT_LIGHTING_UNVERIFIED';
   // This input contract has aggregate incidence and static photographs, not
   // geolocated incident microdata, traffic counts or behavioural observations.
   // Proposed tests may name the missing behaviour without asserting it.
@@ -197,6 +199,12 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
   if(!conditional&&/(?:delitos?|violencia|hechos delictivos?|inciden(?:tes|cia)).{0,100}(?:puntos espec[ií]ficos|cruces concretos|tramos espec[ií]ficos|forma aislada|recurrente)|(?:puntos espec[ií]ficos|tramos espec[ií]ficos).{0,70}(?:delitos?|violencia)/i.test(text))reason='AGGREGATE_INCIDENCE_HAS_NO_EVENT_LOCATION';
   if(!conditional&&/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)/i.test(text))reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';
   if(reason)issues.push({field,reason});
+  // A later proposal to verify something does not turn an earlier assertion
+  // of habitual movement into an observed flow or traffic count.
+  for(const clause of text.split(/(?<=[.;])\s+|\bpero\b/i)){
+   const movement=clause.match(/\b(?:flujos?|circulaci[oó]n|tr[aá]nsito).{0,35}\b(?:cotidian[oa]s?|diari[oa]s?|habitual(?:es)?)\b/i);
+   if(movement&&!/\b(?:podr[ií]an?|puede|pueden|posible|si se confirma|no (?:permite(?:n)?|demuestra(?:n)?|acredita(?:n)?)|no se (?:ha medido|han medido|mide(?:n)?|acredita(?:n)?|demuestra(?:n)?|dispone de aforos)|sin aforos|sin mediciones)\b/i.test(clause.slice(0,movement.index))){issues.push({field,reason:'UNMEASURED_ROUTINE_FLOW'});break;}
+  }
  };
  check(product.objectiveAnswer,'geointProduct.objectiveAnswer');
  product.relations.forEach((r:any,i:number)=>check(r.statement,'geointProduct.relations.'+i+'.statement'));
@@ -206,7 +214,10 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
  if(judgment){
   check(judgment.confidence.reason,'operationalJudgment.confidence.reason');
   judgment.alternatives.forEach((a:any,i:number)=>{
-   check(a.explanation,'operationalJudgment.alternatives.'+i+'.explanation');
+   // An explicitly conditional hypothesis with a nocturnal refutation test
+   // is not a diagnosis that lighting is currently inadequate.
+   const conditionalInspection=/^\s*Si se confirma\b/i.test(a.explanation)&&/\b(?:podr[ií]an?|puede|posible)\b/i.test(a.explanation)&&/(?:inspecci[oó]n(?:es)?|verificaci[oó]n|comprobaci[oó]n).{0,35}nocturn/i.test(a.explanation+' '+a.weakeningEvidence);
+   check(a.explanation,'operationalJudgment.alternatives.'+i+'.explanation',conditionalInspection);
    check(a.weakeningEvidence,'operationalJudgment.alternatives.'+i+'.weakeningEvidence');
    if(!/\b(?:puede|pueden|podr[ií]an?|posible|hip[oó]tesis|si se confirma)\b/i.test(a.explanation))issues.push({field:'operationalJudgment.alternatives.'+i+'.explanation',reason:'ALTERNATIVE_MUST_BE_CONDITIONAL_NOT_A_NEW_FACT'});
   });

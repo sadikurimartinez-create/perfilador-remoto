@@ -53,3 +53,13 @@ test('real-case rejection categories get explicit final repair directions and mu
  expect(prepared.prompt.trimEnd().endsWith(']')).toBe(true);expect(prepared.prompt).toContain('VERIFICACIÓN FINAL:');
  expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+test('a conditional night-inspection hypothesis survives while unsupported movement and supervision claims are repaired',async()=>{
+ const {prepared,parts}=await input(),bad=draft(true),fixed=draft(true);
+ const alternative={...bad.operationalJudgment.alternatives[1],explanation:'Si se confirma que las áreas abiertas presentan baja iluminación nocturna, esto podría facilitar condiciones de oportunidad.',weakeningEvidence:'Que las inspecciones nocturnas demuestren una cobertura efectiva del alumbrado público.'};bad.operationalJudgment.alternatives[1]=alternative;fixed.operationalJudgment.alternatives[1]=alternative;
+ bad.geointProduct.objectiveAnswer='El entorno tiene áreas de baja vigilancia natural. Los comercios generan flujos peatonales cotidianos.';
+ const fetcher=jest.fn().mockResolvedValueOnce(response(bad)).mockResolvedValueOnce(response(fixed)),output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
+ const review=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
+ expect(review).toContain('UNMEASURED_INTENSITY');expect(review).toContain('UNMEASURED_ROUTINE_FLOW');expect(review).not.toContain('CURRENT_LIGHTING_UNVERIFIED');expect(review).toContain('no acreditan flujos peatonales cotidianos');
+ expect(JSON.parse(output.text).operationalJudgment.alternatives[1]).toEqual(alternative);expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
+});
