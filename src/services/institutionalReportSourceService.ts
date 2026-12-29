@@ -33,7 +33,7 @@ export interface AuthorizedInstitutionalReportSource {
   nativeReviewSources?:NativeReviewSourceProjection;
 }
 type Dependencies = {
-  diagnosticStage?: (stage: 'REPORT_SOURCE_AUTHORIZATION'|'REPORT_SOURCE_PROJECT_READ'|'REPORT_SOURCE_PROJECT_AVAILABILITY'|'REPORT_SOURCE_GEOGRAPHY_RECONCILIATION'|'REPORT_SOURCE_INPUT_PROJECTION'|'REPORT_SOURCE_EVIDENCE_NORMALIZATION'|'REPORT_SOURCE_SERIALIZATION')=>void;
+  diagnosticStage?: (stage: 'REPORT_SOURCE_AUTHORIZATION'|'REPORT_SOURCE_PROJECT_READ'|'REPORT_SOURCE_PROJECT_AVAILABILITY'|'REPORT_SOURCE_GEOGRAPHY_RECONCILIATION'|'REPORT_SOURCE_INPUT_PROJECTION'|'REPORT_SOURCE_EVIDENCE_NORMALIZATION'|'REPORT_SOURCE_SERIALIZATION'|'REPORT_SOURCE_AUTOMATIC_PRODUCT')=>void;
   authorize: typeof authorizeInstitutionalProjectAccess;
   readCycle?:(id:string,session:unknown)=>Promise<unknown>;
   readAutomaticProduct?:(id:string,session:unknown,project:any)=>Promise<unknown>;
@@ -154,7 +154,7 @@ export async function resolveAuthorizedInstitutionalReportSource(input: { projec
   delete project.serverCanonicalCycle;
   delete project.serverAutomaticProduct;
   const automaticReader=deps.readAutomaticProduct??(overrides.readProject?undefined:async(id:string,session:unknown,p:any)=>(await import('./perfiladorAutomaticProductService')).prepareAutomaticPerfiladorProduct(id,session,p,{allowGenerate:input.prepareAutomaticProduct===true}));
-  if(automaticReader&&project.documentGovernance?.module==='Per'){const product=await automaticReader(access.projectId,input.sessionToken,project);if(product){project.serverAutomaticProduct=product;boundStored={stored:boundStored,serverAutomaticProduct:product};}}
+  if(automaticReader&&project.documentGovernance?.module==='Per'){stage('REPORT_SOURCE_AUTOMATIC_PRODUCT');const product=await automaticReader(access.projectId,input.sessionToken,project);if(product){project.serverAutomaticProduct=product;boundStored={stored:boundStored,serverAutomaticProduct:product};}}
   const sourceFingerprint = `sha256:${createHash("sha256").update(serialized(nativeReviewSources?{stored:boundStored,nativeReviewSources}:boundStored)).digest("hex")}`;
   return { projectId: access.projectId, project: JSON.parse(serialized(project)),
     actor: { uid: `user:${access.actor.institutionalUserId}`, displayName: access.actor.username },

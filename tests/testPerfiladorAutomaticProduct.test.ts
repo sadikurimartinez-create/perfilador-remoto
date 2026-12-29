@@ -24,6 +24,12 @@ test('an incomplete module produces precise fields before any model or source wr
  await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toMatchObject({code:'AUTOMATIC_PRODUCT_MODULES_INCOMPLETE',fields:expect.arrayContaining([{field:'report-readiness-hypothesis',code:'MODULE_INCOMPLETE',message:'Guarda el objetivo del estudio.'}])});
  expect(f.deps.generate).not.toHaveBeenCalled();expect(f.db.entries()).toEqual([[root,f.project]]);
 });
+
+test('a source preparation failure retains its original error and identifies the failing phase without writes',async()=>{
+ const f=fixture(),error=Error('FLOW_CONTEXT_CAPACITY');f.deps.context.mockRejectedValue(error);
+ await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toMatchObject({message:'FLOW_CONTEXT_CAPACITY',automaticProductStage:'SAVED_SOURCE_CONTEXT'});
+ expect(f.deps.generate).not.toHaveBeenCalled();expect(f.db.entries()).toEqual([[root,f.project]]);
+});
 test('a source change keeps the previous product and requires a new source-bound result',async()=>{
  const f=fixture(),first=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);f.context.inputFingerprint='b'.repeat(64);const second=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);
  expect(second!.binding.productId).not.toBe(first!.binding.productId);expect(f.files.size).toBe(2);expect(f.deps.generate).toHaveBeenCalledTimes(2);expect(f.db.get(root)).toEqual(f.project);

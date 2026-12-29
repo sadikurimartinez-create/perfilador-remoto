@@ -31,7 +31,8 @@ const fieldIds:Record<string,string>={objective:'report-readiness-hypothesis',ge
 export async function prepareAutomaticPerfiladorProduct(projectId:string,session:unknown,project:any,overrides:Partial<Dependencies>&{allowGenerate?:boolean}={}):Promise<PerfiladorAutomaticProduct|null>{
  const d={...defaults,...overrides};await prepareNativeCanonicalDigest();
  const access=await d.authorize({projectId,sessionToken:session,action:'GENERATE_REPORT'});if(!access.allowed)throw Error('AUTOMATIC_PRODUCT_ACCESS_DENIED');
- const [workflow,context,tasking]=await Promise.all([d.readiness({projectId,session,operation:'READ'}),d.context(projectId,undefined,'report'),d.tasking(projectId)]);
+ const observe=async<T>(stage:string,work:()=>Promise<T>):Promise<T>=>{try{return await work();}catch(error){if(error instanceof Error)Object.assign(error,{automaticProductStage:stage});throw error;}};
+ const [workflow,context,tasking]=await Promise.all([observe('WORKFLOW_READINESS',()=>d.readiness({projectId,session,operation:'READ'})),observe('SAVED_SOURCE_CONTEXT',()=>d.context(projectId,undefined,'report')),observe('CURRENT_TASKING',()=>d.tasking(projectId))]);
  const pending=workflow.steps.filter(s=>!['report','saved'].includes(s.step)).flatMap(s=>s.pending.map(message=>({field:fieldIds[s.step]??'perfilador-step-'+s.step,code:'MODULE_INCOMPLETE',message})));
  if(context.sourceStatuses?.cifa==='IN_PROGRESS')pending.push({field:'perfilador-step-cifa',code:'SOURCE_ACQUISITION_IN_PROGRESS',message:'Concluye el barrido de fuentes abiertas en curso antes de generar el informe.'});
  if(context.sourceStatuses?.wa5==='UNAVAILABLE')pending.push({field:'perfilador-step-cifa',code:'NATIVE_SOURCE_UNAVAILABLE',message:'No se pudo verificar la fuente de WhatsApp vinculada. Revisa su conexión antes de generar el informe; los registros existentes se conservan.'});
