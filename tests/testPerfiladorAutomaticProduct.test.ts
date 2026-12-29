@@ -30,6 +30,13 @@ test('a source preparation failure retains its original error and identifies the
  await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toMatchObject({message:'FLOW_CONTEXT_CAPACITY',automaticProductStage:'SAVED_SOURCE_CONTEXT'});
  expect(f.deps.generate).not.toHaveBeenCalled();expect(f.db.entries()).toEqual([[root,f.project]]);
 });
+
+test('a failed machine proposal is retained in a private immutable audit without entering the report or changing the case',async()=>{
+ const f=fixture();f.deps.generate.mockRejectedValue(Object.assign(Error('MULTIMODAL_REVIEW_INPUT_CAPACITY'),{generationAudit:{initialDraft:'Propuesta privada no validada',feedback:[{field:'geointProduct.objectiveAnswer'}]}}));
+ await expect(prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps)).rejects.toThrow('MULTIMODAL_REVIEW_INPUT_CAPACITY');
+ const attempts=f.db.entries().filter(([path])=>path.includes('/generation_attempts/'));expect(attempts).toHaveLength(1);expect(attempts[0][1]).toMatchObject({status:'FAILED',inputFingerprint:'a'.repeat(64)});
+ const archive=f.files.get((attempts[0][1] as any).storagePath)!;expect(JSON.parse(require('node:zlib').gunzipSync(archive).toString()).generationAudit.initialDraft).toBe('Propuesta privada no validada');expect(f.db.get(root)).toEqual(f.project);
+});
 test('a source change keeps the previous product and requires a new source-bound result',async()=>{
  const f=fixture(),first=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);f.context.inputFingerprint='b'.repeat(64);const second=await prepareAutomaticPerfiladorProduct(id,'TEST_ONLY_SESSION',f.project,f.deps);
  expect(second!.binding.productId).not.toBe(first!.binding.productId);expect(f.files.size).toBe(2);expect(f.deps.generate).toHaveBeenCalledTimes(2);expect(f.db.get(root)).toEqual(f.project);

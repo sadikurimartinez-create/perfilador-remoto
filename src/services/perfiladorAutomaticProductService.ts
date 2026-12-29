@@ -49,14 +49,27 @@ export async function prepareAutomaticPerfiladorProduct(projectId:string,session
   const [bytes]=await bucket.file(reservation.storagePath,{generation:metadata.generation}).download(),raw=gunzipSync(bytes,{maxOutputLength:32*1024*1024});if(digest(raw)!==reservation.sha256)throw Error('AUTOMATIC_PRODUCT_CACHE_INVALID');
   const value=JSON.parse(raw.toString());assertAutomaticProduct(value,projectId);await checkpoint();await d.checkImages(projectId,value.imageBindings);if(value.nativeBacking?.rss)value.nativeBacking.rss=await hydrateRssAnalyticalBacking(projectId,value.nativeBacking.rss,bucket);return value;
  }
+ let auditInput:unknown;
+ const preserveAudit=async(generationAudit:unknown,status:'PROPOSAL_GENERATED'|'FAILED')=>{
+  if(!generationAudit)return undefined;
+  const raw=Buffer.from(JSON.stringify({schema:'AUTOMATIC_GENERATION_PRIVATE_AUDIT_V1',projectId,productId:id,inputFingerprint:context.inputFingerprint,status,input:auditInput,generationAudit}));
+  if(raw.length>8*1024*1024)throw Error('AUTOMATIC_PRIVATE_AUDIT_CAPACITY');
+  const sha256=digest(raw),storagePath=`projects/${projectId}/automatic-report-products/${id}/audits/${owner}/${sha256}.json.gz`,descriptor={schema:'AUTOMATIC_GENERATION_PRIVATE_AUDIT_V1',status,projectId,productId:id,inputFingerprint:context.inputFingerprint,sha256,storagePath,bytes:raw.length,createdAt:new Date(d.now()).toISOString()};
+  await bucket.file(storagePath).save(gzipSync(raw),{resumable:false,preconditionOpts:{ifGenerationMatch:0},contentType:'application/gzip',metadata:{cacheControl:'private,no-store',metadata:{projectId,sha256}}});
+  const journal=db.doc('projects/'+projectId+'/automatic_report_products/'+id+'/generation_attempts/'+owner);
+  await db.runTransaction(async tx=>{if(!(await tx.get(journal)).exists)tx.create(journal,descriptor);});return descriptor;
+ };
  try{
   const imageRows=Array.isArray(project.serverDocumentaryInventory)?project.serverDocumentaryInventory.filter((p:any)=>p.kind==='IMAGE'&&!p.historical).map((p:any)=>({id:p.sourceId,collection:p.collection})):(project.album??[]).filter((p:any)=>!p.deleted&&!p.lifecycleDeletionPending&&!p.replacedByInitialPhotoId).map((p:any)=>({id:p.sourceDocumentId??p.id,collection:p.sourceDocumentId?'documents':'photos'})),queries:any[]=[],bindings:any[]=[];
   if(imageRows.length>64)throw new AutomaticProductError('AUTOMATIC_PRODUCT_IMAGE_CAPACITY',[{field:'report-readiness-evidence',code:'IMAGE_CAPACITY',message:'Las imágenes exceden la capacidad de una solicitud analítica. Todos los originales se conservan; prepara el procesamiento por lotes.'}]);
   for(const row of imageRows){const image=await d.readImage(projectId,row.id,row.collection);bindings.push(image.binding);queries.push({subject:'Responder al objetivo confirmado con los datos guardados.',action:'Depurar ruido, distinguir observaciones, reportes no corroborados y propuestas; cruzar las capas pertinentes sin inventar hechos.',environment:'Síntesis automática del expediente; conservar incertidumbre, límites y verificaciones operativas.',sourceEvidenceId:row.id,imageBase64:image.imageBase64,imageMimeType:image.imageMimeType,storedImageMetadata:image.sourceMetadata});}
   if(!queries.length)queries.push({subject:'Responder al objetivo confirmado.',action:'Depurar y cruzar los módulos guardados con sus límites.',environment:'Producto automático del expediente, sin ejecutar nuevos barridos.'});
   const prepared=await preparePerfiladorMultimodalSweep({queries,caseContext:context},project.canonicalGeography,{automaticProduct:true},perfiladorInterestRadius(project)),parts:any[]=[{text:prepared.prompt}];prepared.images.forEach((image,index)=>parts.push({text:'Imagen IMAGE_'+(index+1)},image));assertBoundedAnalyticalText(parts);
+  auditInput={prompt:prepared.prompt,imageBindings:bindings,sourceAliases:context.aliases,inputFingerprint:context.inputFingerprint,inputSha256:context.inputSha256};
   const check=async()=>{await checkpoint();await d.checkImages(projectId,bindings);};
-  const generated=await d.generate(parts,prepared,{automaticProduct:true,checkpoint:check,governanceContext:{projectId,stage:'report-automatic-six-stages',inputIds:context.sourceIds}}),data=parsePerfiladorMultimodalResult(JSON.parse(generated.text.replace(/```json|```/gi,'').trim()),prepared).data;
+  const generated=await d.generate(parts,prepared,{automaticProduct:true,checkpoint:check,governanceContext:{projectId,stage:'report-automatic-six-stages',inputIds:context.sourceIds}});
+  const generationAudit=await preserveAudit(generated.generationAudit,'PROPOSAL_GENERATED');
+  const clean=generated.text.replace(/```json|```/gi,'').trim(),data=parsePerfiladorMultimodalResult(JSON.parse(clean.slice(clean.indexOf('{'),clean.lastIndexOf('}')+1)),prepared).data;
   if(context.sourceStatuses?.gangs==='PERSISTED_CAPTURE_SNAPSHOT')(data as any).serverSourceDisclosures=['Pandillas se utiliza como una consulta documental guardada. Los cambios posteriores del catálogo impiden atribuirle actualidad; las coincidencias no prueban pertenencia individual, actividad delictiva ni control territorial.'];
   await check();
   const used=new Set(data.sources.map(s=>s.reference).filter((v):v is string=>typeof v==='string')),byAlias=new Map(context.aliases.map(a=>[a.alias,a.sourceId])),records=context.aliasEvidence.map(r=>({id:byAlias.get(r.alias)!,step:r.step as any,path:r.path,kind:r.kind as any,content:r.text}));
@@ -68,7 +81,7 @@ export async function prepareAutomaticPerfiladorProduct(projectId:string,session
   assertAutomaticProduct(value,projectId);const raw=Buffer.from(JSON.stringify(value)),sha=digest(raw),path=`projects/${projectId}/automatic-report-products/${id}/${sha}.json.gz`;
   if(raw.length>32*1024*1024)throw Error('AUTOMATIC_PRODUCT_BACKING_CAPACITY');
   await bucket.file(path).save(gzipSync(raw),{resumable:false,preconditionOpts:{ifGenerationMatch:0},contentType:'application/gzip',metadata:{cacheControl:'private,no-store',metadata:{projectId,sha256:sha}}});
-  await check();await db.runTransaction(async tx=>{const live=(await tx.get(ref)).data();if(live?.owner!==owner||live.status!=='GENERATING')throw Error('AUTOMATIC_PRODUCT_LEASE_CHANGED');tx.set(ref,{schema:AUTOMATIC_PRODUCT_CONTRACT,projectId,id,inputFingerprint:context.inputFingerprint,status:'GENERATED',sha256:sha,storagePath:path,generatedAt:at});});
+  await check();await db.runTransaction(async tx=>{const live=(await tx.get(ref)).data();if(live?.owner!==owner||live.status!=='GENERATING')throw Error('AUTOMATIC_PRODUCT_LEASE_CHANGED');tx.set(ref,{schema:AUTOMATIC_PRODUCT_CONTRACT,projectId,id,inputFingerprint:context.inputFingerprint,status:'GENERATED',sha256:sha,storagePath:path,generatedAt:at,...(generationAudit?{generationAudit}:{})});});
   if(rss)value.nativeBacking.rss=await hydrateRssAnalyticalBacking(projectId,rss,bucket);return value;
- }catch(error){await db.runTransaction(async tx=>{const live=(await tx.get(ref)).data();if(live?.owner===owner&&live.status==='GENERATING')tx.set(ref,{...live,status:'FAILED',leaseUntil:0,errorCode:error instanceof Error&&/^[A-Z0-9_]+$/.test(error.message)?error.message:'AUTOMATIC_PROCESSING_FAILED'});}).catch(()=>{});throw error;}
+ }catch(error){let failureAudit;try{failureAudit=await preserveAudit((error as any)?.generationAudit,'FAILED');}catch{/* Audit transport must not replace the original failure. */}await db.runTransaction(async tx=>{const live=(await tx.get(ref)).data();if(live?.owner===owner&&live.status==='GENERATING')tx.set(ref,{...live,status:'FAILED',leaseUntil:0,errorCode:error instanceof Error&&/^[A-Z0-9_]+$/.test(error.message)?error.message:'AUTOMATIC_PROCESSING_FAILED',...(failureAudit?{generationAudit:failureAudit}:{})});}).catch(()=>{});throw error;}
 }

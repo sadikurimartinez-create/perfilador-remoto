@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="faf3a28f714ba6d373e31b4bbbf8ec5868715f1b947a9bb372acde3db1589643";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="1cf01348f6fa0dc142660ccfcfd4e22a361435ac94416b120822b01d46b47a15";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -159,7 +159,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorAutomaticProductService.ts",
-    "sha256": "ff8d57fd7a06b49d873702580ae521f340621bbb854c04c0a4731dfb98637141"
+    "sha256": "8f9ae4dbfb40206a6e923151c6b2c572b5e1c1a3c1c1b6a0d44c790dc296e411"
+  },
+  {
+    "path": "src/services/perfiladorAutomaticReviewContext.ts",
+    "sha256": "84aad87a2182a4011aef51e60744edf4a6265f5a1719a362211876056bacd7aa"
   },
   {
     "path": "src/services/perfiladorBoundedContext.ts",
@@ -223,11 +227,11 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalGeneration.ts",
-    "sha256": "c67c84da155e0099851616bd3e66abd2610422f837d578c345ef05b1488bce46"
+    "sha256": "986e37fddec0bae6656f5535846af007753ad9de118681a9350d98bafdf2fde4"
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "aa2d7c5f1c7e541776f85947402d9ea6759ee5e6d5af27b04c74c3130aaa6606"
+    "sha256": "09c00167ec153be7b3f2a3cd32e2f7cb762cfd412d7eb6094d52654d7b3579e9"
   },
   {
     "path": "src/services/perfiladorNativeWaSource.ts",
@@ -439,7 +443,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorGovernanceSources.ts",
-    "sha256": "cc5dfc4b58dc002a169309177bb3bb153a5c5cd8d906881f343f375b7900e648"
+    "sha256": "0854a5a4659109e2a5c7cbefdecf576d4c1378ef9afac9c45a3a070abb43dd57"
   },
   {
     "path": "src/utils/perfiladorInstitutionalCut.ts",

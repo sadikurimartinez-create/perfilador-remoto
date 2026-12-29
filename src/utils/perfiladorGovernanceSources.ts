@@ -79,7 +79,7 @@ export const PERFILADOR_GOVERNANCE_SOURCES=[
     "path": "docs/adr-perf/ADENDA-SEIS-ETAPAS-PRODUCTO-AUTOMATICO.md",
     "canonicalization": "UTF8_LF",
     "precedence": "CURRENT_PROFILE_OVERRIDE",
-    "sha256": "516142a902b15f5fbd0de04da2983e9fc120121fc6c7c332d08270cf2e3d160b"
+    "sha256": "73c7a1be649cd070e24a63be5850606486be7be7db385133ac07068b811b5b16"
   },
   {
     "id": "MAN-001-SIX-STAGE-ADDENDUM",
@@ -93,6 +93,6 @@ export const PERFILADOR_GOVERNANCE_SOURCES=[
     "path": "docs/adr-perf/MANUAL-ALGORITMICO-PRODUCTO-AUTOMATICO.md",
     "canonicalization": "UTF8_LF",
     "precedence": "CURRENT_PROFILE_OVERRIDE",
-    "sha256": "7fd8730279bb9913448fd042b1b0710b4b04933c217cc7e5fce921d9920fb8a3"
+    "sha256": "40c4f41a92d015ddd0d07bc00f40e59968d4f5057f175efee17463f347573da8"
   }
 ] as const;
