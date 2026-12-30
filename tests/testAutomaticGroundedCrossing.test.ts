@@ -94,6 +94,13 @@ test('prospective refutation is not a measured flow and cannot excuse factual cl
  expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
 });
 
+test('a proposed lighting census is an inspection while an unsupported installation or factual deficit stays blocked',async()=>{
+ const {prepared}=await input(),p=draft(true),action=p.operationalJudgment.actions[0];
+ for(const purpose of ['Efectuar censo lumínico para revisar cobertura antes de instalar nuevas luminarias.','Realizar censo luminico del alumbrado antes de proponer una intervención.','Realizar medición fotométrica de las luminarias antes de proponer cambios.']){action.purpose=purpose;expect(()=>parsePerfiladorMultimodalResult(p,prepared)).not.toThrow();}
+ for(const purpose of ['Instalar nuevas luminarias en el tramo.','Revisar las obras de instalación de nuevas luminarias.']){action.purpose=purpose;expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');}
+ action.purpose='Efectuar censo lumínico para revisar cobertura antes de instalar nuevas luminarias.';p.operationalJudgment.sensitiveAssumption='La infraestructura de alumbrado presenta deficiencias funcionales nocturnas.';expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+
 test('hashes and contract labels cannot masquerade as factual layer coverage or positive support',async()=>{
  const extra=[{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify('a'.repeat(64))},{alias:'R7',step:'gangs',path:'perfiladorPandillasCross/catalogSnapshotHash',kind:'PERSISTED_SOURCE',text:JSON.stringify('b'.repeat(64))},{alias:'R8',step:'incidence',path:'crimeIncidenceExportContract/analyticalLevel',kind:'PERSISTED_SOURCE',text:JSON.stringify('AGGREGATE_RECORDS')}];
  const {prepared,parts}=await input(extra),bad=draft(true),fixed=draft(true);

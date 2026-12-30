@@ -262,7 +262,7 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
   check(judgment.sensitiveAssumption,'operationalJudgment.sensitiveAssumption');
   judgment.actions.forEach((a:any,i:number)=>{
    for(const k of ['purpose','proportionality'])check(a[k],'operationalJudgment.actions.'+i+'.'+k);
-   if(/luminari|alumbrado|iluminaci[oó]n/i.test(a.purpose)&&!/(?:verific|inspecc|comprob|diagn[oó]stic|condicionad)/i.test(a.purpose))issues.push({field:'operationalJudgment.actions.'+i+'.purpose',reason:'LIGHTING_ACTION_REQUIRES_INSPECTION'});
+   if(/luminari|alumbrado|iluminaci[oó]n/i.test(a.purpose)&&!/(?:verific|inspecc|comprob|diagn[oó]stic|condicionad|censo\s+lum[ií]nic|medici[oó]n\s+fotom[eé]tric)/i.test(a.purpose))issues.push({field:'operationalJudgment.actions.'+i+'.purpose',reason:'LIGHTING_ACTION_REQUIRES_INSPECTION'});
   });
  }
  if(issues.length)throw Object.assign(Error('MULTIMODAL_GEOINT_SCOPE_EXCEEDED'),{field:issues[0].field,reason:issues[0].reason,issues});
