@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="f5418a045cc5c58ed5b0c03e71a736ca1323113570ba6785f92e3270718b72d2";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="39a233bf60bb6aea05a4a9f0b2050f082954f6947c8986ae14143516b755a9ff";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -127,7 +127,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/institutionalPrivateReviewSnapshot.ts",
-    "sha256": "e1e18764b548565571fec8fbf32a795b091e00798ffbecc4645b37fcc6c5e346"
+    "sha256": "8fdf931376dc6bd233b829953643ac77eb16457f7fce6867148fd8beb2212d4c"
   },
   {
     "path": "src/services/institutionalReportAdminRepository.ts",
@@ -267,7 +267,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/scinceContextMaterializationService.ts",
-    "sha256": "2090e9e9c59903f851cd77d90fa356c54dd01773cae1b4d2120a66d3f902bb88"
+    "sha256": "51b744dfd53f1b0c4dffc636b132081a0f4785007d1630ef01125bbc21a8516e"
   },
   {
     "path": "src/services/scinceStoredFreshness.ts",
@@ -390,6 +390,10 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
     "sha256": "61dce5cb1e35434879d7d91691a62a1ef0b2e8230a091b22dfbfcbb578d12413"
   },
   {
+    "path": "src/utils/institutionalReviewValueCodec.ts",
+    "sha256": "5941a34a67c5ccf0eeded3707b6d63de52e3b0b7523dfa082bfbc69a1ff456a1"
+  },
+  {
     "path": "src/utils/institutionalTechnicalBacking.ts",
     "sha256": "df1f5e146c3e1d896c8ed042465537b500edae3937c45627247c0239cbe89236"
   },
@@ -447,7 +451,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorGovernanceSources.ts",
-    "sha256": "a6a34475ad96e7f6fcdef7de525123f009c1bfa0e28e51f3e90947aafdc6797b"
+    "sha256": "0b618d020accb7d424f49479c6b79cfce01f88a4937edf2ffc217c1cbe401451"
   },
   {
     "path": "src/utils/perfiladorInstitutionalCut.ts",

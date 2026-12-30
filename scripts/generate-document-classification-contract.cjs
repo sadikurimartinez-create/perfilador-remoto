@@ -30,6 +30,7 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/prompts/institutionalExploitationPrompt.ts','src/types/perfiladorIntelligenceCycle.ts',
  'src/lib/diagnosticAiTransport.ts','src/lib/googleApiFailureDiagnostic.ts',
  'src/services/institutionalPrivateReviewSnapshot.ts','src/services/institutionalReportAdminRepository.ts','src/services/institutionalReportReviewContextService.ts',
+ 'src/utils/institutionalReviewValueCodec.ts',
  'src/utils/reportDocumentaryInventory.ts','src/utils/reportVisualCoverageError.ts',
  'src/services/institutionalReportSourceService.ts','src/services/institutionalDocumentaryOriginals.ts',
  'src/lib/googlePlaces.ts','src/lib/placesCircleClient.ts','src/lib/placesReviewAnalysis.ts','src/services/placesStudyCriteria.ts',

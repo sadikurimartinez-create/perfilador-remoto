@@ -1,4 +1,5 @@
 const messages:Record<string,[string,string]>={
+ REPORT_REVIEW_SNAPSHOT_LIMIT_EXCEEDED:['El respaldo privado de auditoría excede la capacidad de almacenamiento del informe. Los datos se conservan; se requiere revisar esta capacidad con la referencia indicada antes de reintentar.','institutional-report-downloads'],
  REPORT_REUSE_TIMEOUT:['Se agotó el tiempo para comprobar el informe guardado. El análisis y la clasificación se conservan; reintenta la emisión sin recapturar los módulos.','institutional-report-downloads'],
  CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE:['La síntesis aceptada no cabe completa en los apartados esenciales del ejecutivo. Revisa dictamen, incertidumbre, interpretación y acciones; conserva esta edición y prepara una síntesis más breve en un nuevo ciclo.','canonical-intelligence-cycle'],
  CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED:['Falta el análisis aceptado del ciclo vigente. Abre Revisión analítica, evalúa las fuentes y solicita la aceptación del supervisor; tus datos se conservan.','canonical-intelligence-cycle'],
