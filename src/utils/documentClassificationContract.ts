@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="0e3dd05deac35b41f7db691745dd28a09011c558342f48ccc269267b87e8c38e";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="356d9c00b40821a2f908accb6df963b219edde9080480329c19ad909e4582695";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -39,7 +39,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/lib/gdeltNativeFeeds.ts",
-    "sha256": "0ffe9b318f17c05b36bda3fff6a97929eb8a1af8f8b05fe44e21f757464048a2"
+    "sha256": "66f03c08591fe061b1ff2cf069d110306fef4701a7e031d9e0c62276de842a37"
   },
   {
     "path": "src/lib/gdeltNativeQuery.ts",
