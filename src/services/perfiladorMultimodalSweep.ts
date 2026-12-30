@@ -50,10 +50,10 @@ export function perfiladorGeointResponseSchema(geographyId:string,sourceIds:stri
   }),
  });
 }
-export function validatePerfiladorGeointProduct(value:any,geographyId:string,known:Set<string>,_sourceTexts?:Map<string,string>,sourceRestrictions:Map<string,string>=new Map(),datedImageIds:Set<string>=new Set()){
+export function validatePerfiladorGeointProduct(value:any,geographyId:string,known:Set<string>,_sourceTexts?:Map<string,string>,sourceRestrictions:Map<string,string>=new Map(),datedImageIds:Set<string>=new Set(),options:{deferObjectiveLimit?:boolean}={}){
  const text=(v:unknown,min:number,max:number)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
  const exact=(v:any,keys:string[])=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===[...keys].sort().join('|');
- if(!exact(value,['schema','geographyId','objectiveAnswer','objectiveSourceIds','relations','checks','limitations'])||value.schema!==PERFILADOR_GEOINT_PRODUCT||value.geographyId!==geographyId||!text(value.objectiveAnswer,30,3000)||!Array.isArray(value.objectiveSourceIds)||!value.objectiveSourceIds.length||value.objectiveSourceIds.length>12||new Set(value.objectiveSourceIds).size!==value.objectiveSourceIds.length||value.objectiveSourceIds.some((id:any)=>typeof id!=='string'||!known.has(id))||!Array.isArray(value.relations)||value.relations.length<1||value.relations.length>12||!Array.isArray(value.checks)||value.checks.length>8||!Array.isArray(value.limitations)||!value.limitations.length||value.limitations.length>15||value.limitations.some((v:unknown)=>!text(v,10,700)))throw Error('MULTIMODAL_GEOINT_PRODUCT_INVALID');
+ if(!exact(value,['schema','geographyId','objectiveAnswer','objectiveSourceIds','relations','checks','limitations'])||value.schema!==PERFILADOR_GEOINT_PRODUCT||value.geographyId!==geographyId||!text(value.objectiveAnswer,30,3000)||!Array.isArray(value.objectiveSourceIds)||!value.objectiveSourceIds.length||value.objectiveSourceIds.length>(options.deferObjectiveLimit?64:12)||new Set(value.objectiveSourceIds).size!==value.objectiveSourceIds.length||value.objectiveSourceIds.some((id:any)=>typeof id!=='string'||!known.has(id))||!Array.isArray(value.relations)||value.relations.length<1||value.relations.length>12||!Array.isArray(value.checks)||value.checks.length>8||!Array.isArray(value.limitations)||!value.limitations.length||value.limitations.length>15||value.limitations.some((v:unknown)=>!text(v,10,700)))throw Error('MULTIMODAL_GEOINT_PRODUCT_INVALID');
  const ids=new Set<string>();
  const numbers=(s:string)=>(s.replace(/\b(?:IMAGE_|R|G)\d+\b/g,'').match(/(?<![\p{L}\p{N}_])-?\d+(?:[.,]\d+)*/gu)??[]).map(n=>n.replace(/,/g,''));
  for(const r of value.relations){
@@ -163,11 +163,15 @@ export function parsePerfiladorMultimodalResult(parsed:any,prepared:Awaited<Retu
  // repair request receives the complete feedback; the final gate still rejects
  // all restricted positive support before constructing any printable result.
  const restrictions=options.intermediateDraft||prepared.automaticProduct?new Map<string,string>():prepared.sourceRestrictions;
- const product=validatePerfiladorGeointProduct(parsed.geointProduct,prepared.geography.geographyId,known,prepared.sourceTexts,restrictions,prepared.datedImageIds);
+ // In the private automatic draft, preserve every known citation so the one
+ // machine review can repair the citation count along with semantic issues.
+ // Final parsing below still enforces twelve; no citation is silently sliced.
+ const product=validatePerfiladorGeointProduct(parsed.geointProduct,prepared.geography.geographyId,known,prepared.sourceTexts,restrictions,prepared.datedImageIds,{deferObjectiveLimit:prepared.automaticProduct});
  assertInvisibleDoctrine(JSON.stringify(product));
  const judgment=prepared.final?validateOperationalJudgment(parsed.operationalJudgment,known,restrictions):undefined;
  if(!options.intermediateDraft){
   const issues:Array<{field:string;reason:string}>=[];
+  if(product.objectiveSourceIds.length>12)issues.push({field:'geointProduct.objectiveSourceIds',reason:'OBJECTIVE_REFERENCE_LIMIT'});
   if(product.objectiveSourceIds.some((id:string)=>prepared.sourceRestrictions.has(id)))issues.push({field:'geointProduct.objectiveSourceIds',reason:'SOURCE_NOT_ADMITTED_FOR_FACTUAL_SUPPORT'});
   if(prepared.automaticProduct){
    const refs=(ids:string[],field:string)=>{if(ids.some(id=>prepared.sourceRestrictions.has(id)))issues.push({field,reason:'SOURCE_NOT_ADMITTED_FOR_FACTUAL_SUPPORT'});};

@@ -30,7 +30,7 @@ export async function generatePerfiladorMultimodalDraft(parts:unknown[],prepared
  const initialDraftSha256=createHash('sha256').update(first.text).digest('hex');
  let feedback:unknown[]=[];try{validate(first.text);}catch(error){feedback=(error as any)?.issues??[{field:(error as any)?.field??'response',reason:(error as any)?.reason??(error as Error).message}];}
  if(attempts.length===2){
-  if(feedback.length)throw Object.assign(Error('MULTIMODAL_GROUNDING_REVIEW_REQUIRED'),{attempts,generationAudit:{rejections,initialDraft:first.text,initialGovernance:first.governance,feedback}});
+  if(feedback.length)throw Object.assign(Error('MULTIMODAL_GROUNDING_REVIEW_REQUIRED'),{attempts,generationAudit:{rejections,providerAttempts:attempts,initialDraft:first.text,initialGovernance:first.governance,feedback}});
   return {...first,groundingReview:{status:'NOT_EXECUTED_BUDGET_USED',initialDraftSha256},generationAudit:{rejections,initialDraft:first.text,initialGovernance:first.governance,reviewPrompt:null}};
  }
  // Automatic products use all cited originals and their context, with each
