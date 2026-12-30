@@ -3,13 +3,13 @@ import 'server-only';
 import {createGoogleWebRuntime} from '@/lib/googleWebRuntime';
 import {requestDiagnosticAi,requestGoogleModelWithFailover} from '@/lib/diagnosticAiTransport';
 /** Existing connected Google transports. Optional bounded failover also supports the configured server API connection. */
-export async function generatePerfiladorContext(parts:unknown[],options:{resilient?:boolean;visual?:boolean;fetcher?:typeof fetch;signal?:AbortSignal;checkpoint?:()=>Promise<void>;validateText?:(text:string)=>void;governanceContext?:PerfiladorAiContext;outputSchema?:Record<string,unknown>;maxModelRequests?:number}={}){
+export async function generatePerfiladorContext(parts:unknown[],options:{resilient?:boolean;visual?:boolean;preferredModel?:string;fetcher?:typeof fetch;signal?:AbortSignal;checkpoint?:()=>Promise<void>;validateText?:(text:string)=>void;governanceContext?:PerfiladorAiContext;outputSchema?:Record<string,unknown>;maxModelRequests?:number}={}){
  if(options.signal?.aborted)throw new DOMException('Cancelled','AbortError');
  if(options.maxModelRequests!==undefined&&(!options.resilient||!Number.isSafeInteger(options.maxModelRequests)||options.maxModelRequests<1||options.maxModelRequests>8))throw Error('PERFILADOR_AI_REQUEST_BUDGET_INVALID');
  const parse=(data:any)=>{const candidate=data.candidates?.[0];if(!candidate||candidate.finishReason!=='STOP')throw Error('PERFILADOR_AI_OUTPUT_INCOMPLETE');const text=(candidate.content?.parts??[]).filter((p:any)=>typeof p.text==='string'&&!p.thought).map((p:any)=>p.text).join('').trim();if(!text||Buffer.byteLength(text,'utf8')>256*1024)throw Error('PERFILADOR_AI_OUTPUT_INVALID');return text;};
  const body={systemInstruction:{parts:[{text:PERFILADOR_AI_SYSTEM_INSTRUCTION}]},contents:[{role:'user',parts}],generationConfig:{temperature:0.2,responseMimeType:'application/json',maxOutputTokens:8192,thinkingConfig:{thinkingLevel:'LOW'},...(options.outputSchema?{responseSchema:options.outputSchema}:{})}};
  if(options.resilient){
-  const key=process.env.GEMINI_API_KEY?.trim(),model=(options.visual?(process.env.PERFILADOR_VISUAL_MODEL?.trim()||process.env.PERFILADOR_TEMPORAL_MODEL?.trim()||'gemini-3.5-flash'):(process.env.PERFILADOR_CONTEXT_MODEL?.trim()||'gemini-3.1-flash-lite')).replace(/^models\//,''),deadline=Date.now()+90000;
+  const key=process.env.GEMINI_API_KEY?.trim(),model=(options.preferredModel?.trim()||(options.visual?(process.env.PERFILADOR_VISUAL_MODEL?.trim()||process.env.PERFILADOR_TEMPORAL_MODEL?.trim()||'gemini-3.5-flash'):(process.env.PERFILADOR_CONTEXT_MODEL?.trim()||'gemini-3.1-flash-lite'))).replace(/^models\//,''),deadline=Date.now()+90000;
   const providerAttempts:Array<{provider:string;model:string;httpStatus:number;category:string;validationCode?:string}>=[];
   const invoke=async(endpoint:string,headers:Record<string,string>,provider:string,duration:number)=>{
    // Reserve a native request for the independently configured Cloud transport.

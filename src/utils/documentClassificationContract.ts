@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="fd73a0ee0199520a0945926bdebb97dbf0ebbbfe7943bfa295d05335c946dee3";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="e6e38ea2142aeafa772e558a52ea52226886a72820544be306ccc8773d43c5a8";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -163,7 +163,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorAutomaticReviewContext.ts",
-    "sha256": "98d04979db9355bc1b14aa30c3c70ce985672e173a75b3d92676ceb1654c5e39"
+    "sha256": "26a4bc9995cdd6670dd67a9c87492808e2b7cc5dd54b031d877b9e36fc111dbe"
   },
   {
     "path": "src/services/perfiladorBoundedContext.ts",
@@ -191,7 +191,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorContextGeneration.ts",
-    "sha256": "43fd4c6e0c87598d2be28d288accb5f561d5ba0f5e0d9f3faab7dc543671766c"
+    "sha256": "b5a60a6352d659921a3825cef52e9b48c98bd2c60b1c1994935970d5dd339ffd"
   },
   {
     "path": "src/services/perfiladorContextObservation.ts",
@@ -227,15 +227,19 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalGeneration.ts",
-    "sha256": "6689553c1a5f988f2407c86d67dd418355f46135aefa7d81d6e9773dba13bb81"
+    "sha256": "d1a498de4fd384e2721a6f30ee5fdc3f13adbe3748253dda853fafc4c8049b6c"
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "68be4e3e82bd29c8552b2e4e761495e2557b050b7b3f3861add847598ebc6e8e"
+    "sha256": "7ead50886637689aca54097ba62e6b469427e9d6bc777ef8b84a7a155a6ca424"
   },
   {
     "path": "src/services/perfiladorNativeWaSource.ts",
     "sha256": "8e1e6cc18affa531a0b83e0d29f69de9dfb5b2a25066afad4c538acb0f9d8479"
+  },
+  {
+    "path": "src/services/perfiladorOptionalProposalRetirement.ts",
+    "sha256": "ba7815b9e6f31e85fdc8e769613f2840bf026054383071fe3611af70b426f50a"
   },
   {
     "path": "src/services/perfiladorOrderedContext.ts",
@@ -443,7 +447,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorGovernanceSources.ts",
-    "sha256": "7cc45f67ffdf5973adab428819f1583ae98c8baefbfa48bd9568655b487e5ea7"
+    "sha256": "3d4201e579a3d2523d3af1a9b7f9a3d1e59f710b48a43c60edc6b6d7b8c5d9c6"
   },
   {
     "path": "src/utils/perfiladorInstitutionalCut.ts",

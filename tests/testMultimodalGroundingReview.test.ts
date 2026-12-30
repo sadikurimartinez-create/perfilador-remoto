@@ -14,6 +14,7 @@ test('two-pass review preserves sparse image labels and never approves the draft
  const output=await generatePerfiladorMultimodalDraft(parts,prepared);
  expect(call).toHaveBeenCalledTimes(2);expect(call.mock.calls[1][0].slice(1)).toEqual(parts.slice(1));
  expect(call.mock.calls[1][1].maxModelRequests).toBe(1);expect(output.providerAttempts).toHaveLength(2);
+ expect(call.mock.calls[0][1].preferredModel).toBeUndefined();expect(call.mock.calls[1][1].preferredModel).toBeUndefined();
  expect(output.groundingReview).toMatchObject({status:'COMPLETED',humanReviewRequired:true});expect(output).not.toHaveProperty('certified');
 });
 test('a recovery consumes the second slot, without a third model call',async()=>{

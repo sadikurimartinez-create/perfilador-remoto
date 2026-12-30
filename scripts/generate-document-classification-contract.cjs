@@ -41,6 +41,7 @@ const paths=[...new Set([...JSON.parse(current.slice(start,end+1)).map(item=>ite
  'src/utils/rssReportSupport.ts',
  'src/services/perfiladorAutomaticProductService.ts','src/utils/perfiladorAutomaticProductDocument.ts','src/utils/reportReadyGovernance.ts',
  'src/services/perfiladorAutomaticReviewContext.ts',
+ 'src/services/perfiladorOptionalProposalRetirement.ts',
  'src/services/perfiladorCifaSourceInputs.ts',
  'src/services/perfiladorNativeWaSource.ts',
  'src/services/perfiladorPandillasCrossService.ts',

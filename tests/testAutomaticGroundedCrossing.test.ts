@@ -1,11 +1,11 @@
 jest.mock('server-only',()=>({}),{virtual:true});
 jest.mock('../src/lib/googleWebRuntime',()=>({createGoogleWebRuntime:()=>({project:'synthetic-qa',auth:{getAccessToken:async()=> 'synthetic-token'}})}));
 import {buildCanonicalProjectGeography} from '../src/utils/canonicalProjectGeography';
-import {preparePerfiladorMultimodalSweep,parsePerfiladorMultimodalResult} from '../src/services/perfiladorMultimodalSweep';
+import {preparePerfiladorMultimodalSweep,parsePerfiladorMultimodalResult,packMultimodalQueryContexts} from '../src/services/perfiladorMultimodalSweep';
 import {generatePerfiladorMultimodalDraft} from '../src/services/perfiladorMultimodalGeneration';
 
 const originalEnv={...process.env};
-beforeEach(()=>{process.env.GCP_PROJECT_ID='synthetic-qa';process.env.GCP_CLIENT_EMAIL='synthetic@example.invalid';process.env.GCP_PRIVATE_KEY='synthetic-fixture';delete process.env.GEMINI_API_KEY;});
+beforeEach(()=>{process.env.GCP_PROJECT_ID='synthetic-qa';process.env.GCP_CLIENT_EMAIL='synthetic@example.invalid';process.env.GCP_PRIVATE_KEY='synthetic-fixture';process.env.PERFILADOR_VISUAL_MODEL='gemini-3.5-flash';delete process.env.PERFILADOR_AUTOMATIC_PRODUCT_MODEL;delete process.env.GEMINI_API_KEY;});
 afterEach(()=>{process.env={...originalEnv};});
 async function input(extra:Array<{alias:string;step:string;path:string;kind:string;text:string}>=[]){
  const geography=buildCanonicalProjectGeography({projectId:'qa',geographyId:'geo',type:'INDIVIDUAL',now:1,points:[{lat:21.88,lng:-102.29}]}),steps=['album','scince','denue','incidence','gangs','cifa'];
@@ -26,6 +26,7 @@ test('the actual transport repairs missing layers and a missing cross-module rel
  expect(prepared.prompt).toContain('DOS módulos distintos');
  const output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
  expect(fetcher).toHaveBeenCalledTimes(2);const prompt=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
+ expect(fetcher.mock.calls.every(([url])=>String(url).includes('/models/gemini-3.8-flash:generateContent'))).toBe(true);
  expect(prompt).toContain('ADMITTED_LAYER_NOT_CONTRASTED:album');expect(prompt).toContain('CROSS_MODULE_RELATION_REQUIRED');expect(prompt).toContain('DOS módulos distintos');
  expect(parsePerfiladorMultimodalResult(JSON.parse(output.text),prepared).data.geointProduct.reviewStatus).toBe('MACHINE_GROUNDED');
  expect(output.groundingReview.status).toBe('COMPLETED');expect(output.generationAudit.rejections).toEqual(expect.arrayContaining([expect.objectContaining({stage:'INITIAL_GROUNDING',code:'MULTIMODAL_GEOINT_SCOPE_EXCEEDED'})]));
@@ -88,4 +89,19 @@ test('the complete official census projection remains factual under its historic
  const {prepared}=await input([{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify(census)}]);
  expect(prepared.sourceRestrictions.has('R6')).toBe(false);expect(prepared.admittedLayers.find(layer=>layer.step==='scince')?.sourceIds).toContain('R6');expect(prepared.sourceTexts.get('R6')).toBe(JSON.stringify(census));
  const result=draft(true);result.geointProduct.objectiveSourceIds=result.geointProduct.objectiveSourceIds.map(id=>id==='R1'?'R6':id);expect(()=>parsePerfiladorMultimodalResult(result,prepared)).not.toThrow();
+});
+
+test('a rejected optional relation is retired within the same two requests and both final source gates still pass',async()=>{
+ const {prepared,parts}=await input(),first=draft(true),second=draft(true);second.geointProduct.relations=[{id:'G0',kind:'SPATIAL_OBSERVATION',sourceIds:['R0'],statement:'La imagen muestra una vialidad con circulación constante.',limitation:'El encuadre conserva su alcance original.'},...second.geointProduct.relations];
+ const raw=JSON.stringify(second),fetcher=jest.fn().mockResolvedValueOnce(response(first)).mockResolvedValueOnce(response(second)),output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
+ expect(fetcher).toHaveBeenCalledTimes(2);expect(JSON.parse(output.text).geointProduct.relations).toEqual(first.geointProduct.relations);expect(output.generationAudit.optionalProposalRetirement).toMatchObject({originalText:raw,acceptedText:output.text});expect(output.groundingReview.retiredOptionalProposals).toContainEqual({field:'geointProduct.relations.0.statement',reason:'STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT'});expect(parsePerfiladorMultimodalResult(JSON.parse(output.text),prepared).data.geointProduct.reviewStatus).toBe('MACHINE_GROUNDED');
+});
+test('retiring the only cross-module relation cannot downgrade the required final analysis',async()=>{
+ const {prepared,parts}=await input(),second=draft(true);second.geointProduct.relations[0].statement='Las fuentes muestran una vialidad con circulación constante.';second.geointProduct.relations.push({id:'G2',kind:'SPATIAL_OBSERVATION',sourceIds:['R2'],statement:'El registro documenta un establecimiento dentro del ámbito de consulta.',limitation:'La referencia no acredita actividad ni afluencia actual.'});
+ const fetcher=jest.fn().mockResolvedValueOnce(response(draft(true))).mockResolvedValueOnce(response(second));await expect(generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any})).rejects.toThrow('GOOGLE_AI_UNAVAILABLE');expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('repeated capture instructions are shared without losing sparse image labels, unique instructions or metadata',()=>{
+ const queries=[{id:'QUERY_1',subject:'Objetivo original',action:'Cruzar fuentes originales',environment:'Ámbito declarado',imageId:'IMAGE_1',storedImageMetadata:{captureDate:'2026-01-01'}},{id:'QUERY_2',subject:'Objetivo original',action:'Cruzar fuentes originales',environment:'Ámbito declarado',imageId:null,storedImageMetadata:null},{id:'QUERY_3',subject:'Objetivo original',action:'Cruzar fuentes originales',environment:'Ámbito declarado',imageId:'IMAGE_3',storedImageMetadata:{originalId:'photo-3'}},{id:'QUERY_4',subject:'Objetivo distinto',action:'Otra comprobación',environment:'Otro contexto',imageId:'IMAGE_4',storedImageMetadata:{originalId:'photo-4'}}],before=JSON.stringify(queries),packed=packMultimodalQueryContexts(queries);
+ const decoded=packed.queries.map(({queryContext,...row})=>({...row,...packed.queryContexts[queryContext]}));expect(decoded).toEqual(queries);expect(packed.queryContexts).toHaveLength(2);expect(packed.queries.map(row=>row.imageId)).toEqual(['IMAGE_1',null,'IMAGE_3','IMAGE_4']);expect(JSON.stringify(queries)).toBe(before);
 });
