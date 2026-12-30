@@ -103,7 +103,7 @@ export async function confirmDocumentClassification(input:{projectId:string;modu
  });
  await assertClassificationBasisCurrent(input.projectId,input.sessionToken,row.actorId,row.inputFingerprint,row.imageBindings??[]);return result;
 }
-export async function requireDocumentClassificationDecision(input:{projectId:string;module:ClassificationReviewModule;actorId:string;sessionToken:unknown;decisionId:string;classification:unknown}){
+export async function requireDocumentClassificationDecisionSource(input:{projectId:string;module:ClassificationReviewModule;actorId:string;sessionToken:unknown;decisionId:string;classification:unknown}){
  if(!/^[a-f0-9-]{36}$/.test(input.decisionId))throw Error('CLASSIFICATION_DECISION_REQUIRED');
  const row=(await getInstitutionalAdminDb().doc('document_classification_decisions/'+input.decisionId).get()).data();
  if(!row||row.projectId!==input.projectId||row.module!==input.module||row.policySourcesSha256!==policySourcesSha256||row.classificationPolicySha256!==CLASSIFICATION_POLICY_SHA256)throw Error('CLASSIFICATION_DECISION_REQUIRED');
@@ -111,5 +111,6 @@ export async function requireDocumentClassificationDecision(input:{projectId:str
  if(row.review.policySha256!==CLASSIFICATION_POLICY_SHA256||row.review.validatedBy!==input.actorId||row.review.finalClassification!==accessClassification(input.classification))throw Error('CLASSIFICATION_DECISION_REQUIRED');
  const event={projectId:row.projectId,module:row.module,review:row.review,previousHash:row.previousHash,proposalDigest:row.proposalDigest,modelAttemptId:row.modelAttemptId};if(hash(event)!==row.eventHash)throw Error('CLASSIFICATION_AUDIT_INVALID');
  const attempt=(await getInstitutionalAdminDb().doc('document_classification_attempts/'+row.modelAttemptId).get()).data();if(!attempt||attempt.projectId!==input.projectId||attempt.actorId!==input.actorId||attempt.inputFingerprint!==row.review.inputFingerprint||hash(attempt.proposal)!==row.proposalDigest||attempt.model!==row.review.model||attempt.provider!==row.review.provider||attempt.policySha256!==CLASSIFICATION_POLICY_SHA256)throw Error('CLASSIFICATION_AUDIT_INVALID');
- await assertClassificationBasisCurrent(input.projectId,input.sessionToken,input.actorId,row.review.inputFingerprint,row.imageBindings??[]);return row.review;
+ const source=await assertClassificationBasisCurrent(input.projectId,input.sessionToken,input.actorId,row.review.inputFingerprint,row.imageBindings??[]);return {review:row.review as DocumentClassificationReview,source};
 }
+export async function requireDocumentClassificationDecision(input:Parameters<typeof requireDocumentClassificationDecisionSource>[0]){return (await requireDocumentClassificationDecisionSource(input)).review;}

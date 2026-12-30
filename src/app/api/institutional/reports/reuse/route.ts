@@ -3,7 +3,7 @@ import {cookies} from 'next/headers';
 import {createHash} from 'crypto';
 import {findCurrentClassifiedReport} from '@/services/institutionalReportReuseService';
 import {validAuthorizationId} from '@/services/institutionalAuthorizationProjectionService';
-import {requireDocumentClassificationDecision} from '@/services/documentClassificationService';
+import {requireDocumentClassificationDecisionSource} from '@/services/documentClassificationService';
 import {resolveInstitutionalSessionIdentity} from '@/services/institutionalSessionIdentityService';
 import {requiresAiDocumentClassification} from '@/utils/documentClassificationReview';
 import {DOCUMENT_MODULES,type DocumentModule} from '@/utils/documentGovernance';
@@ -18,8 +18,11 @@ export async function POST(request:Request){
  try{
   const body=JSON.parse((await readBoundedBody(request,4096)).toString('utf8'));
   if(Object.keys(body).sort().join('|')!=='classification|classificationDecisionId|module|projectId'||!validAuthorizationId(body.projectId)||!Object.hasOwn(DOCUMENT_MODULES,body.module)||!requiresAiDocumentClassification(body.module as DocumentModule))throw Error('REPORT_REUSE_INVALID');
-  const reportModule=body.module as 'Per'|'Geo'|'Inu',actor=await resolveInstitutionalSessionIdentity(token),review=await requireDocumentClassificationDecision({projectId:body.projectId,module:reportModule,actorId:actor.institutionalUserId,sessionToken:token,decisionId:body.classificationDecisionId,classification:body.classification});
-  const manifest=await findCurrentClassifiedReport(token,body.projectId,body.classification,undefined,review);
+  const reportModule=body.module as 'Per'|'Geo'|'Inu',actor=await resolveInstitutionalSessionIdentity(token),{review,source}=await requireDocumentClassificationDecisionSource({projectId:body.projectId,module:reportModule,actorId:actor.institutionalUserId,sessionToken:token,decisionId:body.classificationDecisionId,classification:body.classification});
+  // The decision check already verified the complete source and image bindings.
+  // Compare packages against that same request-scoped snapshot instead of
+  // downloading the graph a second time. Downloads retain their own access checks.
+  const manifest=await findCurrentClassifiedReport(token,body.projectId,body.classification,{source:async()=>source},review);
   if(manifest){
    const hash=(v:unknown)=>createHash('sha256').update(canonicalSemanticValue(v)).digest('hex'),db=getInstitutionalAdminDb(),event={projectId:body.projectId,module:reportModule,actorId:actor.institutionalUserId,decisionId:review.decisionId,originalDecisionId:manifest.documentGovernance?.classificationReview?.decisionId??null,packageId:manifest.packageId,packageVersion:manifest.version,manifestSha256:hash(manifest),action:'HUMAN_CLASSIFICATION_REVIEW_REUSED_IMMUTABLE_REPORT'},ref=db.doc('document_classification_reuse_events/'+hash([body.projectId,review.decisionId,manifest.packageId]));
    await db.runTransaction(async tx=>{if(!(await tx.get(ref)).exists)tx.create(ref,{...event,eventHash:hash(event),createdAt:new Date().toISOString()});});

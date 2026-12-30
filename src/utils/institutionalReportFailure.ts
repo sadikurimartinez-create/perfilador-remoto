@@ -1,4 +1,5 @@
 const messages:Record<string,[string,string]>={
+ REPORT_REUSE_TIMEOUT:['Se agotó el tiempo para comprobar el informe guardado. El análisis y la clasificación se conservan; reintenta la emisión sin recapturar los módulos.','institutional-report-downloads'],
  CANONICAL_EXECUTIVE_CONTENT_INCOMPLETE:['La síntesis aceptada no cabe completa en los apartados esenciales del ejecutivo. Revisa dictamen, incertidumbre, interpretación y acciones; conserva esta edición y prepara una síntesis más breve en un nuevo ciclo.','canonical-intelligence-cycle'],
  CYCLE_ANALYSIS_ACCEPTANCE_REQUIRED:['Falta el análisis aceptado del ciclo vigente. Abre Revisión analítica, evalúa las fuentes y solicita la aceptación del supervisor; tus datos se conservan.','canonical-intelligence-cycle'],
  EXECUTIVE_MAP_ASSET_REQUIRED:['No se preparó el mapa ejecutivo limpio de esta geografía. Reintenta la preparación visual; no se sustituyó por un mapa con puntos de establecimientos.','institutional-report-downloads'],
