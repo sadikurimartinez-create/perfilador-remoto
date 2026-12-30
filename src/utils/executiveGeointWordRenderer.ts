@@ -379,13 +379,13 @@ function doctrinalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOp
  const selection=model.technicalMetadata.operationalSelection,g=options.documentGovernance;
  if(selection?.profile!=='DOCTRINAL_8_12_V1'||!selection.pages||!g||!options.documentEmblems)throw Error('OPERATIONAL_EXECUTIVE_GOVERNANCE_REQUIRED');
  const out:any[]=[],p=(t:string,bold=false)=>{assertInvisibleDoctrine(t);return paragraph(t,{size:20,bold,spacingAfter:85,preserveText:true});};
- const title=(t:string)=>paragraph(t,{bold:true,size:26,color:'142E48',spacingAfter:130,preserveText:true});
+ const title=(t:string,page?:number)=>new Paragraph({spacing:{after:130},keepNext:true,children:[new Bookmark({id:reportBookmark(page===undefined?'doctrinal_index':'doctrinal_'+page),children:[new TextRun({text:t,font:'Arial',bold:true,size:26,color:'142E48'})]})]});
  for(const page of selection.pages){
   if(page.number>1)out.push(new Paragraph({children:[new PageBreak()]}));
   if(page.number===1){
    out.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:60},children:[options.documentEmblems.sspe,options.documentEmblems.ceipol,options.documentEmblems.module].flatMap((data,i)=>[...(i?[new TextRun('        ')]:[]),new ImageRun({type:'png',data,transformation:{width:40,height:40}})])}));
   }
-  out.push(title(page.title));
+  out.push(title(page.title,page.number));
   if(page.number===1){
    out.push(p(`Número de expediente: ${g.folio}`,true));
    const control=documentCoverFields(g).filter(([label])=>label!=='Folio del expediente');
@@ -408,6 +408,14 @@ function doctrinalBody(model:ExecutiveGeointReportDocumentModel,options:RenderOp
    out.push(p('Cada imagen documenta lo visible en su toma. Fecha, ubicación, declaración del analista e interpretación se conservan diferenciadas en el anexo; no se infieren recurrencia ni condiciones nocturnas de una fotografía diurna.'));
   }else if(page.number!==2){for(const id of page.visualIds){const v=model.visualPlacements.find(v=>v.visualId===id)!;out.push(...renderVisualPlacement(v,options.visualAssetsById,audit,true,320,true));}}
   for(const note of page.notes)out.push(p(note));
+  if(page.number===1){
+   out.push(new Paragraph({children:[new PageBreak()]}),title('Índice'));
+   for(const entry of selection.pages){
+    const anchor=reportBookmark('doctrinal_'+entry.number);
+    out.push(new Paragraph({spacing:{after:180},tabStops:[{type:TabStopType.RIGHT,position:8800}],children:[new InternalHyperlink({anchor,children:[new TextRun({text:entry.number===1?'Síntesis y dictamen operativo':entry.title,font:'Arial',size:21})]}),new TextRun('\t'),new PageReference(anchor)]}));
+   }
+   out.push(p('El anexo técnico se entrega por separado en la misma versión. Conserva el catálogo visual completo, las distribuciones y los localizadores del respaldo documental.'));
+  }
  }
  return out;
 }
