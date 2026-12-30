@@ -231,8 +231,14 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
   // a test to obtain, not an assertion that its result already exists. Only
   // the prefix of this particular claim can establish that scope.
   const prospectiveRefutation=(prefix:string)=>/^operationalJudgment\.alternatives\.\d+\.weakeningEvidence$/.test(field)&&/(?:inspecci[oó]n(?:es)?|aforos?|observaciones|recorridos)(?:\s+[a-záéíóúñ]+){0,3}\s+que\s+(?:acredite[n]?|demuestre[n]?|confirme[n]?|documente[n]?)[^.;]{0,120}$/i.test(prefix);
-  const behaviour=text.match(/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)|(?:mayor|menor)\s+(?:circulaci[oó]n|tr[aá]nsito|flujo)/i);
-  if(!conditional&&behaviour&&!prospectiveRefutation(text.slice(0,behaviour.index)))reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';
+  for(const behaviour of text.matchAll(/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)|(?:mayor|menor)\s+(?:circulaci[oó]n|tr[aá]nsito|flujo)/gi)){
+   const prefix=text.slice(0,behaviour.index),clause=prefix.split(/[.;]|\bpero\b/i).at(-1)??'';
+   // A visible obstruction constraining physical pedestrian continuity is
+   // not an observation of sustained pedestrian throughput. This exception
+   // applies to that exact claim; another flow claim is still checked.
+   const constrainedContinuity=/^(?:circulaci[oó]n|tr[aá]nsito)\s+peatonal\s+continu[oa]$/i.test(behaviour[0])&&/\b(?:aceras?|banquetas?|obras?|barreras?|obst[aá]culos?)\b.{0,100}\b(?:restring\w*|interrump\w*|obstaculiz\w*|limit\w*)\s+(?:la|el)\s*$/i.test(clause);
+   if(!conditional&&!constrainedContinuity&&!prospectiveRefutation(prefix)){reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';break;}
+  }
   if(reason)issues.push({field,reason});
   // A later proposal to verify something does not turn an earlier assertion
   // of habitual movement into an observed flow or traffic count.

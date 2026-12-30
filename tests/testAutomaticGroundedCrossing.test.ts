@@ -101,6 +101,12 @@ test('a proposed lighting census is an inspection while an unsupported installat
  action.purpose='Efectuar censo lumínico para revisar cobertura antes de instalar nuevas luminarias.';p.operationalJudgment.sensitiveAssumption='La infraestructura de alumbrado presenta deficiencias funcionales nocturnas.';expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
 });
 
+test('visible barriers constrain physical continuity without asserting measured pedestrian throughput',async()=>{
+ const {prepared}=await input(),p=draft(true);
+ p.geointProduct.objectiveAnswer='Las imágenes muestran ocupación de aceras por actividades comerciales y zonas de obra que restringen la circulación peatonal continua.';expect(()=>parsePerfiladorMultimodalResult(p,prepared)).not.toThrow();
+ for(const text of ['Las imágenes muestran circulación peatonal continua.','Las obras generan circulación peatonal continua.','Las zonas de obra que restringen la circulación peatonal continua presentan mayor flujo vehicular.','Las obras restringen la circulación vehicular constante.']){p.geointProduct.objectiveAnswer=text;expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');}
+});
+
 test('hashes and contract labels cannot masquerade as factual layer coverage or positive support',async()=>{
  const extra=[{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify('a'.repeat(64))},{alias:'R7',step:'gangs',path:'perfiladorPandillasCross/catalogSnapshotHash',kind:'PERSISTED_SOURCE',text:JSON.stringify('b'.repeat(64))},{alias:'R8',step:'incidence',path:'crimeIncidenceExportContract/analyticalLevel',kind:'PERSISTED_SOURCE',text:JSON.stringify('AGGREGATE_RECORDS')}];
  const {prepared,parts}=await input(extra),bad=draft(true),fixed=draft(true);
