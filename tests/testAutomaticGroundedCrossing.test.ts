@@ -38,16 +38,17 @@ test('a rejected second response retains exact failed fields and its private con
  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-test('an overlong objective citation list is repaired together with grounding, never truncated or accepted as final',async()=>{
- const extra=Array.from({length:7},(_,i)=>({alias:'R'+(i+6),step:'denue',path:'denue/observations/'+i,kind:'PERSISTED_SOURCE',text:JSON.stringify({text:'Registro económico documentado.'})}));
- const {prepared,parts}=await input(extra),first=draft(true),fixed=draft(true);first.geointProduct.objectiveSourceIds=Array.from({length:13},(_,i)=>'R'+i);
- expect(()=>parsePerfiladorMultimodalResult(first,prepared,{intermediateDraft:true})).not.toThrow();
- expect(()=>parsePerfiladorMultimodalResult(first,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+test('the complete automatic product preserves sixteen factual supports without changing local-sweep limits or trusting unknown citations',async()=>{
+ const extra=Array.from({length:60},(_,i)=>({alias:'R'+(i+6),step:'denue',path:'denue/observations/'+i,kind:'PERSISTED_SOURCE',text:JSON.stringify({text:'Registro económico documentado.'})}));
+ const {prepared,parts}=await input(extra),first=draft(true),fixed=draft(true);first.geointProduct.objectiveSourceIds=Array.from({length:13},(_,i)=>'R'+i);fixed.geointProduct.objectiveSourceIds=Array.from({length:16},(_,i)=>'R'+i);
+ expect(()=>parsePerfiladorMultimodalResult(fixed,prepared)).not.toThrow();
+ expect(()=>parsePerfiladorMultimodalResult(fixed,{...prepared,automaticProduct:false})).toThrow('MULTIMODAL_GEOINT_PRODUCT_INVALID');
  const fetcher=jest.fn().mockResolvedValueOnce(response(first)).mockResolvedValueOnce(response(fixed)),output=await generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:fetcher as any});
  const review=JSON.parse(fetcher.mock.calls[1][1].body).contents[0].parts[0].text;
- expect(review).toContain('OBJECTIVE_REFERENCE_LIMIT');expect(review).toContain('como máximo doce');expect(review).toContain('R12');expect(output.generationAudit.initialDraft).toBe(JSON.stringify(first));expect(JSON.parse(output.text).geointProduct.objectiveSourceIds).toEqual(fixed.geointProduct.objectiveSourceIds);expect(fetcher).toHaveBeenCalledTimes(2);
- const invalid=jest.fn().mockResolvedValueOnce(response(first)).mockResolvedValueOnce(response(first));
- await expect(generatePerfiladorMultimodalDraft(parts,prepared,{automaticProduct:true,fetcher:invalid as any})).rejects.toMatchObject({message:'GOOGLE_AI_UNAVAILABLE'});expect(invalid).toHaveBeenCalledTimes(2);
+ expect(review).toContain('R12');expect(output.generationAudit.initialDraft).toBe(JSON.stringify(first));expect(JSON.parse(output.text).geointProduct.objectiveSourceIds).toEqual(fixed.geointProduct.objectiveSourceIds);expect(fetcher).toHaveBeenCalledTimes(2);
+ fixed.geointProduct.objectiveSourceIds=Array.from({length:65},(_,i)=>'R'+i);expect(()=>parsePerfiladorMultimodalResult(fixed,prepared)).toThrow('MULTIMODAL_GEOINT_PRODUCT_INVALID');
+ fixed.geointProduct.objectiveSourceIds=['R0','R0'];expect(()=>parsePerfiladorMultimodalResult(fixed,prepared)).toThrow('MULTIMODAL_GEOINT_PRODUCT_INVALID');
+ fixed.geointProduct.objectiveSourceIds=['R999'];expect(()=>parsePerfiladorMultimodalResult(fixed,prepared,{intermediateDraft:true})).toThrow('MULTIMODAL_GEOINT_PRODUCT_INVALID');
 });
 
 test('structural failures in the initial native attempts also retain private rejection diagnostics',async()=>{
