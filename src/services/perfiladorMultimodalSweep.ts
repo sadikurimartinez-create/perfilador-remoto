@@ -237,7 +237,10 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
    // not an observation of sustained pedestrian throughput. This exception
    // applies to that exact claim; another flow claim is still checked.
    const constrainedContinuity=/^(?:circulaci[oó]n|tr[aá]nsito)\s+peatonal\s+continu[oa]$/i.test(behaviour[0])&&/\b(?:aceras?|banquetas?|obras?|barreras?|obst[aá]culos?)\b.{0,100}\b(?:restring\w*|interrump\w*|obstaculiz\w*|limit\w*)\s+(?:la|el)\s*$/i.test(clause);
-   if(!conditional&&!constrainedContinuity&&!prospectiveRefutation(prefix)){reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';break;}
+   // A modal about another condition, later in this sentence or paragraph,
+   // cannot certify that this movement has been observed or measured.
+   const qualifiedClaim=/\b(?:podr[ií]an?|pueden?|posible|hip[oó]tesis|verificar|comprobar|confirmar|si se confirma|no (?:se )?(?:permite[n]?|demuestra[n]?|acredita[n]?|mide[n]?)|no hay evidencia|sin (?:evidencia|aforos?|mediciones))\b/i.test(clause)||/^\s+(?:podr[ií]an?|pueden?)\s+(?:existir|presentarse|registrarse|verificarse|comprobarse|confirmarse)\b/i.test(text.slice(behaviour.index!+behaviour[0].length));
+   if(!qualifiedClaim&&!constrainedContinuity&&!prospectiveRefutation(prefix)){reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';break;}
   }
   if(reason)issues.push({field,reason});
   // A later proposal to verify something does not turn an earlier assertion
