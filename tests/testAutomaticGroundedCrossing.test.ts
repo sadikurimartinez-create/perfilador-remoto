@@ -66,6 +66,21 @@ test('a conditional night-inspection hypothesis survives while unsupported movem
  expect(JSON.parse(output.text).operationalJudgment.alternatives[1]).toEqual(alternative);expect(output.groundingReview.status).toBe('COMPLETED');expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+test('prospective refutation is not a measured flow and cannot excuse factual claims elsewhere',async()=>{
+ const {prepared}=await input(),p=draft(true),future='Evidencia de recorridos preventivos continuos o inspecciones que acrediten libre tránsito peatonal continuo sin incidentes hacia el arroyo vehicular.';
+ p.operationalJudgment.alternatives[0].weakeningEvidence=future;
+ expect(()=>parsePerfiladorMultimodalResult(p,prepared)).not.toThrow();
+ p.operationalJudgment.alternatives[0].weakeningEvidence='Las inspecciones acreditan libre tránsito peatonal continuo en el tramo.';
+ expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+ p.operationalJudgment.alternatives[0].weakeningEvidence=future;
+ p.geointProduct.objectiveAnswer='El contexto sustenta patrullaje preventivo focalizado en los corredores de mayor circulación, sin generalizar el riesgo a todo el polígono.';
+ p.operationalJudgment.sensitiveAssumption='Se asume que la visibilidad nocturna decae de forma crítica frente a lo observado de día; una inspección técnica refutaría la necesidad de intervención.';
+ try{parsePerfiladorMultimodalResult(p,prepared);throw Error('EXPECTED_REJECTION');}catch(e){expect((e as any).issues).toEqual(expect.arrayContaining([{field:'geointProduct.objectiveAnswer',reason:'STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT'},{field:'operationalJudgment.sensitiveAssumption',reason:'CURRENT_LIGHTING_UNVERIFIED'}]));expect((e as any).issues).not.toEqual(expect.arrayContaining([expect.objectContaining({field:'operationalJudgment.alternatives.0.weakeningEvidence'})]));}
+ p.geointProduct.objectiveAnswer=draft(true).geointProduct.objectiveAnswer;
+ p.operationalJudgment.sensitiveAssumption='Se asume que la infraestructura de alumbrado visible en el día presenta deficiencias funcionales nocturnas; una inspección técnica refutaría la intervención.';
+ expect(()=>parsePerfiladorMultimodalResult(p,prepared)).toThrow('MULTIMODAL_GEOINT_SCOPE_EXCEEDED');
+});
+
 test('hashes and contract labels cannot masquerade as factual layer coverage or positive support',async()=>{
  const extra=[{alias:'R6',step:'scince',path:'scinceNamedReview/snapshotFingerprint',kind:'PERSISTED_SOURCE',text:JSON.stringify('a'.repeat(64))},{alias:'R7',step:'gangs',path:'perfiladorPandillasCross/catalogSnapshotHash',kind:'PERSISTED_SOURCE',text:JSON.stringify('b'.repeat(64))},{alias:'R8',step:'incidence',path:'crimeIncidenceExportContract/analyticalLevel',kind:'PERSISTED_SOURCE',text:JSON.stringify('AGGREGATE_RECORDS')}];
  const {prepared,parts}=await input(extra),bad=draft(true),fixed=draft(true);

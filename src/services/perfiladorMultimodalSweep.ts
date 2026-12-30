@@ -30,7 +30,7 @@ export function perfiladorGeointResponseSchema(geographyId:string,sourceIds:stri
   ...(final?{operationalJudgment:object({
    confidence:object({level:{type:'STRING',enum:['BAJO','MEDIO']},reason:string('Razón breve de confianza basada en calidad, actualidad, convergencia y brechas. No probabilidad ni certeza numérica.')}),
    alternatives:array(object({explanation:string('Explicación principal o alternativa cualitativa, hasta 400 caracteres.'),kind:{type:'STRING',enum:['MAIN','ALTERNATIVE','NULL']},sourceIds:array(string('IMAGE_n o R de soporte o de la brecha, no doctrina.'),6,1),weakeningEvidence:string('Evidencia que debilita la explicación o brecha concreta de refutación, hasta 300 caracteres.')}),3,2),
-   sensitiveAssumption:string('Supuesto sensible y señal observable que cambiaría el juicio; hasta 450 caracteres.'),
+   sensitiveAssumption:string('Premisa pendiente sobre vigencia o comparabilidad y señal observable que cambiaría el juicio; hasta 450 caracteres. No asumir déficit nocturno, flujo ni supervisión no medidos.'),
    actions:array(object({kind:{type:'STRING',enum:['POLICIAL','SITUACIONAL','INTERINSTITUCIONAL']},sourceIds:array(string('IMAGE_n o R que sustenta la propuesta.'),6,1),place:string('Lugar documentado o ámbito de verificación; hasta 160 caracteres.'),time:string('Horario documentado o pendiente de confirmación; hasta 120 caracteres.'),responsible:string('Área responsable propuesta; hasta 120 caracteres.'),purpose:string('Acción, mecanismo preventivo y finalidad; hasta 300 caracteres.'),proportionality:string('Alcance proporcional; hasta 160 caracteres.'),measure:string('Criterio observable de cumplimiento; hasta 180 caracteres.')}),3,1),
   })}:{}),
   geointProduct:object({
@@ -218,19 +218,24 @@ export function assertDescriptiveSourceScope(product:any,judgment?:any){
    if(!/\b(?:no (?:se )?(?:puede(?:n)?|permite(?:n)?|acredita(?:n)?|demuestra(?:n)?|consta)|no hay evidencia|sin mediciones|sin aforos)\b/i.test(clause.slice(0,intensity.index)))reason='UNMEASURED_INTENSITY';
   }
   if(/\bDENUE\b.{0,100}\b(?:autorizad[oa]s?|licenciad[oa]s?)\b/i.test(text))reason='DENUE_IS_NOT_LICENSING';
-  if(/(?:alumbrado|iluminaci[oó]n).{0,35}(?:limitad|deficient|reducid|inexistente|insuficient)|(?:baja|falta de|ausencia de)\s+(?:iluminaci[oó]n|alumbrado)/i.test(text)&&!/(?:censal|censo|hist[oó]ric)/i.test(text)&&!conditionalInspection)reason='CURRENT_LIGHTING_UNVERIFIED';
+  if(/(?:alumbrado|iluminaci[oó]n).{0,35}(?:limitad|deficien|reducid|inexistente|insuficient)|(?:baja|falta de|ausencia de)\s+(?:iluminaci[oó]n|alumbrado)|visibilidad nocturna.{0,35}(?:decae|disminuye|deficien|insuficient)/i.test(text)&&!/(?:censal|censo|hist[oó]ric)/i.test(text)&&!conditionalInspection)reason='CURRENT_LIGHTING_UNVERIFIED';
   // This input contract has aggregate incidence and static photographs, not
   // geolocated incident microdata, traffic counts or behavioural observations.
   // Proposed tests may name the missing behaviour without asserting it.
   const conditional=/\b(?:podr[ií]an?|puede|pueden|posible|hip[oó]tesis|verificar|comprobar|confirmar|no permite|no demuestra|sin evidencia)\b/i.test(text);
   if(!conditional&&/(?:delitos?|violencia|hechos delictivos?|inciden(?:tes|cia)).{0,100}(?:puntos espec[ií]ficos|cruces concretos|tramos espec[ií]ficos|forma aislada|recurrente)|(?:puntos espec[ií]ficos|tramos espec[ií]ficos).{0,70}(?:delitos?|violencia)/i.test(text))reason='AGGREGATE_INCIDENCE_HAS_NO_EVENT_LOCATION';
-  if(!conditional&&/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)/i.test(text))reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';
+  // A prospective, subjunctive inspection in the typed refutation field is
+  // a test to obtain, not an assertion that its result already exists. Only
+  // the prefix of this particular claim can establish that scope.
+  const prospectiveRefutation=(prefix:string)=>/^operationalJudgment\.alternatives\.\d+\.weakeningEvidence$/.test(field)&&/(?:inspecci[oó]n(?:es)?|aforos?|observaciones|recorridos)(?:\s+[a-záéíóúñ]+){0,3}\s+que\s+(?:acredite[n]?|demuestre[n]?|confirme[n]?|documente[n]?)[^.;]{0,120}$/i.test(prefix);
+  const behaviour=text.match(/(?:circulaci[oó]n|tr[aá]nsito|flujo).{0,25}(?:constante|continu[oa]|permanente)|obliga(?:ndo|n|r)?.{0,60}(?:calzada|arroyo vehicular)|(?:mayor|menor)\s+(?:circulaci[oó]n|tr[aá]nsito|flujo)/i);
+  if(!conditional&&behaviour&&!prospectiveRefutation(text.slice(0,behaviour.index)))reason='STATIC_PHOTO_HAS_NO_BEHAVIOURAL_MEASUREMENT';
   if(reason)issues.push({field,reason});
   // A later proposal to verify something does not turn an earlier assertion
   // of habitual movement into an observed flow or traffic count.
   for(const clause of text.split(/(?<=[.;])\s+|\bpero\b/i)){
    const movement=clause.match(/\b(?:flujos?|circulaci[oó]n|tr[aá]nsito).{0,35}\b(?:cotidian[oa]s?|diari[oa]s?|habitual(?:es)?)\b/i);
-   if(movement&&!/\b(?:podr[ií]an?|puede|pueden|posible|si se confirma|no (?:permite(?:n)?|demuestra(?:n)?|acredita(?:n)?)|no se (?:ha medido|han medido|mide(?:n)?|acredita(?:n)?|demuestra(?:n)?|dispone de aforos)|sin aforos|sin mediciones)\b/i.test(clause.slice(0,movement.index))){issues.push({field,reason:'UNMEASURED_ROUTINE_FLOW'});break;}
+   if(movement&&!prospectiveRefutation(clause.slice(0,movement.index))&&!/\b(?:podr[ií]an?|puede|pueden|posible|si se confirma|no (?:permite(?:n)?|demuestra(?:n)?|acredita(?:n)?)|no se (?:ha medido|han medido|mide(?:n)?|acredita(?:n)?|demuestra(?:n)?|dispone de aforos)|sin aforos|sin mediciones)\b/i.test(clause.slice(0,movement.index))){issues.push({field,reason:'UNMEASURED_ROUTINE_FLOW'});break;}
    const pointPremise=clause.match(/\b(?:recurrencia|reiteraci[oó]n|repetici[oó]n)\s+de\s+(?:detenciones|aseguramientos|delitos|reportes).{0,60}\b(?:zonas|cruces|puntos|tramos)\b|\b(?:cruces|puntos|tramos|zonas)\s+con\s+(?:mayor|menor)\s+(?:registro|n[uú]mero|recurrencia).{0,35}\b(?:reportes|delitos|detenciones|aseguramientos|incidencia)\b/i);
    if(pointPremise&&!/(?:no (?:se )?(?:puede|permite|acredita|demuestra)|sin (?:ubicaciones|registros geolocalizados)|(?:verificar|comprobar) si (?:existe[n]? )?|si se confirma (?:la |una )?)\s*$/i.test(clause.slice(0,pointPremise.index))){issues.push({field,reason:'UNVERIFIED_POINT_EVENT_PREMISE'});break;}
   }

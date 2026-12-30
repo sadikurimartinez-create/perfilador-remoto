@@ -1,5 +1,5 @@
 // Generated from the exact report source. Run node scripts/generate-document-classification-contract.cjs after a document contract change.
-export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="e6e38ea2142aeafa772e558a52ea52226886a72820544be306ccc8773d43c5a8";
+export const DOCUMENT_CLASSIFICATION_CONTRACT_SHA256="918c266dbf585779521cdf7914e8ff4b89d062ac0b6ac0fbac64b7a2f18b392b";
 export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   {
     "path": "src/app/api/perfilador/assistant/route.ts",
@@ -163,7 +163,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorAutomaticReviewContext.ts",
-    "sha256": "26a4bc9995cdd6670dd67a9c87492808e2b7cc5dd54b031d877b9e36fc111dbe"
+    "sha256": "966cfa4f7309d073ed78bf19dae10b06dfbaff6baf8d22f822856a06427ac5e7"
   },
   {
     "path": "src/services/perfiladorBoundedContext.ts",
@@ -231,7 +231,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/services/perfiladorMultimodalSweep.ts",
-    "sha256": "7ead50886637689aca54097ba62e6b469427e9d6bc777ef8b84a7a155a6ca424"
+    "sha256": "b1acdd345e9614db975a9cf1af499260b93e6fd9419ba328ba65a14628b0b9d2"
   },
   {
     "path": "src/services/perfiladorNativeWaSource.ts",
@@ -447,7 +447,7 @@ export const DOCUMENT_CLASSIFICATION_CONTRACT_SOURCES=[
   },
   {
     "path": "src/utils/perfiladorGovernanceSources.ts",
-    "sha256": "3d4201e579a3d2523d3af1a9b7f9a3d1e59f710b48a43c60edc6b6d7b8c5d9c6"
+    "sha256": "627ecac5d318c5dfb00ddb1142ae5ddfdc20797fc56049b96c0700f86bd5c927"
   },
   {
     "path": "src/utils/perfiladorInstitutionalCut.ts",
