@@ -111,6 +111,28 @@ integration('Pandillas WhatsApp on isolated Firestore with real transactions',()
   const worker=createPandillasWhatsappWorker({database:()=>db,now:()=>clock,operations});expect((await worker.tick(randomUUID())).status).toBe('IDLE');expect((await db.collection('pandillasWaRuns').get()).size).toBe(0);
   clock=new Date('2026-12-16T11:00:00Z');expect((await worker.tick(randomUUID())).status).toBe('SUCCEEDED');await worker.tick(randomUUID());expect((await db.collection('pandillasWaRuns').get()).size).toBe(1);expect((await db.doc('pandillas/gang-a').get()).data()!.integrantes).toHaveLength(0);
  });
+ test('historic archived photo-only messages remain candidates outside the recent bridge window and survive incorporation',async()=>{
+  const f=await seed(),anchor=f.sources[0],photoSource={...source(),groupId:anchor.groupId,sourceSentAt:'2026-12-16T10:00:02.000Z',text:'Imagen reportada; confirmar con el analista.',media:[{assetId:randomUUID(),mimeType:'image/jpeg',state:'READY',sourceSentAt:'2026-12-16T10:00:02.000Z',receivedAt:'2026-12-16T10:00:08.987Z'}]};
+  await db.doc('pandillasWaMessageContext/'+anchor.groupId+'/messages/'+photoSource.id).create(photoSource);
+  const boundary={...source(),groupId:anchor.groupId,sourceSentAt:'2026-12-16T10:00:03.000Z',text:'Otro asunto',media:[]};
+  await db.doc('pandillasWaMessageContext/'+anchor.groupId+'/messages/'+boundary.id).create(boundary);
+  const unrelated={...photoSource,id:randomUUID(),sourceSentAt:'2026-12-16T10:00:04.000Z',media:[{...photoSource.media[0],assetId:randomUUID()}]};
+  await db.doc('pandillasWaMessageContext/'+anchor.groupId+'/messages/'+unrelated.id).create(unrelated);
+  const review=service({operations:async()=>({messages:[]})}),context=await review.relatedPhotos('first',f.id);
+  expect(context.candidates).toHaveLength(1);expect(context.candidates[0]).toMatchObject({sourceMessageId:photoSource.id,receivedAt:photoSource.media[0].receivedAt,relation:'AFTER'});
+  const choice={fieldIds:['age'],mediaAssetIds:[],memberPhotoCount:1,memberPhotos:[{assetId:photoSource.media[0].assetId,sourceMessageId:photoSource.id,kind:'MEMBER_LEFT' as const}],photoContextId:context.contextId,target:{mode:'EXISTING' as const,gangId:'gang-a',memberMode:'NEW' as const,name:'Persona Prueba'}};
+  const preview=await review.prepare('first',f.id,1,choice);await review.apply('first',preview.planId);
+  const saved=(await db.doc('pandillas/gang-a').get()).data()!;expect(saved.integrantes[0].nombre).toBe('Persona Prueba');expect(saved.integrantes[0].edad).toBe(31);expect(saved.custom).toEqual({keep:true});
+  const audit=(await db.doc('pandillasWaReviewAudit/'+preview.planId).get()).data()!;expect(audit.choice.memberPhotos).toEqual(choice.memberPhotos);
+  const changes=await db.doc('pandillasWaReviewAudit/'+preview.planId+'/changes/member-photo-labels').get();expect(changes.data()!.after[0].etiqueta).toBe('Perfil izquierdo');
+  expect((await db.doc('pandillasWaFindings/'+f.id).get()).data()!.sources).toEqual(f.sources);
+ });
+ test('a photo source revoked after preview prevents incorporation and keeps the canonical record intact',async()=>{
+  const f=await seed(),s={...source(),groupId:f.sources[0].groupId,sourceSentAt:'2026-12-16T10:00:02.000Z',media:[{assetId:randomUUID(),mimeType:'image/jpeg',state:'READY',sourceSentAt:'2026-12-16T10:00:02.000Z',receivedAt:'2026-12-16T10:00:08.987Z'}]},review=service({operations:async()=>({messages:[s]})}),context=await review.relatedPhotos('first',f.id);
+  const preview=await review.prepare('first',f.id,1,{fieldIds:['age'],mediaAssetIds:[],memberPhotoCount:1,memberPhotos:[{assetId:s.media[0].assetId,sourceMessageId:s.id,kind:'MEMBER_FRONT'}],photoContextId:context.contextId,target:{mode:'EXISTING',gangId:'gang-a',memberMode:'NEW',name:'Persona Prueba'}});
+  await db.doc('pandillasWaSourceChanges/'+waSourceKey(s)).set({sourceId:randomUUID(),eventKind:'REVOKE'});
+  await expect(review.apply('first',preview.planId)).rejects.toThrow('SOURCE_CHANGED');expect((await db.doc('pandillas/gang-a').get()).data()!.integrantes).toEqual([]);expect((await db.doc('pandillasWaFindings/'+f.id).get()).data()!.status).toBe('PENDING');
+ });
  test('ack failure retries the durable receipt without repeating AI or duplicating findings',async()=>{
   const s=source();let acked=false,fail=true;
   const operations=jest.fn(async(input:any)=>{if(input.action==='list')return {session:{connected:true}};if(input.action==='pandillas-feed')return {records:acked?[]:[s],pending:acked?0:1,from:'2026-12-15T11:00:00Z',through:clock.toISOString()};if(input.action==='pandillas-feed-ack'){if(fail){fail=false;throw Error('WA_OPERATIONS_UNAVAILABLE');}acked=true;return {ok:true};}throw Error('UNEXPECTED');});
@@ -118,6 +140,7 @@ integration('Pandillas WhatsApp on isolated Firestore with real transactions',()
   const duplicateExtract=jest.fn(async()=>{const result=await extract();return {...result,findings:[...result.findings,...result.findings]};});
   const worker=createPandillasWhatsappWorker({database:()=>db,operations,extract:duplicateExtract,now:()=>clock});expect((await worker.tick(randomUUID())).status).toBe('RETRY');expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);
   clock=new Date(clock.getTime()+61000);expect((await worker.tick(randomUUID())).status).toBe('SUCCEEDED');expect(extract).toHaveBeenCalledTimes(1);expect((await db.collection('pandillasWaFindings').get()).size).toBe(1);expect((await db.doc('pandillasWaRuns/daily-2026-12-16').get()).data()!.messages).toBe(1);expect((await db.doc('pandillasWaRuns/daily-2026-12-16').get()).data()!.findings).toBe(1);
+  expect((await db.doc('pandillasWaMessageContext/'+s.groupId+'/messages/'+s.id).get()).data()).toEqual(s);
  });
  test('worker replay and disconnected capture cannot masquerade as successful coverage',async()=>{
   let online=false;

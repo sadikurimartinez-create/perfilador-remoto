@@ -12,6 +12,8 @@ import {findMemberNameMatches,memberNameSimilarity,selectedExistingMemberDraft} 
 import {legacyMemberFingerprint} from '@/modules/pandillas/photo-evidence/identity';
 import {memberGalleryKey} from '@/modules/pandillas/memberGallery';
 import type {WaMemberPhotoTarget} from '@/modules/pandillas/whatsappReviewPhotos';
+import {createPandillasWhatsappPhotoContextService} from './pandillasWhatsappPhotoContextService';
+import {WA_MEMBER_PHOTO_KINDS} from '@/modules/pandillas/whatsappReviewPhotos';
 import {planWaFieldChanges,validateWaChoice} from '@/modules/pandillas/whatsappReviewPlan';
 import type {GangEntity,GangMember} from '@/modules/pandillas/pandillas.mapper';
 import type {WaFinding,WaReviewChoice,WaReviewPreview,WaFindingState} from '@/modules/pandillas/whatsappReview';
@@ -30,6 +32,8 @@ function inspectFinding(raw:any):WaFinding{
 type Dependencies={database:typeof getInstitutionalAdminDb;identity:typeof resolveInstitutionalSessionIdentity;catalog:typeof readWholePandillasCatalog;mutate:typeof mutateInstitutionalGang;operations:typeof whatsappOperations;now:()=>Date;uuid:()=>string};
 export function createPandillasWhatsappReviewService(overrides:Partial<Dependencies>={}){
  const d:Dependencies={database:getInstitutionalAdminDb,identity:resolveInstitutionalSessionIdentity,catalog:readWholePandillasCatalog,mutate:mutateInstitutionalGang,operations:whatsappOperations,now:()=>new Date(),uuid:randomUUID,...overrides};
+ const photoContexts=()=>createPandillasWhatsappPhotoContextService(d.database(),d.operations,d.now);
+ async function relatedPhotos(token:unknown,findingId:string){const actor=await access(token),finding=await readFinding(findingId);if(await sourceChanged(finding))throw Error('WA_REVIEW_SOURCE_CHANGED');const context=await photoContexts().create(finding,actor.institutionalUserId);await access(token,false,actor.institutionalUserId);return context;}
  async function access(token:unknown,write=false,actorId?:string){const actor=await d.identity(token);if(!(write?hasPandillasCatalogWrite(actor):hasPandillasCatalogRead(actor))||actorId&&actor.institutionalUserId!==actorId)throw Error('WA_REVIEW_ACCESS_DENIED');return actor;}
  async function readFinding(findingId:string){if(!digest(findingId))throw Error('WA_REVIEW_INPUT_INVALID');const row=(await d.database().doc(findingPath(findingId)).get()).data();if(!row)throw Error('WA_REVIEW_NOT_FOUND');return inspectFinding(row);}
  async function sourceChanged(finding:WaFinding,tx?:Transaction){const refs=finding.sources.map(source=>d.database().doc('pandillasWaSourceChanges/'+waSourceKey(source)));const rows=tx?await Promise.all(refs.map(ref=>tx.get(ref))):refs.length?await d.database().getAll(...refs):[];return rows.some((row,index)=>row.exists&&row.data()!.sourceId!==finding.sources[index].id);}
@@ -54,7 +58,15 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
   await access(token,false,actor.institutionalUserId);
   return {gangs:gangs.map(row=>({id:row.id!,name:row.nombre})),members,matches:matches.map(match=>({...match,photoUrl:'/api/pandillas/whatsapp-review/member-photo?'+new URLSearchParams({gangId:match.source.sourceGangId,fingerprint:match.source.memberFingerprint})})),custodies:custodies.custodies,events,sourceChanged:await sourceChanged(finding)};
  }
- async function detail(token:unknown,findingId:string){const actor=await access(token),finding=await readFinding(findingId);finding.sourceChanged=await sourceChanged(finding);if(finding.incorporation)finding.reviewedChanges=(await d.database().collection('pandillasWaReviewAudit/'+finding.incorporation.planId+'/changes').get()).docs.map(row=>row.data()) as WaReviewPreview['differences'];await access(token,false,actor.institutionalUserId);return finding;}
+ async function detail(token:unknown,findingId:string){
+  const actor=await access(token),finding=await readFinding(findingId);finding.sourceChanged=await sourceChanged(finding);
+  if(finding.incorporation){
+   finding.reviewedChanges=(await d.database().collection('pandillasWaReviewAudit/'+finding.incorporation.planId+'/changes').get()).docs.map(row=>row.data()) as WaReviewPreview['differences'];
+   const plan=(await d.database().doc('pandillasWaReviewPlans/'+finding.incorporation.planId).get()).data();
+   if(plan?.findingId===finding.id&&plan.fingerprint===finding.fingerprint)finding.reviewedPhotoSources=(plan.photoCandidates??[]).flatMap((photo:any)=>{const selected=plan.choice?.memberPhotos?.find((entry:any)=>entry.assetId===photo.assetId&&entry.sourceMessageId===photo.sourceMessageId);return selected?[{...photo,kind:selected.kind}]:[];});
+  }
+  await access(token,false,actor.institutionalUserId);return finding;
+ }
  function buildData(finding:WaFinding,choice:WaReviewChoice,plan:any,gang:any,sourceGang?:any,event?:any){
   let base:any,memberIndex=-1,memberRecordId:string|undefined,eventId:string|undefined;
   const warnings=['Se conserva el reporte original. Incorporar no corrobora el hecho ni confirma culpabilidad.'];
@@ -92,12 +104,14 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
    data={...data,whatsappEvidence:[...(gang?.whatsappEvidence??[]),{findingId:finding.id,kind:finding.kind,...(memberRecordId?{memberRecordId}:{}),...(eventId?{eventId}:{}),mediaAssetIds:choice.mediaAssetIds,incorporatedAt:plan.createdAt,incorporatedBy:plan.actorId}]};
    delete data.asociacionesTerritorialesNominalesPendientes;
   }
+  if(choice.memberPhotos?.length)fields.differences.push({fieldId:'member-photo-labels',label:'Etiquetas y origen de las fotografías seleccionadas',before:'Se conserva la galería existente',after:choice.memberPhotos.map(photo=>({...photo,etiqueta:WA_MEMBER_PHOTO_KINDS[photo.kind]}))});
   return {data,memberRecordId,eventId,sharedMemberships,differences:fields.differences,warnings};
  }
  async function prepare(token:unknown,findingId:string,expectedVersion:number,choice:WaReviewChoice){
   const actor=await access(token,true),finding=await readFinding(findingId);validateWaChoice(finding,choice);
   if(!['PENDING','DEFERRED'].includes(finding.status)||finding.version!==expectedVersion)throw Error('WA_REVIEW_CONFLICT');
   if(await sourceChanged(finding))throw Error('WA_REVIEW_SOURCE_CHANGED');
+  const photoCandidates=await photoContexts().selection(finding,actor.institutionalUserId,choice);
   const db=d.database(),planId=d.uuid(),createdAt=d.now().toISOString();
   let gang:any=null,sourceGang:any=null,event:any=null;
   const gangs=(await d.catalog(actor,token)) as unknown as GangEntity[];
@@ -129,6 +143,7 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
    }
   }
   const built=buildData(finding,choice,plan,gang,sourceGang,event);
+  if(photoCandidates.length)plan.photoCandidates=photoCandidates;
   if(choice.memberPhotoCount)built.differences.push({fieldId:'member-photographs',label:'Fotografías del integrante (carga posterior a la incorporación)',before:'Se conserva la galería existente',after:choice.memberPhotoCount+' fotografía(s) seleccionada(s). Se validarán y cargarán en la galería privada; una carga pendiente no se presenta como completada.'});
   plan.memberRecordId=built.memberRecordId??plan.memberRecordId;
   await access(token,true,actor.institutionalUserId);await db.doc('pandillasWaReviewPlans/'+planId).create(clean(plan));
@@ -161,6 +176,7 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
    const [current,saved]=await Promise.all([tx.get(db.doc(findingPath(finding.id))),tx.get(planRef)]);
    if(context.actorId!==actor.institutionalUserId||context.gangId!==plan.targetGangId||context.projectId!==plan.projectId||waDigest(saved.data())!==waDigest(plan)||current.data()?.version!==plan.findingVersion||!['PENDING','DEFERRED'].includes(current.data()?.status)||current.data()?.fingerprint!==plan.fingerprint||Date.parse(plan.expiresAt)<=d.now().getTime())throw Error('WA_REVIEW_CONFLICT');
    if(await sourceChanged(finding,tx))throw Error('WA_REVIEW_SOURCE_CHANGED');
+   if(plan.photoCandidates?.length)await photoContexts().changed(plan.photoCandidates,tx);
    let oldEvent:any=null;
    if(choice.target.mode==='EVENT_ONLY'){
     oldEvent=await tx.get(db.doc('pandillasWaEvents/'+plan.eventId));if((oldEvent.data()?.version??null)!==plan.expectedEventVersion)throw Error('WA_REVIEW_CONFLICT');
@@ -210,12 +226,18 @@ export function createPandillasWhatsappReviewService(overrides:Partial<Dependenc
   const memberKey=await memberGalleryKey(members[0]);await access(token,false,actor.institutionalUserId);
   return {findingId,gangId:inc.gangId,memberKey,memberName:members[0].nombre||members[0].alias||'Integrante'};
  }
- async function media(token:unknown,findingId:string,assetId:string){
+ async function media(token:unknown,findingId:string,assetId:string,contextId?:string){
   const actor=await access(token),finding=await readFinding(findingId);
-  if(!uuid(assetId)||!finding.sources.some(s=>s.media.some(m=>m.assetId===assetId)))throw Error('WA_REVIEW_ACCESS_DENIED');
+  if(!uuid(assetId))throw Error('WA_REVIEW_ACCESS_DENIED');
+  if(contextId)await photoContexts().candidate(finding,actor.institutionalUserId,contextId,assetId);
+  else if(!finding.sources.some(s=>s.media.some(m=>m.assetId===assetId))){
+   const plan=finding.incorporation?(await d.database().doc('pandillasWaReviewPlans/'+finding.incorporation.planId).get()).data():null;
+   const candidate=plan?.findingId===finding.id&&plan.fingerprint===finding.fingerprint&&plan.choice?.memberPhotos?.some((entry:any)=>entry.assetId===assetId)?plan.photoCandidates?.find((photo:any)=>photo.assetId===assetId):null;
+   if(!candidate)throw Error('WA_REVIEW_ACCESS_DENIED');await photoContexts().changed([candidate]);
+  }
   const result=await d.operations({action:'media',actorId:actor.institutionalUserId,assetId}),bytes=Buffer.from(result.data,'base64');
   if(!/^image\/(jpeg|png|webp|gif)$/.test(result.mimeType)||!bytes.length||bytes.length>10485760)throw Error('WA_REVIEW_MEDIA_UNAVAILABLE');
   await access(token,false,actor.institutionalUserId);return {bytes,mimeType:result.mimeType};
  }
- return {list,detail,options,prepare,apply,decide,media,access,memberPhotoTarget};
+ return {list,detail,options,prepare,apply,decide,media,access,memberPhotoTarget,relatedPhotos};
 }

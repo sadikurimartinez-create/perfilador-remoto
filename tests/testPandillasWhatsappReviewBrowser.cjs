@@ -8,13 +8,15 @@ test('inline review stays on Pandillas, preserves both drafts, and requires expl
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);
   await page.setRequestInterception(true);page.on('request',request=>request.url().startsWith('https://offline.test/api/pandillas/whatsapp-review/media?')?request.respond({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64')}):request.abort());await page.setContent('<base href="https://offline.test/"><div id="root"></div>');
   const modules=Object.fromEntries([['react','react','react.development.js'],['react-dom','react-dom','react-dom.development.js'],['react-dom/client','react-dom','react-dom-client.development.js'],['scheduler','scheduler','scheduler.development.js']].map(([id,pkg,file])=>[id,fs.readFileSync(path.join(path.dirname(require.resolve(pkg+'/package.json')),'cjs',file),'utf8')]));
-  await page.evaluate(({modules,contract,panel,entry,navigation,evidence,photos,capture})=>{
+  await page.evaluate(({modules,contract,panel,entry,navigation,evidence,photos,selection,gallery})=>{
    window.process={env:{NODE_ENV:'test'}};const cache={};
    function load(name){if(cache[name])return cache[name].exports;const module={exports:{}};cache[name]=module;if(name==='next/link'){module.exports=props=>load('react').createElement('a',props,props.children);return module.exports;}
     if(name==='@/modules/pandillas/organizationLayoutIsolatedUiContext'){module.exports={useOrganizationIsolatedMount:()=>null};return module.exports;}
     if(name==='@/modules/pandillas/components/PandillasOrganizationMount'){module.exports={PandillasOrganizationMount:()=>{const React=load('react'),[draft,setDraft]=React.useState('');React.useEffect(()=>{window.captureMounts=(window.captureMounts??0)+1;},[]);return React.createElement('div',null,React.createElement('input',{id:'capture-draft',value:draft,onChange:event=>setDraft(event.target.value),'aria-label':'Captura sin guardar'}),React.createElement(load('evidence').PandillasWhatsappEvidencePanel,{gangId:'gang-a'}));}};return module.exports;}
     if(name==='../whatsappReviewPhotos'){new Function('require','module','exports',photos)(load,module,module.exports);return module.exports;}
-    if(name==='./WaMemberPhotoCapture'){new Function('require','module','exports',capture)(load,module,module.exports);return module.exports;}
+    if(name==='./WaMemberPhotoSelection'){new Function('require','module','exports',selection)(load,module,module.exports);return module.exports;}
+    if(name==='../memberGallery'||name==='./memberGallery'){new Function('require','module','exports',gallery)(load,module,module.exports);return module.exports;}
+    if(name==='@/utils/forensicFileIntegrity'){module.exports={computeSha256FromBytes:async()=>{throw Error('UNUSED_HASH');}};return module.exports;}
     if(name==='./MemberImageGallery'){module.exports={MemberImageGallery:props=>load('react').createElement('div',{'data-gallery-member':props.member.galleryIdentityKey},'Galería compartida del integrante')};return module.exports;}
     if(name==='../whatsappReviewNavigation')return load('@/modules/pandillas/whatsappReviewNavigation');
     if(name==='./PandillasWhatsappReviewPanel')return load('@/modules/pandillas/components/PandillasWhatsappReviewPanel');
@@ -32,6 +34,7 @@ test('inline review stays on Pandillas, preserves both drafts, and requires expl
      if(body.action==='DECIDE'){window.fixture.status=body.status;data={status:body.status};}
      if(body.action==='RUN'){status=202;data={runId:'synthetic-run',coalesced:false};}
     }else if(url.searchParams.get('memberPhotos'))data={findingId:window.fixture.id,gangId:'gang-a',memberKey:'c'.repeat(64),memberName:window.fixture.subject};
+    else if(url.searchParams.get('relatedPhotos'))data={contextId:'d'.repeat(64),notice:'Contexto sintético; comprobar relación.',candidates:[0,1,2].map((i)=>({assetId:'33333333-3333-4333-8333-'+String(i+1).padStart(12,'0'),sourceMessageId:'44444444-4444-4444-8444-'+String(i+1).padStart(12,'0'),groupId:window.fixture.sources[0].groupId,groupName:'Grupo de prueba',mimeType:'image/png',state:'READY',sourceSentAt:window.fixture.sources[0].sourceSentAt,receivedAt:window.fixture.sources[0].receivedAt,messageText:'Contexto de imagen '+i,relation:['SAME','BEFORE','AFTER'][i]}))};
     else if(url.searchParams.get('context'))data={gangs:[{id:'gang-a',name:'Pandilla de prueba'}],members:[],matches:[],custodies:[],events:[],sourceChanged:false};
     else if(url.searchParams.get('findingId'))data=structuredClone(window.fixture);
     else data={progress:{total:1,reviewed:window.fixture.status==='PENDING'?0:1,pending:window.fixture.status==='PENDING'?1:0,deferred:window.fixture.status==='DEFERRED'?1:0,discarded:window.fixture.status==='DISCARDED'?1:0,incorporated:window.fixture.status==='INCORPORATED'?1:0,scope:'ALL_FINDINGS'},items:window.fixture.status===(url.searchParams.get('status')??'PENDING')?[structuredClone(window.fixture)]:[],next:null,runs:[],lastSuccessAt:null};
@@ -42,7 +45,7 @@ test('inline review stays on Pandillas, preserves both drafts, and requires expl
    window.press=text=>{const button=Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text);if(!button)throw Error('BUTTON_NOT_FOUND:'+text);button.click();};
    window.check=text=>{const label=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.includes(text));if(!label)throw Error('LABEL_NOT_FOUND:'+text);label.querySelector('input[type=checkbox]').click();};
    const module={exports:{}};new Function('require','module','exports',entry)(load,module,module.exports);load('react-dom/client').createRoot(document.getElementById('root')).render(load('react').createElement(module.exports.default));
-  },{modules,contract:compile('src/modules/pandillas/whatsappReview.ts'),panel:compile('src/modules/pandillas/components/PandillasWhatsappReviewPanel.tsx'),entry:compile('src/app/pandillas/page.tsx'),navigation:compile('src/modules/pandillas/whatsappReviewNavigation.tsx'),evidence:compile('src/modules/pandillas/components/PandillasWhatsappEvidencePanel.tsx'),photos:compile('src/modules/pandillas/whatsappReviewPhotos.ts'),capture:compile('src/modules/pandillas/components/WaMemberPhotoCapture.tsx')});
+  },{modules,contract:compile('src/modules/pandillas/whatsappReview.ts'),panel:compile('src/modules/pandillas/components/PandillasWhatsappReviewPanel.tsx'),entry:compile('src/app/pandillas/page.tsx'),navigation:compile('src/modules/pandillas/whatsappReviewNavigation.tsx'),evidence:compile('src/modules/pandillas/components/PandillasWhatsappEvidencePanel.tsx'),photos:compile('src/modules/pandillas/whatsappReviewPhotos.ts'),selection:compile('src/modules/pandillas/components/WaMemberPhotoSelection.tsx'),gallery:compile('src/modules/pandillas/memberGallery.ts')});
   const originalUrl=page.url();await page.waitForSelector('#capture-draft');await page.type('#capture-draft','Dato sin guardar');
   await page.evaluate(()=>window.press('Hallazgos de WhatsApp · Pandillas'));
   await page.waitForFunction(()=>document.body.textContent.includes('Riña sintética'));
@@ -83,19 +86,23 @@ test('inline review stays on Pandillas, preserves both drafts, and requires expl
   await page.evaluate(()=>window.press('← Volver a la captura de Pandillas'));
   assert.equal(await page.$eval('#capture-draft',node=>node.value),'Dato sin guardar');assert.equal(await page.evaluate(()=>window.captureMounts),1);assert.equal(page.url(),originalUrl);assert.equal((await browser.pages()).length,2);assert.deepEqual(errors,[]);
 
-  // The member flow uses actual file inputs and the same binary gallery API.
+  // Member images come exclusively from WhatsApp; each requires a dossier label and explicit confirmation.
   await page.evaluate(()=>{window.fixture={...window.fixture,id:'b'.repeat(64),kind:'INTEGRANTE',status:'PENDING',subject:'Integrante de prueba',version:1,incorporation:undefined,fields:[{id:'name',path:'nombre',value:'Integrante de prueba',quote:'Integrante de prueba',sourceMessageId:'m'}]};window.failApply=false;window.failGalleryKind='MEMBER_RIGHT';window.press('Hallazgos de WhatsApp · Pandillas');});
   const setStatus=async value=>{await page.evaluate(value=>{const select=Array.from(document.querySelectorAll('#pandillas-whatsapp-review label')).find(l=>l.textContent.startsWith('Estado')).querySelector('select');select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));},value);};
   await setStatus('PENDING');await page.waitForFunction(()=>Array.from(document.querySelectorAll('aside button')).some(b=>b.textContent.includes('Integrante de prueba')));
-  await page.evaluate(()=>Array.from(document.querySelectorAll('aside button')).find(b=>b.textContent.includes('Integrante de prueba')).click());await page.waitForSelector('input[aria-label="Agregar fotografías: Perfil izquierdo"]');
+  await page.evaluate(()=>Array.from(document.querySelectorAll('aside button')).find(b=>b.textContent.includes('Integrante de prueba')).click());await page.waitForSelector('[aria-label="Imágenes de WhatsApp para el integrante"]');await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).filter(b=>b.textContent==='Seleccionar imagen y etiqueta').length===3);assert.equal(await page.$$eval('input[type=file]',nodes=>nodes.length),0);
   await page.evaluate(()=>{window.check('Nombre:');const label=Array.from(document.querySelectorAll('label')).find(l=>l.firstChild.textContent==='Pandilla');const select=label.querySelector('select');select.value='gang-a';select.dispatchEvent(new Event('change',{bubbles:true}));});
-  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Agregar esta imagen a la ficha').disabled);await page.evaluate(()=>window.press('Agregar esta imagen a la ficha'));
-  await page.waitForFunction(()=>document.body.textContent.includes('whatsapp-image.png'));
-  for(const side of ['izquierdo','derecho']){const input=await page.$('input[aria-label="Agregar fotografías: Perfil '+side+'"]');await input.uploadFile(path.join(root,'tests/fixtures/p6/field.png'));}
+  for(const [index,kind]of ['MEMBER_FRONT','MEMBER_LEFT','MEMBER_RIGHT'].entries()){
+   await page.evaluate(()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Seleccionar imagen y etiqueta').click());await page.waitForSelector('dialog[open]');
+   assert.equal(await page.$eval('dialog button:last-child',button=>button.disabled),true);
+   await page.select('dialog select',kind);await page.evaluate(()=>window.check('Confirmo que esta imagen corresponde'));
+   await page.evaluate(()=>window.press('Confirmar imagen y etiqueta'));await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+   await page.waitForFunction(count=>document.body.textContent.includes(count+' imagen(es) seleccionada(s)'),{},index+1);
+  }
   await page.evaluate(()=>window.press('Preparar comparación'));await page.waitForFunction(()=>document.body.textContent.includes('Destino:'));
-  const memberRequest=await page.evaluate(()=>window.calls.filter(c=>c.action==='PREVIEW').at(-1));assert.equal(memberRequest.choice.memberPhotoCount,3);
+  const memberRequest=await page.evaluate(()=>window.calls.filter(c=>c.action==='PREVIEW').at(-1));assert.equal(memberRequest.choice.memberPhotoCount,3);assert.deepEqual(memberRequest.choice.memberPhotos.map(photo=>photo.kind),['MEMBER_FRONT','MEMBER_LEFT','MEMBER_RIGHT']);assert.equal(new Set(memberRequest.choice.memberPhotos.map(photo=>photo.assetId)).size,3);assert.equal(memberRequest.choice.photoContextId,'d'.repeat(64));
   const applyCount=await page.evaluate(()=>window.calls.filter(c=>c.action==='APPLY').length);
-  await page.evaluate(()=>{window.check('Revisé la fuente');window.press('Confirmar incorporación');});await page.waitForFunction(()=>document.body.textContent.includes('Reintentar fotografías pendientes')&&document.querySelector('[role="alert"]')?.textContent.includes('field.png'));
+  await page.evaluate(()=>{window.check('Revisé la fuente');window.press('Confirmar incorporación');});await page.waitForFunction(()=>document.body.textContent.includes('Reintentar fotografías pendientes')&&document.querySelector('[role="alert"]')?.textContent.includes('whatsapp-33333333'));
   assert.equal(await page.evaluate(()=>document.querySelector('[aria-label="Fotografías pendientes de guardar"]').textContent.includes('1 fotografía(s)')),true);
   assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('aside button')).some(b=>b.textContent.includes('Integrante de prueba'))),false);
   assert.equal(await page.$eval('progress',p=>p.value),1);

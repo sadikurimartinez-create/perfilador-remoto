@@ -111,7 +111,12 @@ export function createPandillasWhatsappWorker(overrides:Partial<Dependencies>={}
     const old=await Promise.all(receiptRefs.map(item=>tx.get(item))),existing=await Promise.all(findings.map(item=>tx.get(db.doc('pandillasWaFindings/'+item.id))));
     for(let i=0;i<findings.length;i++)if(!existing[i].exists)tx.create(db.doc('pandillasWaFindings/'+findings[i].id),clean({...findings[i],sourceKeys:findings[i].sources.map(waSourceKey)}));
     let count=0;
-    sources.forEach((source,i)=>{if(!old[i].exists){count++;tx.create(receiptRefs[i],{sourceId:source.id,rawSha256:source.rawSha256,receiptId:waDigest(['PANDILLAS_WA_SOURCE_V1',source.id,source.rawSha256]),findingIds:findings.filter(f=>f.sources.some(s=>s.id===source.id)).map(f=>f.id),runId:run.id,model:extracted.model,analyzedAt:d.now().toISOString()});}});
+    sources.forEach((source,i)=>{
+     // Archive every original, including photo-only messages that generated no finding.
+     // This shares the receipt transaction: a retry neither loses nor duplicates context.
+     tx.set(db.doc('pandillasWaMessageContext/'+source.groupId+'/messages/'+source.id),clean({...source,sourceSentAt:new Date(source.sourceSentAt).toISOString()}));
+     if(!old[i].exists){count++;tx.create(receiptRefs[i],{sourceId:source.id,rawSha256:source.rawSha256,receiptId:waDigest(['PANDILLAS_WA_SOURCE_V1',source.id,source.rawSha256]),findingIds:findings.filter(f=>f.sources.some(s=>s.id===source.id)).map(f=>f.id),runId:run.id,model:extracted.model,analyzedAt:d.now().toISOString()});}
+    });
     tx.update(ref,{messages:(current.messages??0)+count,findings:(current.findings??0)+findings.filter((_,i)=>!existing[i].exists).length,coverage,leaseUntil:d.now().getTime()+LEASE_MS});
    });
    const receipts=await db.getAll(...receiptRefs);

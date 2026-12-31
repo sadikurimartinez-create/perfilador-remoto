@@ -1,9 +1,9 @@
 jest.mock('server-only',()=>({}),{virtual:true});
 let mockToken:string|undefined='synthetic';
-const mockAccess=jest.fn(),mockEnqueue=jest.fn(),mockTick=jest.fn(),mockPrepare=jest.fn(),mockApply=jest.fn(),mockList=jest.fn(),mockMemberPhotoTarget=jest.fn();
+const mockAccess=jest.fn(),mockEnqueue=jest.fn(),mockTick=jest.fn(),mockPrepare=jest.fn(),mockApply=jest.fn(),mockList=jest.fn(),mockMemberPhotoTarget=jest.fn(),mockRelatedPhotos=jest.fn();
 jest.mock('next/headers',()=>({cookies:async()=>({get:()=>mockToken?{value:mockToken}:undefined})}));
 jest.mock('next/server',()=>({NextResponse:{json:(body:unknown,init:any)=>({status:init?.status??200,headers:init?.headers,json:async()=>body})}}));
-jest.mock('@/services/pandillasWhatsappReviewService',()=>({createPandillasWhatsappReviewService:()=>({access:mockAccess,prepare:mockPrepare,apply:mockApply,list:mockList,memberPhotoTarget:mockMemberPhotoTarget})}));
+jest.mock('@/services/pandillasWhatsappReviewService',()=>({createPandillasWhatsappReviewService:()=>({access:mockAccess,prepare:mockPrepare,apply:mockApply,list:mockList,memberPhotoTarget:mockMemberPhotoTarget,relatedPhotos:mockRelatedPhotos})}));
 jest.mock('@/services/pandillasWhatsappWorker',()=>({createPandillasWhatsappWorker:()=>({enqueue:mockEnqueue,tick:mockTick})}));
 import {POST,GET} from '../src/app/api/pandillas/whatsapp-review/route';
 import {POST as worker} from '../src/app/api/pandillas/whatsapp-review/worker/route';
@@ -29,6 +29,11 @@ test('photo destination comes from the incorporated finding, never a client-supp
 test('client cannot submit a canonical record or a transaction callback instead of a reviewed plan',async()=>{
  for(const body of [{action:'APPLY',planId:'test',data:{nombre:'forged'}},{action:'PREVIEW',findingId:'test',expectedVersion:1,choice:{},whatsappReview:true}])expect((await POST(request(body))).status).toBe(400);
  expect(mockApply).not.toHaveBeenCalled();expect(mockPrepare).not.toHaveBeenCalled();
+});
+test('related images use a private finding-scoped context and reject client group/URL selectors',async()=>{
+ const id='a'.repeat(64);mockRelatedPhotos.mockResolvedValue({contextId:'c'.repeat(64),candidates:[],notice:''});
+ const response=await GET(new Request('https://offline.test/api/pandillas/whatsapp-review?findingId='+id+'&relatedPhotos=true'));expect(response.status).toBe(200);expect(mockRelatedPhotos).toHaveBeenCalledWith('synthetic',id);expect(response.headers['Cache-Control']).toBe('private, no-store');
+ for(const extra of ['&groupId=foreign','&context=true','&relatedPhotos=true'])expect((await GET(new Request('https://offline.test/api/pandillas/whatsapp-review?findingId='+id+'&relatedPhotos=true'+extra))).status).toBe(400);
 });
 test('a normal user cookie never authenticates the machine worker; oversized input is rejected',async()=>{
  expect((await worker(request({mode:'TICK'}))).status).toBe(401);

@@ -1,7 +1,9 @@
-import type {MemberGalleryKind} from './memberGallery';
-export const WA_MEMBER_PHOTO_KINDS={MEMBER_FRONT:'De frente',MEMBER_LEFT:'Perfil izquierdo',MEMBER_RIGHT:'Perfil derecho',MEMBER_FULL_BODY:'Cuerpo completo',MEMBER_GENERAL:'Imagen general',MEMBER_OBJECTS:'Objetos relacionados',MEMBER_TATTOOS:'Tatuajes',MEMBER_DISTINCTIVE_MARKS:'Señas particulares'} as const satisfies Partial<Record<MemberGalleryKind,string>>;
+import {memberGalleryKinds} from './memberGallery';
+// Exact dossier labels; files of arbitrary types are not portrait categories.
+const {MEMBER_FILE: _files,...photoKinds}=memberGalleryKinds;
+export const WA_MEMBER_PHOTO_KINDS=photoKinds;
 export type WaMemberPhotoKind=keyof typeof WA_MEMBER_PHOTO_KINDS;
-export type WaMemberPhotoFile={id:string;kind:WaMemberPhotoKind;file:File};
+export type WaMemberPhotoFile={id:string;kind:WaMemberPhotoKind;file:File;assetId?:string;sourceMessageId?:string};
 export type WaMemberPhotoTarget={findingId:string;gangId:string;memberKey:string;memberName:string};
 export function validateWaMemberPhotoFiles(files:WaMemberPhotoFile[]){
  if(files.length>80||files.some(p=>!Object.hasOwn(WA_MEMBER_PHOTO_KINDS,p.kind)||p.file.size<1||p.file.size>4194304||!['image/jpeg','image/png'].includes(p.file.type)||p.file.name.length>180||/[\\/\x00-\x1f]/.test(p.file.name))||Object.keys(WA_MEMBER_PHOTO_KINDS).some(kind=>files.filter(p=>p.kind===kind).length>10))throw Error('Selecciona hasta diez fotografías JPG o PNG por categoría, de máximo 4 MiB cada una.');
