@@ -11,6 +11,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { ProfileGuard } from "@/components/ProfileGuard";
 import { CursorAnchoredDialogs } from "@/components/CursorAnchoredDialogs";
 import {ProcessClock} from '@/components/ProcessClock';
+import {PerfiladorDataEpochBoundary} from '@/components/PerfiladorDataEpochBoundary';
 
 export const metadata: Metadata = {
   title: PLATFORM_NAME,
@@ -32,12 +33,12 @@ export default function RootLayout({
         <AuthProvider>
           <InstitutionalHeader />
           <ProfileGuard>
-            <ProjectProvider>
+            <PerfiladorDataEpochBoundary><ProjectProvider>
               <main className="eigo-main mx-auto flex w-full flex-col gap-6 px-4 py-6 md:py-8">
                 <ModuleEmblem />
                 {children}
               </main>
-            </ProjectProvider>
+            </ProjectProvider></PerfiladorDataEpochBoundary>
           </ProfileGuard>
         </AuthProvider>
       </body>

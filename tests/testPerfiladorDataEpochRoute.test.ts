@@ -1,0 +1,13 @@
+jest.mock('server-only',()=>({}),{virtual:true});
+let mockToken:string|undefined='qa',mockState:any, mockActor='actor';
+jest.mock('next/headers',()=>({cookies:async()=>({get:()=>mockToken?{value:mockToken}:undefined})}));
+jest.mock('@/lib/firebaseAdmin',()=>({getInstitutionalAdminDb:()=>({doc:()=>({get:async()=>({data:()=>mockState})})})}));
+jest.mock('@/services/institutionalSessionIdentityService',()=>({resolveInstitutionalSessionIdentity:jest.fn(async()=>({institutionalUserId:mockActor,role:'USER'}))}));
+import {GET} from '../src/app/api/perfilador/data-epoch/route';
+import {resolveInstitutionalSessionIdentity} from '../src/services/institutionalSessionIdentityService';
+beforeEach(()=>{mockToken='qa';mockState=undefined;mockActor='actor';jest.clearAllMocks();});
+test('requires a valid session before disclosing reset state',async()=>{mockToken=undefined;const response=await GET();expect(response.status).toBe(401);expect(resolveInstitutionalSessionIdentity).not.toHaveBeenCalled();});
+test('absence of maintenance retains normal operation and never exposes case identifiers or actor data',async()=>{const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toEqual({schema:'PERFILADOR_DATA_RESET_V1',epoch:'',active:false,retiredProjectHashes:[]});expect(response.headers.get('Cache-Control')).toBe('private, no-store');});
+test('active maintenance returns only epoch, state and opaque retirement hashes',async()=>{mockState={epoch:'reset-1',active:true,retiredProjectHashes:['a'.repeat(64)],privatePlan:{projectIds:['never-emit']},actor:'private'};const response=await GET(),body=await response.json();expect(body.active).toBe(true);expect(JSON.stringify(body)).not.toContain('never-emit');expect(JSON.stringify(body)).not.toContain('private');expect(body.retiredProjectHashes).toEqual(['a'.repeat(64)]);});
+test('invalid hashes or unavailable state fail closed',async()=>{mockState={epoch:'r',active:false,retiredProjectHashes:['invalid']};expect((await GET()).status).toBe(503);});
+test('a changed identity cannot finish an earlier read',async()=>{jest.mocked(resolveInstitutionalSessionIdentity).mockResolvedValueOnce({institutionalUserId:'other',role:'USER'} as any);expect((await GET()).status).toBe(503);});

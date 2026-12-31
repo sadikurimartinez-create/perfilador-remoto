@@ -17,6 +17,7 @@ function dependencies(session: string | undefined): ProjectCreationDependencies 
   return {
     identity: resolveInstitutionalSessionIdentity, authority: institutionalProjectAccessRepository, now: Date.now,
     operatorCanCreate: actor => hasPlatformOperation(actor,"WRITE"),
+    assertAvailable:async()=>{if((await db.doc('institutionalMaintenance/perfilador-data-reset').get()).data()?.active===true)throw Error('PROJECT_CREATION_MAINTENANCE');},
     reservations: {
       async reserve(reservation) {
         const batch = db.batch();
@@ -52,6 +53,7 @@ function dependencies(session: string | undefined): ProjectCreationDependencies 
       const project = db.collection("projects").doc(projectId);
       const counter = db.collection("counters").doc("projects");
       return db.runTransaction(async transaction => {
+        if((await transaction.get(db.doc('institutionalMaintenance/perfilador-data-reset'))).data()?.active===true)throw Error('PROJECT_CREATION_MAINTENANCE');
         const existing = await transaction.get(project);
         if (existing.exists) {
           const saved = existing.data()!;

@@ -26,10 +26,12 @@ export interface ProjectCreationDependencies {
   // and append audit; reject an existing project rather than overwrite it.
   createAtomically(input: { projectId: string; actor: InstitutionalActor; payload: unknown; authorizationBasis?: "EXPLICIT_ACTIVE_ACTION_GRANT" | "PLATFORM_OPERATOR_ROLE_GRANT" }): Promise<unknown>;
   operatorCanCreate?(actor: InstitutionalActor): boolean;
+  assertAvailable?(): Promise<void>;
   now(): number;
 }
 export async function reserveInstitutionalProjectId(session: unknown, deps: ProjectCreationDependencies) {
   const actor = await deps.identity(session);
+  await deps.assertAvailable?.();
   validateAuthorizationSnapshot({ actor, relations: [], source: "POSTGRESQL", policyVersion: AUTHORIZATION_POLICY }, deps.now());
   const reservedAt = deps.now();
   const reservation = { projectId: randomUUID(), institutionalUserId: actor.institutionalUserId,
@@ -39,6 +41,7 @@ export async function reserveInstitutionalProjectId(session: unknown, deps: Proj
 }
 export async function createReservedInstitutionalProject(input: { session: unknown; projectId: unknown; payload: unknown }, deps: ProjectCreationDependencies) {
   const actor = await deps.identity(input.session);
+  await deps.assertAvailable?.();
   if (!validAuthorizationId(input.projectId)) throw new Error("PROJECT_CREATION_INVALID_ID");
   const reservation = await deps.reservations.read(input.projectId);
   if (!reservation || reservation.projectId !== input.projectId || reservation.institutionalUserId !== actor.institutionalUserId ||

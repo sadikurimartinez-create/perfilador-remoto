@@ -14,6 +14,10 @@ test('reservation does not create project or provision authority', async () => {
   expect(reservation.institutionalUserId).toBe('1');
   expect(deps.authority.findRelation).not.toHaveBeenCalled(); expect(deps.createAtomically).not.toHaveBeenCalled();
 });
+test('active maintenance prevents reserving and completing a case without changing authority or counters',async()=>{
+ const deps=dependencies(),reservation=await reserveInstitutionalProjectId('session',deps),save=jest.spyOn(deps.reservations,'reserve');deps.assertAvailable=async()=>{throw Error('PROJECT_CREATION_MAINTENANCE');};
+ await expect(reserveInstitutionalProjectId('session',deps)).rejects.toThrow('PROJECT_CREATION_MAINTENANCE');await expect(createReservedInstitutionalProject({session:'session',projectId:reservation.projectId,payload:{}},deps)).rejects.toThrow('PROJECT_CREATION_MAINTENANCE');expect(save).not.toHaveBeenCalled();expect(deps.createAtomically).not.toHaveBeenCalled();expect(deps.authority.findRelation).not.toHaveBeenCalled();
+});
 test('creation verifies an explicit active grant and preserves reserved ID', async () => {
   const deps = dependencies(); const reservation = await reserveInstitutionalProjectId('session', deps);
   await expect(createReservedInstitutionalProject({ session: 'session', projectId: reservation.projectId, payload: { createdBy: 'forged' } }, deps)).resolves.toEqual({ projectId: reservation.projectId, createdBy: 'fixture' });
