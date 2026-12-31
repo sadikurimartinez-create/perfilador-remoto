@@ -1,11 +1,11 @@
 jest.mock('server-only', () => ({}), { virtual: true });
-jest.mock('@/lib/db', () => ({ getPool: jest.fn() }));
+jest.mock('@/lib/db', () => ({ getPool: jest.fn(), getInstitutionalAccessPool: jest.fn() }));
 jest.mock('@/lib/firebaseAdmin', () => ({ getInstitutionalAdminDb: jest.fn(), getInstitutionalAdminAuth: jest.fn() }));
 jest.mock('@/utils/authCrypto', () => ({ verifySession: jest.fn() }));
 jest.mock('next/headers', () => ({ cookies: () => ({ get: () => ({ value: 'offline-session' }) }) }));
 jest.mock('next/server', () => ({ NextResponse: { json: (body: unknown, options: any = {}) => ({ body, status: options.status ?? 200 }) } }));
 
-import { getPool } from '../src/lib/db';
+import { getPool, getInstitutionalAccessPool } from '../src/lib/db';
 import { getInstitutionalAdminDb, getInstitutionalAdminAuth } from '../src/lib/firebaseAdmin';
 import { verifySession } from '../src/utils/authCrypto';
 import { POST } from '../src/app/api/auth/firebase-token/route';
@@ -45,6 +45,7 @@ beforeEach(() => {
     expect(params).toEqual([user.username]);
     return { rows: [user] };
   }) } as any);
+  jest.mocked(getInstitutionalAccessPool).mockReturnValue(getPool());
   mint = jest.fn(async () => {
     // Inspect committed state at mint time, not just after the endpoint resolves.
     expect(fixture.get('authorizationUsers/1')).toBeDefined();
@@ -60,7 +61,7 @@ test('A: real route/services/adapter commit READ before mint and list exactly th
   expect(fixture.get(`projectAccess/${projectId}/members/1`)).toMatchObject({ institutionalUserId: '1', allowedActions: ['READ'], revoked: false });
   expect(fixture.get('authorizationUsers/user:1')).toBeUndefined();
   expect(mint).toHaveBeenCalledWith('user:1', { institutionalUserId: '1', role: 'SUPER_ADMIN' });
-  expect(await readInstitutionalCollection('projects')).toEqual([{ id: projectId, name: 'Prueba "La Lomita"', numeroExpediente: '28092026-0057-DPU' }]);
+  expect(await readInstitutionalCollection('projects')).toEqual([{ id: projectId, name: 'Prueba "La Lomita"', numeroExpediente: '28092026-0057-DPU', photoCount:0, currentPhotoCount:0, replacedPhotoCount:0 }]);
 });
 test('B: SUPER_ADMIN without grants gets an empty index and list', async () => {
   rows = [];

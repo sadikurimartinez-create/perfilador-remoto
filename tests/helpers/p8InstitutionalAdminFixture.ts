@@ -11,6 +11,7 @@ export function adminFixture(seed: Record<string, any> = {}) {
     doc: (id?: string) => ref(path+'/'+(id ?? 'fixture-'+(++generated))),
     where: (field: string, operator: string, value: any) => collection(path,[...conditions,[field,operator,value]],maximum),
     orderBy: () => collection(path,conditions,maximum), limit: (n: number) => collection(path,conditions,n),
+    select: (..._fields: string[]) => collection(path,conditions,maximum),
     _snapshot:(source:Map<string,any>)=>querySnapshot(path,conditions,maximum,source),
     get: async () => querySnapshot(path,conditions,maximum,records),
     count: () => ({_snapshot:(source:Map<string,any>)=>({data:()=>({count:querySnapshot(path,conditions,maximum,source).docs.length})}),get:async()=>({data:()=>({count:querySnapshot(path,conditions,maximum,records).docs.length})})}),

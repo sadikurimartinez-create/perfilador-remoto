@@ -4,6 +4,7 @@ import { createHash } from "crypto";
 import { getPool } from "@/lib/db";
 import { getInstitutionalAdminDb } from "@/lib/firebaseAdmin";
 import { AUTHORIZATION_POLICY, operatorAuthorizationRelations, synchronizeInstitutionalAuthorization, type AuthorizationProjectionAdapter, type AuthorizationProjection } from "./institutionalAuthorizationProjectionService";
+import {validatePerfiladorDataEpoch,PANDILLAS_CUSTODY_ID} from '@/utils/perfiladorDataEpoch';
 import type { InstitutionalActor } from "@/types/institutionalProjectAccess";
 
 export class AdminAuthorizationProjectionAdapter implements AuthorizationProjectionAdapter {
@@ -17,6 +18,10 @@ export class AdminAuthorizationProjectionAdapter implements AuthorizationProject
       // Reapply the authoritative snapshot; keep the audit receipt immutable.
       const audited = (await transaction.get(auditRef)).exists;
       const previous = await transaction.get(index);
+      const reset = (await transaction.get(db.doc('institutionalMaintenance/perfilador-data-reset'))).data();
+      const epoch=validatePerfiladorDataEpoch({schema:'PERFILADOR_DATA_RESET_V1',epoch:reset?.epoch??'',active:reset?.active===true,retiredProjectHashes:reset?.retiredProjectHashes??[]});
+      const retired=new Set(epoch.epoch?epoch.retiredProjectHashes:[]),isRetired=(id:string)=>id!==PANDILLAS_CUSTODY_ID&&retired.has(createHash('sha256').update(id).digest('hex'));
+      const currentProjections=projections.filter(item=>!isRetired(item.projectId));
       const oldIds: unknown = previous.data()?.projectIds ?? [];
       if (!Array.isArray(oldIds) || oldIds.some(id => typeof id !== "string") || new Set([...oldIds,...projections.map(p=>p.projectId)]).size > 450) {
         throw new Error("AUTHORIZATION_PROJECTION_CAPACITY_OR_INDEX_INVALID");
@@ -25,19 +30,20 @@ export class AdminAuthorizationProjectionAdapter implements AuthorizationProject
       const refs = ids.map(id => db.collection("projectAccess").doc(id).collection("members").doc(actor.institutionalUserId));
       const existing = refs.length ? await transaction.getAll(...refs) : [];
       for (let i = 0; i < ids.length; i++) {
-        const next = projections.find(p => p.projectId === ids[i]);
+        const next = currentProjections.find(p => p.projectId === ids[i]);
         const prior = existing[i]?.data();
-        if (next) transaction.set(refs[i], next);
+        if (isRetired(ids[i])) {if(prior)transaction.delete(refs[i]);}
+        else if (next) transaction.set(refs[i], next);
         else if (prior) transaction.set(refs[i], { ...prior, allowedActions: [], revoked: true,
           revokedAt: prior.revokedAt ?? new Date(timestamp).toISOString(), synchronizedAt: timestamp,
           expiresAt: timestamp, source: "POSTGRESQL", policyVersion: AUTHORIZATION_POLICY });
       }
-      transaction.set(index, { projectIds: ids, synchronizedAt: timestamp });
+      transaction.set(index, { projectIds: ids.filter(id=>!isRetired(id)), synchronizedAt: timestamp });
       // Same transaction as the mirror: an audit failure cannot return success.
       if (!audited) transaction.create(auditRef, {
         institutionalUserId: actor.institutionalUserId, action: "PROJECTION_SYNCHRONIZED",
         source: "POSTGRESQL", policyVersion: projections.some(p=>p.policyVersion===PLATFORM_OPERATOR_POLICY)?PLATFORM_OPERATOR_POLICY:AUTHORIZATION_POLICY, timestamp,
-        projectedCount: projections.length, tombstoneCount: ids.length - projections.length,
+        projectedCount: currentProjections.length, tombstoneCount: ids.filter(id=>!isRetired(id)).length - currentProjections.length,
       });
     });
   }
