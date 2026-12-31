@@ -13,7 +13,7 @@ function slotDate(s:string){if(!/^\d{14}$/.test(s))return null;const v=iso(`${s.
 const fail=(code:string)=>new ExternalProviderError({reason:'INVALID_RESPONSE',technicalCode:code});
 const publicUrl=(v:unknown)=>{try{const u=new URL(String(v));return /^https?:$/.test(u.protocol)&&!u.username&&!u.password&&!Array.from(u.searchParams.keys()).some(k=>/^(?:key|api_key|token|password|secret|signature)$/i.test(k))?u.toString():null;}catch{return null;}};
 export interface NativeFeedOptions {location:string;limit?:number;fetcher?:typeof fetch;now?:()=>number;deadlineMs?:number;cache?:boolean}
-interface Snapshot {kind:'NGRAMS'|'GKG';slot:string;at:string;fetchedAt:string;text:string;toc?:Map<string,any>;refs:Array<{url:string;sha256:string;bytes:number}>;skippedNativePartitions?:Array<{slot:string;reason:'CAPACITY_LIMIT'}>}
+interface Snapshot {kind:'NGRAMS'|'GKG';slot:string;at:string;fetchedAt:string;text:string;toc?:Map<string,any>;refs:Array<{url:string;sha256:string;bytes:number}>;quarantinedNativeDocuments?:Array<{nativeDocumentId:string;reason:'UNSAFE_SOURCE_URL';recordSha256:string}>;quarantinedDocumentCount?:number;skippedNativePartitions?:Array<{slot:string;reason:'CAPACITY_LIMIT'}>}
 const snapshots=new Map<string,{until:number;value:Promise<Snapshot>}>();
 async function get(url:string,max:number,fetcher:typeof fetch,deadline:number,now:()=>number){
  if(now()>=deadline)throw new ExternalProviderError({reason:'TIMEOUT',technicalCode:'GDELT_NATIVE_BUDGET_EXHAUSTED'});
@@ -32,9 +32,19 @@ async function load(kind:Snapshot['kind'],o:NativeFeedOptions):Promise<Snapshot>
  if(kind==='NGRAMS'){
   const start=Math.floor((now()-300000)/60000)*60000,skippedNativePartitions:NonNullable<Snapshot['skippedNativePartitions']>=[];let capacityError:unknown;
   for(let n=0;n<16;n++){const slot=stamp(start-n*60000),before=refs.length;try{const tocBytes=await retrieve(NGRAMS+slot+'.toc.json.gz',4000000);if(!tocBytes)continue;
-   const tocText=unzipGzip(tocBytes,16000000),toc=new Map<string,any>();for(const line of tocText.split('\n')){if(!line.trim())continue;let row;try{row=JSON.parse(line);}catch{throw fail('GDELT_NGRAMS_TOC_INVALID');}if(!Number.isSafeInteger(row.ID)||row.ID<0||toc.has(String(row.ID))||!publicUrl(row.url)||typeof row.title!=='string'||!iso(row.date))throw fail('GDELT_NGRAMS_TOC_INVALID');toc.set(String(row.ID),row);}
+   const tocText=unzipGzip(tocBytes,16000000),toc=new Map<string,any>(),seenIds=new Set<string>(),quarantinedNativeDocuments:NonNullable<Snapshot['quarantinedNativeDocuments']>=[];let quarantinedDocumentCount=0;
+   for(const line of tocText.split('\n')){
+    if(!line.trim())continue;let row;try{row=JSON.parse(line);}catch{throw fail('GDELT_NGRAMS_TOC_INVALID');}
+    if(!row||!Number.isSafeInteger(row.ID)||row.ID<0||seenIds.has(String(row.ID))||typeof row.title!=='string'||!iso(row.date))throw fail('GDELT_NGRAMS_TOC_INVALID');
+    seenIds.add(String(row.ID));
+    // Reject the unsafe document, not independent valid documents in its index.
+    // Never retain or emit the rejected URL, which may contain credentials.
+    if(!publicUrl(row.url)){quarantinedDocumentCount++;if(quarantinedNativeDocuments.length<200)quarantinedNativeDocuments.push({nativeDocumentId:String(row.ID),reason:'UNSAFE_SOURCE_URL',recordSha256:hash(line)});continue;}
+    toc.set(String(row.ID),row);
+   }
+   if(!toc.size)throw fail('GDELT_NGRAMS_NO_SAFE_DOCUMENTS');
    const grams=await retrieve(NGRAMS+slot+'.ngrams.txt.gz',16000000);if(!grams)throw fail('GDELT_NGRAMS_PAIR_MISSING');
-   return {kind,slot,at:slotDate(slot)!,fetchedAt:new Date(now()).toISOString(),text:unzipGzip(grams,96000000),toc,refs,skippedNativePartitions};
+   return {kind,slot,at:slotDate(slot)!,fetchedAt:new Date(now()).toISOString(),text:unzipGzip(grams,96000000),toc,refs,skippedNativePartitions,quarantinedNativeDocuments,quarantinedDocumentCount};
   }catch(error){if(!(error instanceof ExternalProviderError)||error.failure.technicalCode!=='GDELT_NATIVE_COMPRESSED_LIMIT')throw error;capacityError=error;refs.length=before;skippedNativePartitions.push({slot,reason:'CAPACITY_LIMIT'});}
   }
   if(capacityError)throw capacityError;
@@ -64,7 +74,7 @@ export async function searchGdeltNativeFeed(kind:Snapshot['kind'],query:string,o
   }
  }
  const coverage={policy:'GDELT_NATIVE_PARTITION_SLICE_V1',from:s.at,to:s.at,timeStatus:Date.parse(s.at)>(o.now??Date.now)()?'FUTURE_PARTITION_LABEL':'INDEX_TIME',timeBasis:'INDEX_PARTITION_TIME_NOT_CONTINUOUS_COVERAGE',publicationDatesVerified:false,inventoryComplete:false};
- const providerMetadata={originalQuery:query,providerQuery:query,requestedLimit:limit,returnedCount:items.length,totalAvailable:matchedCount,truncated:matchedCount>items.length,nativeFeed:kind,sourceFiles:s.refs,sourceFetchedAt:s.fetchedAt,nativeCoverage:coverage,skippedNativePartitions:s.skippedNativePartitions??[],recordsScanned:scanned,invalidRecords:invalid,invalidLocations,scopeAnchor:scope.anchor,fullArticlesFetched:0,limitations:['Cobertura parcial: sólo la partición nativa consultada, no una búsqueda histórica exhaustiva.',...(s.skippedNativePartitions?.length?[`No se capturaron ${s.skippedNativePartitions.length} particiones recientes por límite de capacidad; sus identificadores se conservan en los metadatos. No equivalen a ausencia de noticias.`]:[]),'Las fechas del índice no verifican la publicación ni la ocurrencia de un hecho.',kind==='NGRAMS'?'Histogramas léxicos: no se reconstruye texto ni orden de las frases; no aportan coordenadas.':'Metadatos GKG: lugares mencionados, no ubicaciones confirmadas de hechos; no equivalen a GEO API.','Requiere revisión de pertinencia, tiempo, territorio y decisión humana antes de admisión.']};
+ const providerMetadata={originalQuery:query,providerQuery:query,requestedLimit:limit,returnedCount:items.length,totalAvailable:matchedCount,truncated:matchedCount>items.length,nativeFeed:kind,sourceFiles:s.refs,sourceFetchedAt:s.fetchedAt,nativeCoverage:coverage,skippedNativePartitions:s.skippedNativePartitions??[],recordsScanned:scanned,invalidRecords:invalid,invalidLocations,quarantinedNativeDocuments:s.quarantinedNativeDocuments??[],quarantinedDocumentCount:s.quarantinedDocumentCount??0,quarantineListTruncated:(s.quarantinedDocumentCount??0)>(s.quarantinedNativeDocuments?.length??0),scopeAnchor:scope.anchor,fullArticlesFetched:0,limitations:['Cobertura parcial: sólo la partición nativa consultada, no una búsqueda histórica exhaustiva.',...(s.quarantinedDocumentCount?[`${s.quarantinedDocumentCount} referencias nativas excluidas por URL insegura; no equivalen a ausencia de noticias. Se conservan sus identificadores y huellas, sin divulgar las URL rechazadas.`]:[]),...(s.skippedNativePartitions?.length?[`No se capturaron ${s.skippedNativePartitions.length} particiones recientes por límite de capacidad; sus identificadores se conservan en los metadatos. No equivalen a ausencia de noticias.`]:[]),'Las fechas del índice no verifican la publicación ni la ocurrencia de un hecho.',kind==='NGRAMS'?'Histogramas léxicos: no se reconstruye texto ni orden de las frases; no aportan coordenadas.':'Metadatos GKG: lugares mencionados, no ubicaciones confirmadas de hechos; no equivalen a GEO API.','Requiere revisión de pertinencia, tiempo, territorio y decisión humana antes de admisión.']};
  return Object.assign(items,{providerMetadata,acquisitionStatus:'PARTIAL' as const});
 }
 export const searchGdeltNgrams=(query:string,o:NativeFeedOptions)=>searchGdeltNativeFeed('NGRAMS',query,o);

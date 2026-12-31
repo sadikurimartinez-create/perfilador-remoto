@@ -35,6 +35,15 @@ test('malformed catalogues and missing paired histograms are rejected',async()=>
  await expect(searchGdeltNgrams('movilidad',{location:'Aguascalientes',fetcher:fetchNgrams('',toc+'\n'+toc.split('\n')[0]),now})).rejects.toMatchObject({failure:{technicalCode:'GDELT_NGRAMS_TOC_INVALID'}});
  const f=jest.fn(async(u:any)=>String(u).includes('.toc.')?new Response(gzipSync(toc),{status:200}):new Response('',{status:404}));await expect(searchGdeltNgrams('movilidad',{location:'Aguascalientes',fetcher:f,now})).rejects.toMatchObject({failure:{technicalCode:'GDELT_NGRAMS_PAIR_MISSING'}});
 });
+test('one unsafe native URL is quarantined without admitting it or rejecting independent valid documents',async()=>{
+ const row=JSON.parse(toc.split('\n')[0]),unsafe={...row,ID:999,url:'https://example.invalid/private?token=NEVER_EMIT_THIS_TOKEN'},catalogue=toc+'\n'+JSON.stringify(unsafe),r=await searchGdeltNgrams('movilidad',{location:'Aguascalientes',fetcher:fetchNgrams('1\tAguascalientes movilidad local\t1\n999\tAguascalientes movilidad local\t1\n',catalogue),now});
+ expect(r).toHaveLength(1);expect(r.acquisitionStatus).toBe('PARTIAL');expect(r.providerMetadata).toMatchObject({invalidRecords:1,quarantinedDocumentCount:1,quarantineListTruncated:false,quarantinedNativeDocuments:[{nativeDocumentId:'999',reason:'UNSAFE_SOURCE_URL'}]});expect((r.providerMetadata as any).quarantinedNativeDocuments[0].recordSha256).toMatch(/^[a-f0-9]{64}$/);expect(JSON.stringify(r)).not.toContain('NEVER_EMIT_THIS_TOKEN');expect(JSON.stringify(r.providerMetadata)).not.toContain('NEVER_EMIT_THIS_TOKEN');expect((r.providerMetadata as any).limitations.join(' ')).toContain('excluidas por URL insegura');
+});
+test('an entirely unsafe catalogue is a failure; duplicate IDs cannot be hidden behind quarantined URLs',async()=>{
+ const row=JSON.parse(toc.split('\n')[0]),unsafe={...row,url:'https://example.invalid/?key=NEVER_EMIT_THIS_KEY'};
+ await expect(searchGdeltNgrams('movilidad',{location:'Aguascalientes',fetcher:fetchNgrams('',JSON.stringify(unsafe)),now})).rejects.toMatchObject({failure:{technicalCode:'GDELT_NGRAMS_NO_SAFE_DOCUMENTS'}});
+ await expect(searchGdeltNgrams('movilidad',{location:'Aguascalientes',fetcher:fetchNgrams('',JSON.stringify(unsafe)+'\n'+JSON.stringify(row)),now})).rejects.toMatchObject({failure:{technicalCode:'GDELT_NGRAMS_TOC_INVALID'}});
+});
 async function gkgFixture(overrides:{location?:string;slot?:string;badChecksum?:boolean}={}){
  const actualSlot=overrides.slot??slot,fields=Array(27).fill('');Object.assign(fields,{0:actualSlot+'-T1',1:actualSlot,2:'1',3:'media.example',4:'https://media.example/aguascalientes-movilidad',7:'TRANSPORT;',10:overrides.location??'4#Aguascalientes, Mexico#MX#MX01##21.88#-102.29#123#40'});const zip=new JSZip();zip.file(actualSlot+'.gkg.csv',fields.join('\t')+'\n');const bytes=await zip.generateAsync({type:'nodebuffer'}),md5=createHash('md5').update(bytes).digest('hex');
  return jest.fn(async(u:any)=>new Response(String(u).endsWith('lastupdate.txt')?`${bytes.length} ${overrides.badChecksum?'0'.repeat(32):md5} http://data.gdeltproject.org/gdeltv2/${actualSlot}.gkg.csv.zip\n`:bytes,{status:200}));
